@@ -1,5 +1,5 @@
 :PROPERTIES:
-:LAST_MODIFIED: [2026-06-08 Mon 14:47]
+:LAST_MODIFIED: [2026-07-20 Mon 09:24]
 :END:
 #+title: Personal Emacs config: Org - Agenda
 #+author: Cash Prokop-Weaver
@@ -1457,6 +1457,7 @@ WEEK-TAG must match YYYYwWW format if provided."
        ,week-tag
        ((org-agenda-overriding-header ,(format "This Week's Priorities (%s)" week-tag))
         (org-agenda-sorting-strategy '((todo . (priority-down category-keep))))
+        (org-use-tag-inheritance nil)
         (org-super-agenda-groups
          '((:discard
             (:deadline past

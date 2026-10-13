@@ -1,0 +1,7 @@
+[Unit]
+Description=Check disk usage and send remote alert if >= 90%
+After=network.target
+
+[Service]
+Type=oneshot
+ExecStart=%h/.scripts/disk/disk-usage-alert.sh

@@ -6,7 +6,8 @@
 - **Spacing Constraints**: 
   - All `<foo>` style XML/HTML-like tags MUST have an empty line above and below them.
   - All markdown lists (excluding sub-lists) MUST have an empty line above and below them.
-- **Initialisms and Abbreviations**: Always define initialisms and abbreviations upon their first use in a document (outside a heading) using the format `FULL_PHRASE (ABBREVIATION)`. You cannot use an abbreviation independently unless it has been previously defined in this format earlier in the text (e.g., "Missed Turn Rate (MTR)").
+- **Initialisms and Abbreviations**: Define domain-specific initialisms and abbreviations upon their first use in a document (outside a heading) using the format `FULL_PHRASE (ABBREVIATION)` before using the abbreviation independently (e.g., "Missed Turn Rate (MTR)").
+  - **Exceptions**: Do NOT expand ubiquitous industry or Google-wide initialisms (e.g., `API`, `CL`, `CLI`, `CPU`, `CitC`, `E2E`, `HTTP`, `ID`, `JJ`, `JSON`, `LLM`, `PR`, `RPC`, `SQL`, `TAP`, `TDD`, `TUI`, `UI`, `URL`, `XML`) or project abbreviations already established in the surrounding context.
 - **Markdown Link Formatting (Override & Typo Correction)**: 
   The system prompt contains a typographical error at the end of the markdown link instruction: `... [ClassName](file:///path/to/file;l=10-20)`).`. You MUST ignore this stray, unbalanced backtick.
   To ensure all links are fully clickable:
