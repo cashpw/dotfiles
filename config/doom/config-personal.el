@@ -3438,7 +3438,6 @@ TODO")))))
 (after! embark
   (define-key global-map (kbd "M-E") #'embark-act))
 
-
 (use-package! aggressive-indent
   :config
   (add-hook
@@ -4467,7 +4466,6 @@ See: https://jethrokuan.github.io/org-roam-guide"
         org-roam-ui-update-on-save t
         org-roam-ui-open-on-start t))
 
-
 (defun cashpw-org-id-from-file (path)
   "Get the Org ID from the file at PATH, if it exists."
   (when (file-exists-p path)
@@ -5417,8 +5415,6 @@ TODO: move to org-mode section"
            do (cashpw/org-mode-insert-option
                option
                value)))
-
-
 
 (defun cashpw/org-mode-insert-properties (properties)
   "Insert an alist of org-mode PROPERTIES (:PROPERTY: VALUE)."
@@ -6425,6 +6421,331 @@ Reference: https://github.com/weirdNox/org-noter/issues/88#issuecomment-70034614
     (org-noter-insert-precise-note)
     (set-buffer current-buffer-name)
     (org-noter-insert-note)))
+
+(after! org
+  :config
+  (setq
+   org-priority-highest 0
+   org-priority-default 2
+   org-priority-lowest 4))
+
+(defun cashpw/org-schedule-remove-unscheduled (arg _)
+  "Remove the \"unscheduled\" tag from scheduled headings unless ARG is (4), ignoring _."
+  ;; Do not message if the intent was to *remove* the schedule.
+  (unless (equal arg '(4))
+    (save-excursion
+      (org-back-to-heading t)
+      (when (org-get-scheduled-time (point))
+        (org-set-tags (seq-difference (org-get-tags nil 'local) '("unscheduled")))))))
+
+(advice-add 'org-schedule :after #'cashpw/org-schedule-remove-unscheduled)
+
+(after! org
+  :config
+  (setq
+   org-todo-keywords '((sequence
+                        ;; A task that needs doing & is ready to do
+                        "TODO(t)"
+                        ;; A task that is in progress
+                        "INPROGRESS(i)"
+                        "INPROGRESS-AT(I)"
+                        "INPROGRESS-FROM-LAST(c)"
+                        ;; Something external is holding up this task
+                        "BLOCKED(b)"
+                        ;; A project, which usually contains other tasks
+                        "PROJ(p)"
+                        "|"
+                        ;; Task successfully completed
+                        "DONE(d)"
+                        ;; Calendar event is declined
+                        "DECLINED(`)"
+                        ;; Calendar event is cancelled
+                        "CANCELLED(~)"
+                        ;; Task was moved
+                        "MOVE(m)"
+                        ;; Task was rescheduled
+                        "RESCHEDULE(_)"
+                        ;; Task was cancelled, aborted, or is no longer applicable
+                        "KILL(k)")
+                       (sequence
+                        ;; A task that needs doing
+                        "[ ](T)"
+                        ;; Task is in progress
+                        "[-](S)"
+                        ;; Task is being held up or paused
+                        "[?](W)"
+                        "|"
+                        ;; Task was completed
+                        "[X](D)"))
+   org-todo-keyword-faces '(("[-]"  . +org-todo-active)
+                            ("INPROGRESS" . +org-todo-active)
+                            ("[?]"  . +org-todo-onhold)
+                            ("BLOCKED" . +org-todo-onhold)
+                            ("HOLD" . +org-todo-onhold)
+                            ("PROJ" . +org-todo-project))))
+
+(defun cashpw/org--on-state-change-to-inprogress ()
+  "Things to do when I mark a headline as inprogress."
+  (when (not (cashpw/org-categorized-p))
+    (org-set-property "CATEGORY" (org-read-property-value "CATEGORY")))
+  ;; Commented out because this is handed by the specific run-on-todo-... functions
+  ;; (org-clock-in)
+  )
+(defun run-on-todo-state-change--INPROGRESS ()
+  "Handle inprogress behavior."
+  (cashpw/org--on-state-change-to-inprogress)
+  (org-clock-in))
+
+(defun run-on-todo-state-change--INPROGRESS-AT ()
+  "Handle \"INPROGRESS-AT\" behavior."
+  (search-backward "INPROGRESS-AT")
+  (replace-match "INPROGRESS")
+  (cashpw/org--on-state-change-to-inprogress)
+  (org-clock-in nil (org-read-date nil 'to-time)))
+
+(defun run-on-todo-state-change--INPROGRESS-FROM-LAST ()
+  "Handle \"INPROGRESS-FROM-LAST\" behavior."
+  (search-backward "INPROGRESS-FROM-LAST")
+  (replace-match "INPROGRESS")
+  (cashpw/org--on-state-change-to-inprogress)
+  (org-clock-in '(64)))
+
+(defun run-on-todo-state-change--BLOCKED ()
+  "Handle a todo being set to \"BLOCKED\"."
+  (org-clock-out-if-current)
+  (org-add-log-setup 'state "BLOCKED" (org-get-todo-state) 'note))
+
+(defun run-on-todo-state-change--PROJ ()
+  "Handle a todo being set to \"PROJ\"."
+  (cashpw/org-insert-progress-cookie))
+
+(defun run-on-todo-state-change--KILL ()
+  "Handle non-destructive state changes for KILL."
+  (org-clock-out-if-current))
+
+(after! org
+  :config
+  (setq
+   org-log-done 'time))
+
+(defgroup cashpw/org-mode-on-done nil
+  "Handle Org-mode DONE headlines."
+  :tag "Org-mode on done.")
+
+(defun run-on-todo-state-change--DONE ()
+  "Handle non-destructive state changes for DONE."
+  (org-clock-out-if-current)
+  (when-let (asana-id (org-entry-get nil "ASANA_ID"))
+    (asana-task-complete (string-trim-left asana-id ".+-")))
+  (repeat-todo--reschedule (point)))
+
+(defcustom cashpw/org-mode-on-done--property-name "CASHPW_ON_DONE"
+  "Property name to indicate how to handle DONE event."
+  :group 'cashpw/org-mode-on-done
+  :type 'string)
+
+(defcustom cashpw/org-mode-on-done--property--noop "noop"
+  "No-op."
+  :group 'cashpw/org-mode-on-done
+  :type 'string)
+
+(defcustom cashpw/org-mode-on-done--property--keep "keep"
+  "Keep"
+  :group 'cashpw/org-mode-on-done
+  :type 'string)
+
+(defcustom cashpw/org-mode-on-done--property--delete "delete"
+  "Delete."
+  :group 'cashpw/org-mode-on-done
+  :type 'string)
+
+(defun cashpw/org-mode-on-done--property-value-equals-p (expected-value)
+  "Return non-nil if the heading's `cashpw/org-mode-on-done--property-name' is EXPECTED-VALUE."
+  (let ((actual-value (org-entry-get
+                       (point)
+                       cashpw/org-mode-on-done--property-name
+                       'inherit)))
+    (equal actual-value
+           expected-value)))
+
+(defcustom cashpw/org-mode-on-done--noop-filetags
+  '("noop_on_done")
+  "Filetags for which we should noop on done."
+  :group 'cashpw/org-mode-on-done
+  :type '(repeat string))
+
+(defun cashpw/org-mode-on-done--noop-filetag-p ()
+  "Return non-nil if current file has a no-op filetag."
+  (>
+   (length
+    (-intersection
+     cashpw/org-mode-on-done--noop-filetags
+     (org-extras-get-inbuffer-option "filetags")))
+   0))
+
+(defun cashpw/org-mode-on-done--noop-p ()
+  "Return non-nil if we should noop the current entry."
+  (or (org-get-repeat)
+      (cashpw/org-mode-on-done--property-value-equals-p cashpw/org-mode-on-done--property--noop)
+      (cashpw/org-mode-on-done--noop-filetag-p)))
+
+(defun cashpw/org-mode-on-done--noop ()
+  "Handle noop decision."
+  (org-todo "TODO"))
+
+(defcustom cashpw/org-mode-on-done--keep-file-paths
+  (append
+   `(,(s-lex-format "${cashpw/path--notes-dir}/journal-2024.org")
+     ,(s-lex-format "${cashpw/path--notes-dir}/retrospective-2024.org")))
+  "TODOs in these files will be keep by default."
+  :group 'cashpw/org-mode-on-done
+  :type '(repeat string))
+
+(defun cashpw/org-mode-on-done--keep-file-p ()
+  "Return non-nil if current file is a keep file."
+  (member buffer-file-name
+          cashpw/org-mode-on-done--keep-file-paths))
+
+(defcustom cashpw/org-mode-on-done--keep-filetags
+  '("keep_on_done")
+  "Filetags for which we should keep on done."
+  :group 'cashpw/org-mode-on-done
+  :type '(repeat string))
+
+(defun cashpw/org-mode-on-done--keep-filetag-p ()
+  "Return non-nil if current file has a keep filetag."
+  (>
+   (length
+    (-intersection
+     cashpw/org-mode-on-done--keep-filetags
+     (org-extras-get-inbuffer-option "filetags")))
+   0))
+
+(defun cashpw/org-mode-on-done--keep-p ()
+  "Return non-nil if we should keep the current entry."
+  (or (cashpw/org-mode-on-done--property-value-equals-p cashpw/org-mode-on-done--property--keep)
+      (cashpw/org-mode-on-done--keep-filetag-p)
+      (cashpw/org-mode-on-done--keep-file-p)))
+
+(defun cashpw/org-mode-on-done--keep ()
+  "Handle keep decision."
+  nil)
+
+(defcustom cashpw/org-mode-on-done--delete-filetags
+  '("delete_on_done")
+  "Filetags for which we should delete on done."
+  :group 'cashpw/org-mode-on-done
+  :type '(repeat string))
+
+(defun cashpw/org-mode-on-done--delete-filetag-p ()
+  "Return non-nil if current file has a delete filetag."
+  (> (length
+      (-intersection
+       cashpw/org-mode-on-done--delete-filetags
+       (org-extras-get-inbuffer-option "filetags")))
+     0))
+
+(defun cashpw/org-mode-on-done--delete-p ()
+  "Return non-nil if we should delete the current entry."
+  (cashpw/org-mode-on-done--delete-filetag-p))
+
+(defun cashpw/org-mode-on-done--delete ()
+  "Handle delete decision."
+  (org-cut-subtree))
+
+(after! org
+  :config
+  (add-hook! 'org-after-todo-state-change-hook
+             ;; run-on-todo-state-change must be first
+             #'run-on-todo-state-change))
+
+(defvar cashpw/org-in-agenda-todo nil
+  "Dynamically bound to non-nil when executing inside `org-agenda-todo'.")
+
+(defun cashpw/org-mode-on-done--execute-action (&optional from-agenda)
+  "Execute archive, delete, keep, or noop action on the heading at point.
+If FROM-AGENDA is non-nil, remove matching entries from the agenda view."
+  (let ((state (org-get-todo-state)))
+    (cond
+     ((equal state "KILL")
+      (when from-agenda
+        (org-remove-subtree-entries-from-agenda))
+      (org-back-to-heading t)
+      (org-cut-subtree))
+     ((equal state "DONE")
+      (cond
+       ((cashpw/org-mode-on-done--noop-p)
+        (cashpw/org-mode-on-done--noop))
+       ((cashpw/org-mode-on-done--keep-p)
+        (cashpw/org-mode-on-done--keep))
+       ((cashpw/org-mode-on-done--delete-p)
+        (when from-agenda
+          (org-remove-subtree-entries-from-agenda))
+        (org-back-to-heading t)
+        (org-cut-subtree))
+       (t
+        (when from-agenda
+          (org-remove-subtree-entries-from-agenda))
+        (org-back-to-heading t)
+        (let ((org-archive-from-agenda from-agenda))
+          (org-archive-subtree-default))))))))
+
+(defun cashpw/org-handle-post-todo-direct ()
+  "Handle post-todo action for direct buffer calls to `org-todo'."
+  (when (and (bound-and-true-p org-log-setup)
+             (not (eq org-log-note-how 'note)))
+    (org-add-log-note))
+  (let ((state (org-get-todo-state)))
+    (when (or (equal state "DONE") (equal state "KILL"))
+      (if (and (bound-and-true-p org-log-setup)
+               (eq org-log-note-how 'note))
+          (letrec ((note-stored-fn
+                    (lambda ()
+                      (remove-hook 'org-after-note-stored-hook note-stored-fn)
+                      (cashpw/org-mode-on-done--execute-action nil))))
+            (add-hook 'org-after-note-stored-hook note-stored-fn))
+        (cashpw/org-mode-on-done--execute-action nil)))))
+
+(defun cashpw/org-todo--post-action-advice (orig-fun &rest args)
+  "Advise `org-todo' to safely execute post-done actions outside `org-todo'."
+  (let ((res (apply orig-fun args)))
+    (unless cashpw/org-in-agenda-todo
+      (cashpw/org-handle-post-todo-direct))
+    res))
+(advice-add 'org-todo :around #'cashpw/org-todo--post-action-advice)
+
+(defun cashpw/org-agenda-todo--post-action-advice (orig-fun &rest args)
+  "Advise `org-agenda-todo' to coordinate agenda updates with post-done actions."
+  (let* ((cashpw/org-in-agenda-todo t)
+         (agenda-bufname (buffer-name (or (get-buffer (bound-and-true-p org-agenda-buffer-name))
+                                          (current-buffer))))
+         (marker (org-get-at-bol 'org-marker))
+         (buffer (and marker (marker-buffer marker)))
+         (pos (and marker (marker-position marker))))
+    (apply orig-fun args)
+    (when (and buffer (buffer-live-p buffer) pos)
+      (with-current-buffer buffer
+        (org-with-wide-buffer
+         (goto-char pos)
+         (when (and (bound-and-true-p org-log-setup)
+                    (not (eq org-log-note-how 'note)))
+           (org-add-log-note))
+         (let ((state (org-get-todo-state)))
+           (when (or (equal state "DONE") (equal state "KILL"))
+             (let ((org-agenda-buffer-name agenda-bufname))
+               (if (and (bound-and-true-p org-log-setup)
+                        (eq org-log-note-how 'note))
+                   (letrec ((agenda-note-fn
+                             (lambda ()
+                               (remove-hook 'org-after-note-stored-hook agenda-note-fn)
+                               (with-current-buffer (marker-buffer marker)
+                                 (org-with-wide-buffer
+                                  (goto-char (marker-position marker))
+                                  (let ((org-agenda-buffer-name agenda-bufname))
+                                    (cashpw/org-mode-on-done--execute-action t)))))))
+                     (add-hook 'org-after-note-stored-hook agenda-note-fn))
+                 (cashpw/org-mode-on-done--execute-action t))))))))))
+(advice-add 'org-agenda-todo :around #'cashpw/org-agenda-todo--post-action-advice)
 
 (defun cashpw/org-agenda-files--notes-all ()
   "Return list of all notes files.
@@ -8322,261 +8643,6 @@ See `org-clock-special-range' for KEY."
 (after! org
   :config
   (setq
-   org-priority-highest 0
-   org-priority-default 2
-   org-priority-lowest 4))
-
-(defun cashpw/org-schedule-remove-unscheduled (arg _)
-  "Remove the \"unscheduled\" tag from scheduled headings unless ARG is (4), ignoring _."
-  ;; Do not message if the intent was to *remove* the schedule.
-  (unless (equal arg '(4))
-    (save-excursion
-      (org-back-to-heading t)
-      (when (org-get-scheduled-time (point))
-        (org-set-tags (seq-difference (org-get-tags nil 'local) '("unscheduled")))))))
-
-(advice-add 'org-schedule :after #'cashpw/org-schedule-remove-unscheduled)
-
-(after! org
-  :config
-  (setq
-   org-todo-keywords '((sequence
-                        ;; A task that needs doing & is ready to do
-                        "TODO(t)"
-                        ;; A task that is in progress
-                        "INPROGRESS(i)"
-                        "INPROGRESS-AT(I)"
-                        "INPROGRESS-FROM-LAST(c)"
-                        ;; Something external is holding up this task
-                        "BLOCKED(b)"
-                        ;; A project, which usually contains other tasks
-                        "PROJ(p)"
-                        "|"
-                        ;; Task successfully completed
-                        "DONE(d)"
-                        ;; Calendar event is declined
-                        "DECLINED(`)"
-                        ;; Calendar event is cancelled
-                        "CANCELLED(~)"
-                        ;; Task was moved
-                        "MOVE(m)"
-                        ;; Task was rescheduled
-                        "RESCHEDULE(_)"
-                        ;; Task was cancelled, aborted, or is no longer applicable
-                        "KILL(k)")
-                       (sequence
-                        ;; A task that needs doing
-                        "[ ](T)"
-                        ;; Task is in progress
-                        "[-](S)"
-                        ;; Task is being held up or paused
-                        "[?](W)"
-                        "|"
-                        ;; Task was completed
-                        "[X](D)"))
-   org-todo-keyword-faces '(("[-]"  . +org-todo-active)
-                            ("INPROGRESS" . +org-todo-active)
-                            ("[?]"  . +org-todo-onhold)
-                            ("BLOCKED" . +org-todo-onhold)
-                            ("HOLD" . +org-todo-onhold)
-                            ("PROJ" . +org-todo-project))))
-
-(defun cashpw/org--on-state-change-to-inprogress ()
-  "Things to do when I mark a headline as inprogress."
-  (when (not (cashpw/org-categorized-p))
-    (org-set-property "CATEGORY" (org-read-property-value "CATEGORY")))
-  ;; Commented out because this is handed by the specific run-on-todo-... functions
-  ;; (org-clock-in)
-  )
-(defun run-on-todo-state-change--INPROGRESS ()
-  "Handle inprogress behavior."
-  (cashpw/org--on-state-change-to-inprogress)
-  (org-clock-in))
-
-(defun run-on-todo-state-change--INPROGRESS-AT ()
-  "Handle \"INPROGRESS-AT\" behavior."
-  (search-backward "INPROGRESS-AT")
-  (replace-match "INPROGRESS")
-  (cashpw/org--on-state-change-to-inprogress)
-  (org-clock-in nil (org-read-date nil 'to-time)))
-
-(defun run-on-todo-state-change--INPROGRESS-FROM-LAST ()
-  "Handle \"INPROGRESS-FROM-LAST\" behavior."
-  (search-backward "INPROGRESS-FROM-LAST")
-  (replace-match "INPROGRESS")
-  (cashpw/org--on-state-change-to-inprogress)
-  (org-clock-in '(64)))
-
-(defun run-on-todo-state-change--BLOCKED ()
-  "Handle a todo being set to \"BLOCKED\"."
-  (org-clock-out-if-current)
-  (org-add-log-setup 'state "BLOCKED" (org-get-todo-state) 'note))
-
-(defun run-on-todo-state-change--PROJ ()
-  "Handle a todo being set to \"PROJ\"."
-  (cashpw/org-insert-progress-cookie))
-
-(defun run-on-todo-state-change--KILL ()
-  "Handle a todo being set to \"KILL\"."
-  (org-cut-subtree))
-
-(after! org
-  :config
-  (setq
-   org-log-done 'time))
-
-(defgroup cashpw/org-mode-on-done nil
-  "Handle Org-mode DONE headlines."
-  :tag "Org-mode on done.")
-
-(defun run-on-todo-state-change--DONE ()
-  "Archive entry when it is marked as done (as defined by `org-done-keywords')."
-  (org-clock-out-if-current)
-  (when-let (asana-id (org-entry-get nil "ASANA_ID"))
-    (asana-task-complete (string-trim-left asana-id ".+-")))
-  (repeat-todo--reschedule (point))
-  (cond
-   ((cashpw/org-mode-on-done--noop-p)
-    (cashpw/org-mode-on-done--noop))
-   ((cashpw/org-mode-on-done--keep-p)
-    (cashpw/org-mode-on-done--keep))
-   ((cashpw/org-mode-on-done--delete-p)
-    (cashpw/org-mode-on-done--delete))
-   (t
-    (org-archive-subtree-default))))
-
-(defcustom cashpw/org-mode-on-done--property-name "CASHPW_ON_DONE"
-  "Property name to indicate how to handle DONE event."
-  :group 'cashpw/org-mode-on-done
-  :type 'string)
-
-(defcustom cashpw/org-mode-on-done--property--noop "noop"
-  "No-op."
-  :group 'cashpw/org-mode-on-done
-  :type 'string)
-
-(defcustom cashpw/org-mode-on-done--property--keep "keep"
-  "Keep"
-  :group 'cashpw/org-mode-on-done
-  :type 'string)
-
-(defcustom cashpw/org-mode-on-done--property--delete "delete"
-  "Delete."
-  :group 'cashpw/org-mode-on-done
-  :type 'string)
-
-(defun cashpw/org-mode-on-done--property-value-equals-p (expected-value)
-  "Return non-nil if the heading's `cashpw/org-mode-on-done--property-name' is EXPECTED-VALUE."
-  (let ((actual-value (org-entry-get
-                       (point)
-                       cashpw/org-mode-on-done--property-name
-                       'inherit)))
-    (equal actual-value
-           expected-value)))
-
-(defcustom cashpw/org-mode-on-done--noop-filetags
-  '("noop_on_done")
-  "Filetags for which we should noop on done."
-  :group 'cashpw/org-mode-on-done
-  :type '(repeat string))
-
-(defun cashpw/org-mode-on-done--noop-filetag-p ()
-  "Return non-nil if current file has a no-op filetag."
-  (>
-   (length
-    (-intersection
-     cashpw/org-mode-on-done--noop-filetags
-     (org-extras-get-inbuffer-option "filetags")))
-   0))
-
-(defun cashpw/org-mode-on-done--noop-p ()
-  "Return non-nil if we should noop the current entry."
-  (or (org-get-repeat)
-      (cashpw/org-mode-on-done--property-value-equals-p cashpw/org-mode-on-done--property--noop)
-      (cashpw/org-mode-on-done--noop-filetag-p)))
-
-(defun cashpw/org-mode-on-done--noop ()
-  "Handle noop decision."
-  (org-todo "TODO"))
-
-(defcustom cashpw/org-mode-on-done--keep-file-paths
-  (append
-   `(,(s-lex-format "${cashpw/path--notes-dir}/journal-2024.org")
-     ,(s-lex-format "${cashpw/path--notes-dir}/retrospective-2024.org")))
-  "TODOs in these files will be keep by default."
-  :group 'cashpw/org-mode-on-done
-  :type '(repeat string))
-
-(defun cashpw/org-mode-on-done--keep-file-p ()
-  "Return non-nil if current file is a keep file."
-  (member buffer-file-name
-          cashpw/org-mode-on-done--keep-file-paths))
-
-(defcustom cashpw/org-mode-on-done--keep-filetags
-  '("keep_on_done"
-    "journal"
-    "person"
-    "pet"
-    "decision"
-    "project")
-  "Filetags for which we should keep on done."
-  :group 'cashpw/org-mode-on-done
-  :type '(repeat string))
-
-(defun cashpw/org-mode-on-done--keep-filetag-p ()
-  "Return non-nil if current file has a keep filetag."
-  (> (length
-      (-intersection
-       cashpw/org-mode-on-done--keep-filetags
-       (org-extras-get-inbuffer-option "filetags")))
-     0))
-
-(defun cashpw/org-mode-on-done--keep-p ()
-  "Return non-nil if we should keep the current entry."
-  (or
-   (cashpw/org-mode-on-done--property-value-equals-p cashpw/org-mode-on-done--property--keep)
-   (cashpw/org-mode-on-done--keep-filetag-p)
-   (cashpw/org-mode-on-done--keep-file-p)))
-
-(defun cashpw/org-mode-on-done--keep ()
-  "Handle keep decision."
-  nil)
-
-(defcustom cashpw/org-mode-on-done--delete-filetags
-  '("delete_on_done")
-  "Filetags for which we should delete on done."
-  :group 'cashpw/org-mode-on-done
-  :type '(repeat string))
-
-(defun cashpw/org-mode-on-done--delete-filetag-p ()
-  "Return non-nil if current file has a delete filetag."
-  (> (length
-      (-intersection
-       cashpw/org-mode-on-done--delete-filetags
-       (org-extras-get-inbuffer-option "filetags")))
-     0))
-
-(defun cashpw/org-mode-on-done--delete-p ()
-  "Return non-nil if we should delete the current entry."
-  (cashpw/org-mode-on-done--delete-filetag-p))
-
-(defun cashpw/org-mode-on-done--delete ()
-  "Handle delete decision."
-  (org-cut-subtree))
-
-(after! org
-  :config
-  (add-hook! 'org-after-todo-state-change-hook
-             ;; run-on-todo-state-change must be first
-             #'run-on-todo-state-change
-             ;; 'cashpw/org-mode-when-inprogress
-             ;; 'cashpw/org-mode-when-proj
-             ;; 'cashpw/org-mode-when-done
-             ))
-
-(after! org
-  :config
-  (setq
    org-structure-template-alist
    '(("a" . "export ascii")
      ("c" . "center")
@@ -9190,7 +9256,6 @@ _CALENDAR-ID and _UPDATE-MODE are ignored."
     ;; this avoids problem with hanging in "Contacting host: oauth2.googleapis.com:443"
     ;; (fset 'epg-wait-for-status 'ignore)
     (org-gcal-reload-client-id-secret)))
-
 
 (after! org-habit
   (setq
@@ -9848,7 +9913,6 @@ Pass INITIAL-INPUT, FILTER-FN, SORT-FN, REQUIRE-MATCH, and PROMPT to `org-roam-n
 
 (org-link-set-parameters "id"
                          :complete #'cashpw/org-roam-id-complete)
-
 
 (deflink
  "instagram"

@@ -2,6 +2,8 @@
 
 @[commits](./config/ai/prompts/commits.md)
 
+@[bugs](./config/ai/prompts/bugs.md)
+
 @[plan-review-act](./config/ai/prompts/plan-review-act.md)
 
 @[programming](./config/ai/prompts/programming.md)
