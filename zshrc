@@ -54,6 +54,6 @@ if (( $+commands[fzf] )); then
   zvm_after_init_commands+=('source <(fzf --zsh) 2>/dev/null || true')
 fi
 
-if (( $+commands[starship] )); then
+if [[ "$TERM" != "dumb" ]] && (( $+commands[starship] )); then
   zvm_after_init_commands+=('eval "$(starship init zsh)"')
 fi
