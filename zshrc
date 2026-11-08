@@ -9,8 +9,14 @@ else
 fi
 
 if [[ $IS_WORK -eq 0 ]] && (( $+commands[keychain] )); then
-    eval "$(keychain --eval --quiet cashbweaver)"
-    eval "$(keychain --eval --quiet ultracc)"
+    local -a ssh_keys
+    ssh_keys=()
+    for k in cashpw cashbweaver ultracc id_ed25519 id_rsa; do
+        [[ -f "$HOME/.ssh/$k" ]] && ssh_keys+=("$k")
+    done
+    if (( ${#ssh_keys} > 0 )); then
+        eval "$(keychain --eval --quiet "${ssh_keys[@]}")"
+    fi
 fi
 
 autoload -Uz compinit bashcompinit edit-command-line
