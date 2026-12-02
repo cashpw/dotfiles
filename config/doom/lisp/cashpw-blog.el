@@ -873,10 +873,17 @@ Returns plist `(:file-id :note-dir)'."
            (has-lastmod (save-excursion
                           (goto-char (point-min))
                           (re-search-forward "^[ \t]*#\\+hugo_lastmod:" first-heading t)))
-           (has-custom-fm (save-excursion
-                            (goto-char (point-min))
-                            (re-search-forward "^[ \t]*#\\+hugo_custom_front_matter:"
-                                               first-heading t)))
+           (has-slug (save-excursion
+                       (or (progn
+                             (goto-char (point-min))
+                             (re-search-forward
+                              "^[ \t]*#\\+hugo_custom_front_matter:.*[ \t]+:slug[ \t]+[^ \t\n]"
+                              first-heading t))
+                           (progn
+                             (goto-char (point-min))
+                             (re-search-forward
+                              "^[ \t]*#\\+hugo_slug:[ \t]*[^ \t\n]"
+                              first-heading t)))))
            (insert-pos (if drawer-end
                            (min (1+ drawer-end) (point-max))
                          (point-min))))
@@ -887,7 +894,7 @@ Returns plist `(:file-id :note-dir)'."
           (insert "\n"))
         (when (and last-modified (not (string-empty-p last-modified)) (not has-lastmod))
           (insert (format "#+hugo_lastmod: %s\n" last-modified)))
-        (when (and file-id (not has-custom-fm))
+        (when (and file-id (not (string-empty-p file-id)) (not has-slug))
           (insert (format "#+hugo_custom_front_matter: :slug \"%s\"\n" file-id))))
       ;; Append deterministic public * Backlinks section.
       (when-let* ((edges (and file-id

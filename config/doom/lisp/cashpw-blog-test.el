@@ -404,6 +404,49 @@ Returns plist with directory paths and known IDs."
         (should-not (string-match-p "^lastmod =" md))
         (should (string-match-p "^title = \"No lastmod\"" md))))))
 
+(ert-deftest cashpw-blog-test-empty-custom-front-matter-gets-fallback-slug ()
+  "Verify empty or slug-less `#+hugo_custom_front_matter:' still gets fallback `:slug'."
+  (cashpw-blog-test--with-temp-dir root
+    (let ((notes-dir (expand-file-name "notes" root))
+          (site-dir (expand-file-name "site" root))
+          (id-empty "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb")
+          (id-other "cccccccc-cccc-cccc-cccc-cccccccccccc")
+          (id-explicit "dddddddd-dddd-dddd-dddd-dddddddddddd"))
+      (cashpw-blog-test--write-file
+       (expand-file-name "empty_fm.org" notes-dir)
+       (concat ":PROPERTIES:\n:ID:       " id-empty "\n:END:\n"
+               "#+title: Empty custom FM\n"
+               "#+hugo_custom_front_matter:\n"
+               "#+date: [2026-01-02 Fri]\n"
+               "#+filetags: :public:\n\nBody.\n"))
+      (cashpw-blog-test--write-file
+       (expand-file-name "other_fm.org" notes-dir)
+       (concat ":PROPERTIES:\n:ID:       " id-other "\n:END:\n"
+               "#+title: Other custom FM\n"
+               "#+hugo_custom_front_matter: :extra \"keep\"\n"
+               "#+date: [2026-01-03 Sat]\n"
+               "#+filetags: :public:\n\nBody.\n"))
+      (cashpw-blog-test--write-file
+       (expand-file-name "explicit_slug.org" notes-dir)
+       (concat ":PROPERTIES:\n:ID:       " id-explicit "\n:END:\n"
+               "#+title: Explicit slug\n"
+               "#+hugo_custom_front_matter: :slug \"custom-slug\"\n"
+               "#+date: [2026-01-04 Sun]\n"
+               "#+filetags: :public:\n\nBody.\n"))
+      (cashpw-blog-export-all :notes-dir notes-dir :site-dir site-dir
+                              :transclude-allowlist nil :verify-hugo nil)
+      (let ((empty-md (cashpw-blog-test--read-file
+                       (expand-file-name "content/posts/empty_fm.md" site-dir)))
+            (other-md (cashpw-blog-test--read-file
+                       (expand-file-name "content/posts/other_fm.md" site-dir)))
+            (explicit-md (cashpw-blog-test--read-file
+                          (expand-file-name "content/posts/explicit_slug.md" site-dir))))
+        (should (string-match-p (format "^slug = \"%s\"" id-empty) empty-md))
+        (should (string-match-p (format "^slug = \"%s\"" id-other) other-md))
+        (should (string-match-p "^extra = \"keep\"" other-md))
+        (should (string-match-p "^slug = \"custom-slug\"" explicit-md))
+        (should-not (string-match-p id-explicit explicit-md))))))
+
 ;;; 3. Transclusion Expander Tests
 
 (ert-deftest cashpw-blog-test-transclude-only-contents-level-and-reject ()

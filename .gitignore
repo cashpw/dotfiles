@@ -11,3 +11,7 @@ config/doom/\*doom:scratch\*
 /config/sway/config.d/autostart-env.conf
 /config/kanshi/config
 /config/voxtype/config.toml
+
+# jj local repo/workspace state
+config/jj/repos/
+config/jj/workspaces/
