@@ -1,16 +1,25 @@
-# Private Lisp Library
+# Personal Doom Emacs Lisp Libraries
 
-## Overview
+Standalone, tested Emacs Lisp libraries added to `load-path` by `config/doom/config.el`.
 
-This directory contains private, custom Emacs Lisp packages and libraries that extend the functionality of Doom Emacs with robust, self-contained utility functions.
+## Libraries and Test Suites
 
-## Files
+| Library | Test Suite | Purpose |
+| :--- | :--- | :--- |
+| [cashpw-blog.el](cashpw-blog.el) | [cashpw-blog-test.el](cashpw-blog-test.el) | Direct Org note scanner, derived `'cashpw-hugo` backend, fail-closed staging verifier, interactive `SPC m m b` commands, and batch CLI exporter for `cashpw.com`. |
+| [cashpw-time.el](cashpw-time.el) | [cashpw-time-test.el](cashpw-time-test.el) | Date and time constants, ISO week conversions, weekday scheduling helpers, and temporal predicates. |
+| [cashpw-weather.el](cashpw-weather.el) | [cashpw-weather-test.el](cashpw-weather-test.el) | Weather forecast client and temperature-threshold crossing helpers for home automation tasks. |
 
-*   **[cashpw-time.el](file:///google/src/cloud/cashweaver/emacs/google3/experimental/users/cashweaver/dotfiles/files/doom/lisp/cashpw-time.el)**: A standalone utility package providing robust constants and helper functions for date/time calculations, ISO week conversions, and temporal predicates.
-*   **[cashpw-time-test.el](file:///google/src/cloud/cashweaver/emacs/google3/experimental/users/cashweaver/dotfiles/files/doom/lisp/cashpw-time-test.el)**: An extensive ERT regression test suite that thoroughly exercises all date and time utilities in `cashpw-time.el` under deterministic, mocked temporal environments.
-*   **[org-buganizer-extras.el](file:///google/src/cloud/cashweaver/emacs/google3/experimental/users/cashweaver/dotfiles/files/doom/lisp/org-buganizer-extras.el)**:
-    Extras and custom extensions for org-buganizer, keeping configuration
-    modular.
-*   **[org-buganizer-extras-test.el](file:///google/src/cloud/cashweaver/emacs/google3/experimental/users/cashweaver/dotfiles/files/doom/lisp/org-buganizer-extras-test.el)**:
-    A comprehensive unit testing suite for the custom org-buganizer-extras
-    extensions.
+## Running ERT Tests
+
+Run all three test suites headlessly in batch mode:
+
+```bash
+B="$(ls -d ~/.config/emacs/.local/straight/build-*/ | tail -n 1)" && emacs --batch -Q \
+  -L ~/proj/dotfiles/config/doom/lisp \
+  -L "${B}org" -L "${B}ox-hugo" -L "${B}tomelr" -L "${B}dash" -L "${B}s" -L "${B}f" \
+  -L "${B}compat" -L "${B}citeproc" -L "${B}parsebib" -L "${B}queue" \
+  -L "${B}string-inflection" -L "${B}request" \
+  -l cashpw-blog-test -l cashpw-time-test -l cashpw-weather-test \
+  -f ert-run-tests-batch-and-exit
+```

@@ -1,112 +1,56 @@
-# Doom Emacs Personal Configuration
+# Personal Doom Emacs Configuration
 
-## Overview
+Literate personal Doom Emacs configuration symlinked from `~/.config/doom` to `~/proj/dotfiles/config/doom`. Settings and package declarations live in modular `.org` files assembled via `#+INCLUDE:` into `config-personal.org` and tangled to Emacs Lisp. See [AGENTS.md](AGENTS.md) for tangling, syncing, and testing commands.
 
-This directory contains the personal Doom Emacs configuration for cashweaver,
-written using Org-mode literate programming. The configuration has been
-structured modularly, dividing different settings and packages by topic into
-separate Org-mode files, which are recursively included into the top-level
-`config-personal.org` and tangled to generate the final Emacs Lisp
-configuration.
+## Entry Points and Directories
 
-## Files
+| Path | Role |
+| :--- | :--- |
+| [config.org](config.org) | Base loader tangling `init.el`, `config.el`, and `packages.el`, plus optional `~/.config/doom-local/` overlay loading. |
+| [config-personal.org](config-personal.org) | Top-level personal literate config including all `config-personal-*.org` modules and tangling `config-personal.el`, `init-personal.el`, `packages-personal.el`, and `tests.el`. |
+| [lisp/README.md](lisp/README.md) | Custom standalone Elisp libraries (`cashpw-blog.el`, `cashpw-time.el`, `cashpw-weather.el`) and ERT test suites. |
+| [docs/publishing.md](docs/publishing.md) | End-to-end `cashpw.com` blog authoring, export, preview, and deploy runbook. |
+| [docs/debugging.md](docs/debugging.md) | Headless daemon verification, Org Agenda buffer safety, and `use-package!` troubleshooting. |
+| [AGENTS.md](AGENTS.md) | Agent invariants, tangle/sync/test commands, and cross-repo transclusion anchor guard. |
 
-*   [config-personal.org](file:///google/src/cloud/cashweaver/emacs/google3/experimental/users/cashweaver/dotfiles/files/doom/config-personal.org):
-    The top-level personal configuration entry point, utilizing Org mode
-    literate programming to include all other modular configuration files.
+## Modular Personal Org Files
 
-*   [config-personal.el](file:///google/src/cloud/cashweaver/emacs/google3/experimental/users/cashweaver/dotfiles/files/doom/config-personal.el):
-    The main tangled Emacs Lisp output file generated from
-    `config-personal.org`.
+### Core and Languages
 
-*   [config-personal-ai.org](file:///google/src/cloud/cashweaver/emacs/google3/experimental/users/cashweaver/dotfiles/files/doom/config-personal-ai.org):
-    Personal AI configuration, such as integrations with LLMs or Gemini.
+-   [config-personal-doom.org](config-personal-doom.org): Core Doom Emacs UI, keybindings, and editor settings.
+-   [config-personal-ai.org](config-personal-ai.org): LLM and AI integrations.
+-   [config-personal-elisp.org](config-personal-elisp.org): Emacs Lisp editing helpers.
+-   [config-personal-pdf.org](config-personal-pdf.org): PDF viewing and annotation.
+-   [config-personal-protobuf.org](config-personal-protobuf.org): Protocol Buffers editing settings.
+-   [config-personal-toml.org](config-personal-toml.org): TOML editing settings.
 
-*   [config-personal-app-asana.org](file:///google/src/cloud/cashweaver/emacs/google3/experimental/users/cashweaver/dotfiles/files/doom/config-personal-app-asana.org):
-    Modular personal configuration for Asana integration.
+### Org-mode Modules
 
-*   [config-personal-app-browser.org](file:///google/src/cloud/cashweaver/emacs/google3/experimental/users/cashweaver/dotfiles/files/doom/config-personal-app-browser.org):
-    Personal configuration for web browser integration in Emacs.
+-   [config-personal-org.org](config-personal-org.org): Core Org-mode configuration, `SPC m m b` blog keybindings, and Org sub-module includes.
+-   [config-personal-org-agenda.org](config-personal-org-agenda.org): Org Agenda files, views, capacity headers, and schedules.
+-   [config-personal-org-capture.org](config-personal-org-capture.org): Org capture templates.
+-   [config-personal-org-export.org](config-personal-org-export.org): Org export, `ox-hugo` / `cashpw-blog` wiring, and citation setup.
+-   [config-personal-org-flashcards.org](config-personal-org-flashcards.org): `org-fc` spaced repetition configuration.
+-   [config-personal-org-links.org](config-personal-org-links.org): Custom link types, smart-quote helpers, and literate blog documentation blocks.
+-   [config-personal-org-roam.org](config-personal-org-roam.org): Zettelkasten (`org-roam` / `org-mem`) workflows.
+-   [config-personal-org-todo.org](config-personal-org-todo.org): TODO state transitions, logging, and archiving hooks.
 
-*   [config-personal-app-calc.org](file:///google/src/cloud/cashweaver/emacs/google3/experimental/users/cashweaver/dotfiles/files/doom/config-personal-app-calc.org):
-    Configuration for Emacs Calculator (`calc`).
+### Applications
 
-*   [config-personal-app-calendar.org](file:///google/src/cloud/cashweaver/emacs/google3/experimental/users/cashweaver/dotfiles/files/doom/config-personal-app-calendar.org):
-    Personal configuration for Emacs Calendar integration.
-
-*   [config-personal-app-dictionary.org](file:///google/src/cloud/cashweaver/emacs/google3/experimental/users/cashweaver/dotfiles/files/doom/config-personal-app-dictionary.org):
-    Configuration for dictionary lookup tools.
-
-*   [config-personal-app-e-reader.org](file:///google/src/cloud/cashweaver/emacs/google3/experimental/users/cashweaver/dotfiles/files/doom/config-personal-app-e-reader.org):
-    Configuration for reading electronic books and EPUB files.
-
-*   [config-personal-app-ediff.org](file:///google/src/cloud/cashweaver/emacs/google3/experimental/users/cashweaver/dotfiles/files/doom/config-personal-app-ediff.org):
-    Configuration for Ediff, the Emacs interactive diff tool.
-
-*   [config-personal-app-emacs-everywhere.org](file:///google/src/cloud/cashweaver/emacs/google3/experimental/users/cashweaver/dotfiles/files/doom/config-personal-app-emacs-everywhere.org):
-    Personal configuration for `emacs-everywhere` to edit system text fields in
-    Emacs.
-
-*   [config-personal-app-email.org](file:///google/src/cloud/cashweaver/emacs/google3/experimental/users/cashweaver/dotfiles/files/doom/config-personal-app-email.org):
-    Modular personal configuration for email clients (such as Notmuch).
-
-*   [config-personal-app-games.org](file:///google/src/cloud/cashweaver/emacs/google3/experimental/users/cashweaver/dotfiles/files/doom/config-personal-app-games.org):
-    Configuration for games and other recreational activities in Emacs.
-
-*   [config-personal-app-gnuplot.org](file:///google/src/cloud/cashweaver/emacs/google3/experimental/users/cashweaver/dotfiles/files/doom/config-personal-app-gnuplot.org):
-    Configuration for running Gnuplot inside Emacs.
-
-*   [config-personal-app-image-viewer.org](file:///google/src/cloud/cashweaver/emacs/google3/experimental/users/cashweaver/dotfiles/files/doom/config-personal-app-image-viewer.org):
-    Configuration for image viewing options inside Emacs.
-
-*   [config-personal-app-jujutsu.org](file:///google/src/cloud/cashweaver/emacs/google3/experimental/users/cashweaver/dotfiles/files/doom/config-personal-app-jujutsu.org):
-    Configuration for the Jujutsu (jj) version control tool in Emacs.
-
-*   [config-personal-app-pandoc.org](file:///google/src/cloud/cashweaver/emacs/google3/experimental/users/cashweaver/dotfiles/files/doom/config-personal-app-pandoc.org):
-    Configuration for Pandoc integration.
-
-*   [config-personal-app-rss.org](file:///google/src/cloud/cashweaver/emacs/google3/experimental/users/cashweaver/dotfiles/files/doom/config-personal-app-rss.org):
-    Configuration for RSS readers (like Elfeed) in Emacs.
-
-*   [config-personal-app-typing.org](file:///google/src/cloud/cashweaver/emacs/google3/experimental/users/cashweaver/dotfiles/files/doom/config-personal-app-typing.org):
-    Personal configuration for typing tutors or practice tools in Emacs.
-
-*   [config-personal-app-vc.org](file:///google/src/cloud/cashweaver/emacs/google3/experimental/users/cashweaver/dotfiles/files/doom/config-personal-app-vc.org):
-    Personal configuration for standard Version Control (VC) integration.
-
-*   [config-personal-doom.org](file:///google/src/cloud/cashweaver/emacs/google3/experimental/users/cashweaver/dotfiles/files/doom/config-personal-doom.org):
-    Core Doom Emacs personalization settings.
-
-*   [config-personal-elisp.org](file:///google/src/cloud/cashweaver/emacs/google3/experimental/users/cashweaver/dotfiles/files/doom/config-personal-elisp.org):
-    Personal configuration and helper functions for Emacs Lisp development.
-
-*   [config-personal-org-agenda.org](file:///google/src/cloud/cashweaver/emacs/google3/experimental/users/cashweaver/dotfiles/files/doom/config-personal-org-agenda.org):
-    Personal Org agenda configuration, including files, views, and schedules.
-
-*   [config-personal-org-capture.org](file:///google/src/cloud/cashweaver/emacs/google3/experimental/users/cashweaver/dotfiles/files/doom/config-personal-org-capture.org):
-    Personal Org capture templates and setup.
-
-*   [config-personal-org-export.org](file:///google/src/cloud/cashweaver/emacs/google3/experimental/users/cashweaver/dotfiles/files/doom/config-personal-org-export.org):
-    Configuration for Org mode export formats and workflows.
-
-*   [config-personal-org-flashcards.org](file:///google/src/cloud/cashweaver/emacs/google3/experimental/users/cashweaver/dotfiles/files/doom/config-personal-org-flashcards.org):
-    Org-fc configuration for flashcard-based spaced repetition.
-
-*   [config-personal-org-links.org](file:///google/src/cloud/cashweaver/emacs/google3/experimental/users/cashweaver/dotfiles/files/doom/config-personal-org-links.org):
-    Configuration for custom Org link types and hyperlink behaviors.
-
-*   [config-personal-org-roam.org](file:///google/src/cloud/cashweaver/emacs/google3/experimental/users/cashweaver/dotfiles/files/doom/config-personal-org-roam.org):
-    Personal Org-roam setup for non-linear slip-box note-taking.
-
-*   [config-personal-org.org](file:///google/src/cloud/cashweaver/emacs/google3/experimental/users/cashweaver/dotfiles/files/doom/config-personal-org.org):
-    Central modular configuration for Org-mode, including sub-modules for
-    agenda, capture, and roam.
-
-*   [config-personal-pdf.org](file:///google/src/cloud/cashweaver/emacs/google3/experimental/users/cashweaver/dotfiles/files/doom/config-personal-pdf.org):
-    Personal configuration for viewing and annotating PDF files.
-
-*   [config-personal-protobuf.org](file:///google/src/cloud/cashweaver/emacs/google3/experimental/users/cashweaver/dotfiles/files/doom/config-personal-protobuf.org):
-    Settings for working with Protocol Buffers in Emacs.
-
-*   [config-personal-toml.org](file:///google/src/cloud/cashweaver/emacs/google3/experimental/users/cashweaver/dotfiles/files/doom/config-personal-toml.org):
-    Personal configuration for TOML files.
+-   [config-personal-app-asana.org](config-personal-app-asana.org): Asana integration.
+-   [config-personal-app-browser.org](config-personal-app-browser.org): Web browser integration.
+-   [config-personal-app-calc.org](config-personal-app-calc.org): Emacs Calculator (`calc`).
+-   [config-personal-app-calendar.org](config-personal-app-calendar.org): Calendar integration.
+-   [config-personal-app-dictionary.org](config-personal-app-dictionary.org): Dictionary lookup tools.
+-   [config-personal-app-e-reader.org](config-personal-app-e-reader.org): EPUB and e-book reading.
+-   [config-personal-app-ediff.org](config-personal-app-ediff.org): Ediff interactive diff settings.
+-   [config-personal-app-emacs-everywhere.org](config-personal-app-emacs-everywhere.org): `emacs-everywhere` system text-field editing.
+-   [config-personal-app-email.org](config-personal-app-email.org): Email client configuration (Notmuch).
+-   [config-personal-app-games.org](config-personal-app-games.org): Games and recreational tools.
+-   [config-personal-app-gnuplot.org](config-personal-app-gnuplot.org): Gnuplot integration.
+-   [config-personal-app-image-viewer.org](config-personal-app-image-viewer.org): Image viewing settings.
+-   [config-personal-app-jujutsu.org](config-personal-app-jujutsu.org): Jujutsu (`jj`) version control integration.
+-   [config-personal-app-pandoc.org](config-personal-app-pandoc.org): Pandoc integration.
+-   [config-personal-app-rss.org](config-personal-app-rss.org): RSS reader configuration (Elfeed).
+-   [config-personal-app-typing.org](config-personal-app-typing.org): Typing practice tools.
+-   [config-personal-app-vc.org](config-personal-app-vc.org): Built-in Version Control (`vc`) settings.
