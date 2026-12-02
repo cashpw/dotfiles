@@ -19,7 +19,7 @@
 
 (unless
     ;; Avoid 'void-variable mouse-wheel-up-event' error
-    (or (cashpw/machine-p 'work-cloudtop) (cashpw/machine-p 'personal-phone))
+    (or (cashpw/machine-p 'local-overlay) (cashpw/machine-p 'personal-phone))
   (package! centered-cursor-mode))
 
 (package! kkp)

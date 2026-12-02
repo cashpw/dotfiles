@@ -54,27 +54,7 @@ Also see [[id:e4497d7e-b015-4cb7-90af-69ad0e89a8fc][=quickroam=]].
 
   (setq
    org-roam-db-update-on-save nil
-   org-roam-link-auto-replace nil)
-
-  ;; Deprecated in favor of =org-node='s cache.
-  ;; Sync when I'm away from keyoard.
-  ;; (setq
-  ;;  cashpw/org-roam-sync-timer (run-with-idle-timer
-  ;;                              60
-  ;;                              t
-  ;;                              (lambda ()
-  ;;                                (message "Roam sync: Running...")
-  ;;                                (let* ((org-roam-directory
-  ;;                                        (if (cashpw/machine-p 'work-cloudtop))
-  ;;                                            cashpw/path--work-notes-dir
-  ;;                                          cashpw/path--notes-dir))
-  ;;                                       (org-roam-db-location
-  ;;                                        (expand-file-name
-  ;;                                         "org-roam.db"
-  ;;                                         org-roam-directory)))
-  ;;                                  (message "Roam sync: Ran for %.06fsec"
-  ;;                                           (k-time (org-roam-db-sync)))))))
-  )
+   org-roam-link-auto-replace nil))
 #+end_src
 
 *** Config

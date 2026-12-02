@@ -73,67 +73,52 @@ https://akrl.sdf.org/#orgc15a10d"
      ,@body
      (float-time (time-since time))))
 
-(defun cashpw/machine-p (machine)
-  "Return true if executed on my work machine."
-  (pcase machine
-    ('personal-phone
-     (file-directory-p cashpw/path--personal-phone-home-dir))
-    ('personal
-     (file-directory-p cashpw/path--personal-home-dir))
-    ('work
-     (file-directory-p cashpw/path--work-home-dir))
-    ('work-cloudtop
-     (file-exists-p cashpw/path--work-cloudtop-id-file))
-    ('work-laptop
-     (file-exists-p cashpw/path--work-laptop-id-file))
-    (_
-     (cashpw/error
-      "Unknown machine: %s"
-      machine))))
-
 (defvar cashpw/path--personal-home-dir
   "/home/cashpw"
   "Path to home directory on my personal machine.")
-
-(defvar cashpw/path--work-home-dir
-  "/usr/local/google/home/cashweaver"
-  "Path to home directory on my work machine(s).")
-
-(defvar cashpw/path--work-cloudtop-id-file
-  "/usr/local/google/home/cashweaver/is-cloudtop"
-  "File that, when present, indicates the current machine is my Cloudtop instance.")
-
-(defvar cashpw/path--work-laptop-id-file
-  "/usr/local/google/home/cashweaver/is-work-laptop"
-  "File that, when present, indicates the current machine is my Cloudtop instance.")
 
 (defvar cashpw/path--personal-phone-home-dir
   "/data/data/com.termux/files/home"
   "Path to home directory on my personal phone.")
 
 (defvar cashpw/path--home-dir
-  (cond
-   ((cashpw/machine-p 'personal)
-    cashpw/path--personal-home-dir)
-   ((cashpw/machine-p 'personal-phone)
-    cashpw/path--personal-phone-home-dir)
-   ((cashpw/machine-p 'work)
-    cashpw/path--work-home-dir)
-   (t
-    cashpw/path--personal-home-dir))
+  (expand-file-name "~")
   "Path to home directory.")
 
 (defvar cashpw/path--config-dir
-  (format
-   "%s/.config"
-   cashpw/path--home-dir)
+  (expand-file-name ".config" cashpw/path--home-dir)
   "Full path to configuration files.")
 
 (defvar cashpw/path--emacs-config-dir
-  (format
-   "%s/doom"
-   cashpw/path--config-dir)
+  (expand-file-name "doom" cashpw/path--config-dir)
   "Full path to Emacs configuration files.")
+
+(defvar cashpw/path--emacs-local-dir
+  (expand-file-name
+   (or (getenv "DOOM_LOCAL_DIR")
+       (expand-file-name "doom-local" cashpw/path--config-dir)))
+  "Optional local overlay directory layered on top of personal Emacs config.")
+
+(defvar cashpw/machine-predicates nil
+  "Alist of (MACHINE-SYMBOL . PREDICATE-FN) registered by local overlays.")
+
+(defun cashpw/machine-p (machine)
+  "Return non-nil if running on MACHINE profile."
+  (pcase machine
+    ('personal-phone
+     (file-directory-p cashpw/path--personal-phone-home-dir))
+    ('personal
+     (file-directory-p cashpw/path--personal-home-dir))
+    ('local-overlay
+     (file-directory-p cashpw/path--emacs-local-dir))
+    (_
+     (if-let ((pred (alist-get machine cashpw/machine-predicates)))
+         (funcall pred)
+       (cashpw/error
+        "Unknown machine: %s"
+        machine)))))
+
+(add-to-list 'load-path (expand-file-name "lisp" cashpw/path--emacs-config-dir))
 
 (defcustom cashpw/personal-config-loaded-p nil
   "Non-nil if my config has finished loading."
@@ -144,17 +129,21 @@ https://akrl.sdf.org/#orgc15a10d"
 ;; Always load personal config
 (setq cashpw/personal-config-loaded-p
       (cashpw/load
-       (format "%s/config-personal.el" cashpw/path--emacs-config-dir)))
+       (expand-file-name "config-personal.el" cashpw/path--emacs-config-dir)))
 (run-hooks 'cashpw/personal-config-loaded-hooks)
 
-(when (cashpw/machine-p 'work-cloudtop)
-  (defcustom cashpw/work-config-loaded-p nil
-    "Non-nil if my config has finished loading."
-    :group 'cashpw
-    :type 'boolean)
-  (defvar cashpw/work-config-loaded-hooks '()
-    "Hooks to run after we finish loading work config.")
-  (setq cashpw/work-config-loaded-p
-        (cashpw/load
-         (format "%s/config-work.el" cashpw/path--emacs-config-dir)))
-  (run-hooks 'cashpw/work-config-loaded-hooks))
+(defcustom cashpw/local-config-loaded-p nil
+  "Non-nil if local overlay config has finished loading."
+  :group 'cashpw
+  :type 'boolean)
+(defvar cashpw/local-config-loaded-hooks '()
+  "Hooks to run after we finish loading local overlay config.")
+(when (file-directory-p cashpw/path--emacs-local-dir)
+  (let ((local-lisp (expand-file-name "lisp" cashpw/path--emacs-local-dir))
+        (local-config (expand-file-name "config-local.el" cashpw/path--emacs-local-dir)))
+    (when (file-directory-p local-lisp)
+      (add-to-list 'load-path local-lisp))
+    (when (file-exists-p local-config)
+      (setq cashpw/local-config-loaded-p
+            (cashpw/load local-config))
+      (run-hooks 'cashpw/local-config-loaded-hooks))))

@@ -447,68 +447,6 @@
             (org-with-point-at marker
               (should (equal (org-get-tags) '("work" "2026w23"))))))))))
 
-(ert-deftest cashpw/work-buganizer-check-on-state-change-bypass-test ()
-  "Test that declining the Buganizer prompt tags the entry with 'needs_bug'."
-  (with-temp-buffer
-    (org-mode)
-    (insert "* TODO Test Task\n")
-    (goto-char (point-min))
-    (let ((org-state "INPROGRESS")
-          (noninteractive nil)
-          (called-add-bug nil))
-      (cl-letf (((symbol-function 'y-or-n-p) (lambda (_) nil))
-                ((symbol-function 'org-buganizer-add-bug-to-entry) (lambda () (interactive) (setq called-add-bug t))))
-        (cashpw/work-buganizer-check-on-state-change)
-        (should-not called-add-bug)
-        (should (member "needs_bug" (org-get-tags)))))))
-
-(ert-deftest cashpw/work-buganizer-check-on-state-change-link-test ()
-  "Test that accepting the Buganizer prompt calls `org-buganizer-add-bug-to-entry'."
-  (with-temp-buffer
-    (org-mode)
-    (insert "* TODO Test Task\n")
-    (goto-char (point-min))
-    (let ((org-state "INPROGRESS")
-          (noninteractive nil)
-          (called-add-bug nil))
-      (cl-letf (((symbol-function 'y-or-n-p) (lambda (_) t))
-                ((symbol-function 'org-buganizer-add-bug-to-entry) (lambda () (interactive) (setq called-add-bug t))))
-        (cashpw/work-buganizer-check-on-state-change)
-        (should called-add-bug)
-        (should-not (member "needs_bug" (org-get-tags)))))))
-
-(ert-deftest cashpw/work-buganizer-check-on-state-change-noop-test ()
-  "Test that when buganizer_id is already present, no prompts are shown and no tags are added."
-  (with-temp-buffer
-    (org-mode)
-    (insert "* TODO Test Task\n  :PROPERTIES:\n  :buganizer_id: 12345\n  :END:\n")
-    (goto-char (point-min))
-    (let ((org-state "INPROGRESS")
-          (called-y-or-n nil)
-          (called-add-bug nil))
-      (cl-letf (((symbol-function 'y-or-n-p) (lambda (_) (setq called-y-or-n t) nil))
-                ((symbol-function 'org-buganizer-add-bug-to-entry) (lambda () (interactive) (setq called-add-bug t))))
-        (cashpw/work-buganizer-check-on-state-change)
-        (should-not called-y-or-n)
-        (should-not called-add-bug)
-        (should-not (member "needs_bug" (org-get-tags)))))))
-
-(ert-deftest cashpw/work-buganizer-check-on-state-change-wrong-state-test ()
-  "Test that transitioning to a state other than 'INPROGRESS' does nothing."
-  (with-temp-buffer
-    (org-mode)
-    (insert "* TODO Test Task\n")
-    (goto-char (point-min))
-    (let ((org-state "WAITING")
-          (called-y-or-n nil)
-          (called-add-bug nil))
-      (cl-letf (((symbol-function 'y-or-n-p) (lambda (_) (setq called-y-or-n t) nil))
-                ((symbol-function 'org-buganizer-add-bug-to-entry) (lambda () (interactive) (setq called-add-bug t))))
-        (cashpw/work-buganizer-check-on-state-change)
-        (should-not called-y-or-n)
-        (should-not called-add-bug)
-        (should-not (member "needs_bug" (org-get-tags)))))))
-
 
 ;;; Org TODO Management Tests
 

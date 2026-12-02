@@ -385,7 +385,7 @@ Reference: https://emacs.stackexchange.com/a/24658/37010"
 
 (unless
     ;; Avoid 'void-variable mouse-wheel-up-event' error
-    (or (cashpw/machine-p 'work-cloudtop) (cashpw/machine-p 'personal-phone))
+    (or (cashpw/machine-p 'local-overlay) (cashpw/machine-p 'personal-phone))
   (use-package! centered-cursor-mode))
 
 (use-package! kkp
@@ -1698,6 +1698,11 @@ Task: "
   "Return prompt."
   llm-prompts-prompt--solo-performance-prompt)
 
+(defcustom cashpw/gptel-gemini-secret-name "personal-gemini"
+  "Secret name used for the Gemini `gptel' backend API key."
+  :group 'cashpw
+  :type 'string)
+
 (use-package!
  gptel
  :custom
@@ -1713,11 +1718,10 @@ Task: "
   (gptel-make-gemini
    "Gemini"
    :key
-   (secret-get
-    (if (cashpw/machine-p 'work-cloudtop)
-        "corporate-gemini"
-      "personal-gemini")
-    nil (cashpw/machine-p 'personal-phone))
+   (lambda ()
+     (secret-get
+      cashpw/gptel-gemini-secret-name
+      nil (cashpw/machine-p 'personal-phone)))
    :stream t)
   gptel-model cashpw/llm-model-small
   gptel-tools '()
@@ -2323,15 +2327,7 @@ Reference: https://lists.gnu.org/archive/html/emacs-devel/2018-02/msg00439.html"
      :focus-command ("swaymsg" "[con_id=%w]" "focus")
      :paste-command ("wtype" "-M" "Ctrl" "-P" "v" "-p" "v")
      :info-function emacs-everywhere--app-info-linux-sway)
-   'append)
-  (--each
-      '( ;; Google issue tracker
-        "Buganizer"
-        ;; Google code review
-        "Critique"
-        ;; Google chat
-        "Chat")
-    (add-to-list 'emacs-everywhere-markdown-windows it)))
+   'append))
 
 ;; (after!
 ;;   emacs-everywhere
@@ -3948,27 +3944,7 @@ The hierarchy is represented by '>'. For example, the input
 
   (setq
    org-roam-db-update-on-save nil
-   org-roam-link-auto-replace nil)
-
-  ;; Deprecated in favor of =org-node='s cache.
-  ;; Sync when I'm away from keyoard.
-  ;; (setq
-  ;;  cashpw/org-roam-sync-timer (run-with-idle-timer
-  ;;                              60
-  ;;                              t
-  ;;                              (lambda ()
-  ;;                                (message "Roam sync: Running...")
-  ;;                                (let* ((org-roam-directory
-  ;;                                        (if (cashpw/machine-p 'work-cloudtop))
-  ;;                                            cashpw/path--work-notes-dir
-  ;;                                          cashpw/path--notes-dir))
-  ;;                                       (org-roam-db-location
-  ;;                                        (expand-file-name
-  ;;                                         "org-roam.db"
-  ;;                                         org-roam-directory)))
-  ;;                                  (message "Roam sync: Ran for %.06fsec"
-  ;;                                           (k-time (org-roam-db-sync)))))))
-  )
+   org-roam-link-auto-replace nil))
 
 (after!
   org-roam
@@ -6465,7 +6441,7 @@ Don't call directly. Use `cashpw/org-agenda-files'."
   :custom
   (org-agenda-prefix-format
    '((agenda . " %i %-30(cashpw/org-agenda-category 30)%?-12t%-6e% s")
-     (todo . " %i %-30(cashpw/org-agenda-category 30) %-6e %-40(cashpw/org-agenda-buganizer-title)")
+     (todo . " %i %-30(cashpw/org-agenda-category 30) %-6e %-40(cashpw/org-agenda-extra-title)")
      (tags . " %i %-12c")
      (search . " %i %-12c")))
   (org-agenda-log-mode-items
@@ -6524,13 +6500,8 @@ not always show the expected results."
                (title (or (org-entry-get marker "ITEM") "?")))
     (s-lex-format "p${priority} ${title}")))
 
-(defun cashpw/org-super-agenda--get-bug-id (item)
-  "'org-super-agenda' `:auto-map'-compatible for the given ITEM."
-  (-when-let* ((marker (or (get-text-property 0 'org-marker item)
-                           (get-text-property 0 'org-hd-marker)))
-               (bug-id (or (org-extras-get-property marker "buganizer_id")
-                             "?")))
-    (s-lex-format "http://b/${bug-id}")))
+(defvar cashpw/org-super-agenda-backlog-auto-map-fn #'cashpw/org-super-agenda--get-category
+  "Function used as `:auto-map' for the Backlog group in week planner views.")
 
 (defun cashpw/org-super-agenda--get-heading (item)
   "'org-super-agenda' `:auto-map'-compatible for the given ITEM."
@@ -7237,7 +7208,7 @@ WEEK-TAG must match YYYYwWW format if provided."
            :tag "unscheduled"
            :todo "PROJ"))
          (:name "Backlog"
-          :auto-map cashpw/org-super-agenda--get-bug-id
+          :auto-map ,cashpw/org-super-agenda-backlog-auto-map-fn
           :transformer cashpw/org-super-agenda--simplify-map)
          (:discard (:anything))))))))
 
@@ -7624,7 +7595,7 @@ Indended to be passed as a `:pred` in `org-super-agenda-groups'."
       (org-agenda-use-tag-inheritance nil)
       (org-use-property-inheritance nil)
       (org-agenda-files (cashpw/org-agenda-files--update))
-      (org-agenda-prefix-format '((todo . "%-8(cashpw/org-agenda-view--inbox-get-category-string)   %-9(cashpw/org-agenda-view--inbox-get-scheduled-time-string)   %-6(cashpw/org-agenda-view--inbox-get-effort-string) %(cashpw/org-agenda-buganizer-title)")))
+      (org-agenda-prefix-format '((todo . "%-8(cashpw/org-agenda-view--inbox-get-category-string)   %-9(cashpw/org-agenda-view--inbox-get-scheduled-time-string)   %-6(cashpw/org-agenda-view--inbox-get-effort-string) %(cashpw/org-agenda-extra-title)")))
       (org-super-agenda-groups
        '((;; Automatically named "Log"
           :log t)
@@ -7890,9 +7861,14 @@ Category | Scheduled | Effort
 
 (cashpw/org-agenda-custom-commands--update)
 
-(defun cashpw/org-agenda-buganizer-title ()
-  "Overridden in my work config."
-  "")
+(defvar cashpw/org-agenda-extra-title-fn nil
+  "Optional zero-arg function returning extra title metadata for an agenda entry.")
+
+(defun cashpw/org-agenda-extra-title ()
+  "Return extra title metadata for the Org entry at point, or an empty string."
+  (if (functionp cashpw/org-agenda-extra-title-fn)
+      (or (funcall cashpw/org-agenda-extra-title-fn) "")
+    ""))
 
 (after! org-agenda
   (define-key org-agenda-mode-map (kbd "@") #'cashpw/org-agenda-view-toggle-collapse)
@@ -8467,10 +8443,15 @@ Return nil if no attendee exists with that EMAIL."
                                                       (:email "foo2@bar.com"))
                                                     "foo3@bar.com")))
 
+(defcustom cashpw/org-gcal-my-email user-mail-address
+  "Email address used to identify 1-on-1 calendar events."
+  :group 'cashpw
+  :type 'string)
+
 (defun cashpw/org-gcal--is-1-on-1 (event)
   "Return non-nil if EVENT is a 1-on-1."
   (let ((attendees (plist-get event :attendees))
-        (my-email "cashweaver@google.com")
+        (my-email cashpw/org-gcal-my-email)
         (meeting-room-email-domain "resource.calendar.google.com"))
     (cond
      ((and (= (length attendees)
@@ -8489,28 +8470,29 @@ Return nil if no attendee exists with that EMAIL."
      (t
       nil))))
 
-(cl-assert (not (cashpw/org-gcal--is-1-on-1 '(:attendees ((:email "foo@bar.com")))))
-           t
-           "A 1-on-1 requires at least two attendees.")
-(cl-assert (not (cashpw/org-gcal--is-1-on-1 '(:attendees ((:email "foo1@bar.com")
-                                                          (:email "foo2@bar.com")))))
-           t
-           "A 1-on-1 must include my email.")
-(cl-assert (cashpw/org-gcal--is-1-on-1 '(:attendees ((:email "foo1@bar.com")
-                                                     (:email "cashweaver@google.com"))))
-           t
-           "Should be a valid 1-on-1.")
-(cl-assert (cashpw/org-gcal--is-1-on-1 '(:attendees ((:email "foo1@bar.com")
-                                                     (:email "cashweaver@google.com")
-                                                     (:email "baz@resource.calendar.google.com"))))
-           t
-           "Should be a valid 1-on-1 with a meeting room.")
-(cl-assert (not (cashpw/org-gcal--is-1-on-1 '(:attendees ((:email "foo1@bar.com")
-                                                          (:email "foo2@bar.com")
-                                                          (:email "foo3@bar.com")
-                                                          (:email "foo4@bar.com")))))
-           t
-           "A 1-on-1 requires at most three attendees.")
+(let ((cashpw/org-gcal-my-email "me@example.com"))
+  (cl-assert (not (cashpw/org-gcal--is-1-on-1 '(:attendees ((:email "foo@bar.com")))))
+             t
+             "A 1-on-1 requires at least two attendees.")
+  (cl-assert (not (cashpw/org-gcal--is-1-on-1 '(:attendees ((:email "foo1@bar.com")
+                                                            (:email "foo2@bar.com")))))
+             t
+             "A 1-on-1 must include my email.")
+  (cl-assert (cashpw/org-gcal--is-1-on-1 '(:attendees ((:email "foo1@bar.com")
+                                                       (:email "me@example.com"))))
+             t
+             "Should be a valid 1-on-1.")
+  (cl-assert (cashpw/org-gcal--is-1-on-1 '(:attendees ((:email "foo1@bar.com")
+                                                       (:email "me@example.com")
+                                                       (:email "baz@resource.calendar.google.com"))))
+             t
+             "Should be a valid 1-on-1 with a meeting room.")
+  (cl-assert (not (cashpw/org-gcal--is-1-on-1 '(:attendees ((:email "foo1@bar.com")
+                                                            (:email "foo2@bar.com")
+                                                            (:email "foo3@bar.com")
+                                                            (:email "foo4@bar.com")))))
+             t
+             "A 1-on-1 requires at most three attendees."))
 
 (defun cashpw/org-get-drawer-contents (drawer-name)
   "Return the contents of DRAWER-NAME for the current Org entry."
@@ -9700,17 +9682,7 @@ Pass INITIAL-INPUT, FILTER-FN, SORT-FN, REQUIRE-MATCH, and PROMPT to `org-roam-n
      (append
       org-pandoc-valid-options
       org-pandoc-colon-separated-options
-      org-pandoc-file-options)))
-  (when (cashpw/machine-p 'work)
-    (setq
-     org-pandoc-options-for-docx
-     '((lua-filter . "/usr/local/google/home/cashweaver/third_party/google_docs_pandoc/pandoc/GenericDocFilter.lua")
-       (reference-doc . "/usr/local/google/home/cashweaver/third_party/google_docs_pandoc/pandoc/CashWeaverGenericDocTemplate.docx")
-       ;;(reference-doc . "/usr/local/google/home/cashweaver/third_party/google_docs_pandoc/pandoc/GenericDocTemplate.docx")
-       (highlight-style . "/usr/local/google/home/cashweaver/third_party/google_docs_pandoc/pandoc/Kodify.theme")))
-    (add-hook! 'org-pandoc-after-processing-markdown-hook
-               #'cashpw/remove-yaml-header)
-    ))
+      org-pandoc-file-options))))
 
 (defun cashpw/remove-yaml-header ()
   "Remove the 'front matter'/YAML header content from the current buffer."
@@ -10750,7 +10722,7 @@ Exclude project names listed in PROJECTS-TO-EXCLUDE."
   (projectile-clear-known-projects)
   (setq projectile-known-projects (cashpw/get-flattened-known-project-paths)))
 
-(unless (cashpw/machine-p 'work-cloudtop)
+(unless (cashpw/machine-p 'local-overlay)
   (after! projectile (cashpw/projectile-refresh-known-paths)))
 
 ;; (use-package! emacs-rag

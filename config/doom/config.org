@@ -7,7 +7,7 @@
 
 * Overview
 
-Welcome to my Emacs configuration! I've split my work and personal configuration files as (1) I need slighly different things in my work environment and (2) I depend on private plugins for work which I don't have the rights to publish. The work configuration files build on top of the personal ones.
+Welcome to my Emacs configuration! An optional local overlay in =~/.config/doom-local/= (or =$DOOM_LOCAL_DIR=) can layer machine-specific or private settings on top of the base personal configuration.
 
 * Introduction
 ** Literate Programming
@@ -201,41 +201,6 @@ https://akrl.sdf.org/#orgc15a10d"
 <<k-time>>
 #+end_src
 
-* Which machine?
-
-#+name: cashpw/machine-p
-#+begin_src emacs-lisp
-(defun cashpw/machine-p (machine)
-  "Return true if executed on my work machine."
-  (pcase machine
-    ('personal-phone
-     (file-directory-p cashpw/path--personal-phone-home-dir))
-    ('personal
-     (file-directory-p cashpw/path--personal-home-dir))
-    ('work
-     (file-directory-p cashpw/path--work-home-dir))
-    ('work-cloudtop
-     (file-exists-p cashpw/path--work-cloudtop-id-file))
-    ('work-laptop
-     (file-exists-p cashpw/path--work-laptop-id-file))
-    (_
-     (cashpw/error
-      "Unknown machine: %s"
-      machine))))
-#+end_src
-
-#+begin_src emacs-lisp :tangle init.el :noweb no-export
-<<cashpw/machine-p>>
-#+end_src
-
-#+begin_src emacs-lisp :tangle config.el :noweb no-export
-<<cashpw/machine-p>>
-#+end_src
-
-#+begin_src emacs-lisp :tangle packages.el :noweb no-export
-<<cashpw/machine-p>>
-#+end_src
-
 * Paths
 
 #+name: paths
@@ -244,52 +209,28 @@ https://akrl.sdf.org/#orgc15a10d"
   "/home/cashpw"
   "Path to home directory on my personal machine.")
 
-(defvar cashpw/path--work-home-dir
-  "/usr/local/google/home/cashweaver"
-  "Path to home directory on my work machine(s).")
-
-(defvar cashpw/path--work-cloudtop-id-file
-  "/usr/local/google/home/cashweaver/is-cloudtop"
-  "File that, when present, indicates the current machine is my Cloudtop instance.")
-
-(defvar cashpw/path--work-laptop-id-file
-  "/usr/local/google/home/cashweaver/is-work-laptop"
-  "File that, when present, indicates the current machine is my Cloudtop instance.")
-
 (defvar cashpw/path--personal-phone-home-dir
   "/data/data/com.termux/files/home"
   "Path to home directory on my personal phone.")
 
 (defvar cashpw/path--home-dir
-  (cond
-   ((cashpw/machine-p 'personal)
-    cashpw/path--personal-home-dir)
-   ((cashpw/machine-p 'personal-phone)
-    cashpw/path--personal-phone-home-dir)
-   ((cashpw/machine-p 'work)
-    cashpw/path--work-home-dir)
-   (t
-    cashpw/path--personal-home-dir))
+  (expand-file-name "~")
   "Path to home directory.")
 
 (defvar cashpw/path--config-dir
-  (format
-   "%s/.config"
-   cashpw/path--home-dir)
+  (expand-file-name ".config" cashpw/path--home-dir)
   "Full path to configuration files.")
 
 (defvar cashpw/path--emacs-config-dir
-  (format
-   "%s/doom"
-   cashpw/path--config-dir)
+  (expand-file-name "doom" cashpw/path--config-dir)
   "Full path to Emacs configuration files.")
+
+(defvar cashpw/path--emacs-local-dir
+  (expand-file-name
+   (or (getenv "DOOM_LOCAL_DIR")
+       (expand-file-name "doom-local" cashpw/path--config-dir)))
+  "Optional local overlay directory layered on top of personal Emacs config.")
 #+end_src
-
-#+RESULTS: paths
-: cashpw/path--emacs-config-dir
-
-#+RESULTS: cashpw/home-dir
-: cashpw/path--emacs-config-dir
 
 #+begin_src emacs-lisp :tangle init.el :noweb no-export
 <<paths>>
@@ -303,24 +244,61 @@ https://akrl.sdf.org/#orgc15a10d"
 <<paths>>
 #+end_src
 
+* Which machine?
+
+#+name: cashpw/machine-p
+#+begin_src emacs-lisp
+(defvar cashpw/machine-predicates nil
+  "Alist of (MACHINE-SYMBOL . PREDICATE-FN) registered by local overlays.")
+
+(defun cashpw/machine-p (machine)
+  "Return non-nil if running on MACHINE profile."
+  (pcase machine
+    ('personal-phone
+     (file-directory-p cashpw/path--personal-phone-home-dir))
+    ('personal
+     (file-directory-p cashpw/path--personal-home-dir))
+    ('local-overlay
+     (file-directory-p cashpw/path--emacs-local-dir))
+    (_
+     (if-let ((pred (alist-get machine cashpw/machine-predicates)))
+         (funcall pred)
+       (cashpw/error
+        "Unknown machine: %s"
+        machine)))))
+#+end_src
+
+#+begin_src emacs-lisp :tangle init.el :noweb no-export
+<<cashpw/machine-p>>
+#+end_src
+
+#+begin_src emacs-lisp :tangle config.el :noweb no-export
+<<cashpw/machine-p>>
+#+end_src
+
+#+begin_src emacs-lisp :tangle packages.el :noweb no-export
+<<cashpw/machine-p>>
+#+end_src
+
 * Load additional files
 
-Configuration files should follow the naming convention =(config|packages|init)-<type>.el= (eg: =config-personal.el=).
+Configuration files follow the naming convention =(config|packages|init)-<type>.el= (e.g., =config-personal.el=, plus optional =init-local.el=, =packages-local.el=, and =config-local.el= under =cashpw/path--emacs-local-dir=).
 
 ** Init
 
 #+begin_src emacs-lisp :tangle init.el :noweb no-export
-(cashpw/load
- (format
-  (if (cashpw/machine-p 'work-cloudtop)
-      "%s/init-work.el"
-    "%s/init-personal.el")
-  cashpw/path--emacs-config-dir))
+(let ((local-init (expand-file-name "init-local.el" cashpw/path--emacs-local-dir)))
+  (cashpw/load
+   (if (file-exists-p local-init)
+       local-init
+     (expand-file-name "init-personal.el" cashpw/path--emacs-config-dir))))
 #+end_src
 
 ** Config
 
 #+begin_src emacs-lisp :tangle config.el :noweb no-export
+(add-to-list 'load-path (expand-file-name "lisp" cashpw/path--emacs-config-dir))
+
 (defcustom cashpw/personal-config-loaded-p nil
   "Non-nil if my config has finished loading."
   :group 'cashpw
@@ -330,20 +308,24 @@ Configuration files should follow the naming convention =(config|packages|init)-
 ;; Always load personal config
 (setq cashpw/personal-config-loaded-p
       (cashpw/load
-       (format "%s/config-personal.el" cashpw/path--emacs-config-dir)))
+       (expand-file-name "config-personal.el" cashpw/path--emacs-config-dir)))
 (run-hooks 'cashpw/personal-config-loaded-hooks)
 
-(when (cashpw/machine-p 'work-cloudtop)
-  (defcustom cashpw/work-config-loaded-p nil
-    "Non-nil if my config has finished loading."
-    :group 'cashpw
-    :type 'boolean)
-  (defvar cashpw/work-config-loaded-hooks '()
-    "Hooks to run after we finish loading work config.")
-  (setq cashpw/work-config-loaded-p
-        (cashpw/load
-         (format "%s/config-work.el" cashpw/path--emacs-config-dir)))
-  (run-hooks 'cashpw/work-config-loaded-hooks))
+(defcustom cashpw/local-config-loaded-p nil
+  "Non-nil if local overlay config has finished loading."
+  :group 'cashpw
+  :type 'boolean)
+(defvar cashpw/local-config-loaded-hooks '()
+  "Hooks to run after we finish loading local overlay config.")
+(when (file-directory-p cashpw/path--emacs-local-dir)
+  (let ((local-lisp (expand-file-name "lisp" cashpw/path--emacs-local-dir))
+        (local-config (expand-file-name "config-local.el" cashpw/path--emacs-local-dir)))
+    (when (file-directory-p local-lisp)
+      (add-to-list 'load-path local-lisp))
+    (when (file-exists-p local-config)
+      (setq cashpw/local-config-loaded-p
+            (cashpw/load local-config))
+      (run-hooks 'cashpw/local-config-loaded-hooks))))
 #+end_src
 
 ** Packages
@@ -358,19 +340,19 @@ Configuration files should follow the naming convention =(config|packages|init)-
 ;; Always load personal packages
 (setq cashpw/personal-packages-loaded-p
       (cashpw/load
-       (format "%s/packages-personal.el" cashpw/path--emacs-config-dir)))
+       (expand-file-name "packages-personal.el" cashpw/path--emacs-config-dir)))
 (run-hooks 'cashpw/personal-packages-loaded-hooks)
 
-(when (cashpw/machine-p 'work-cloudtop)
-  (defcustom cashpw/work-packages-loaded-p nil
-    "Non-nil if my packages have finished loading."
-    :group 'cashpw
-    :type 'boolean)
-  (defvar cashpw/work-packages-loaded-hooks '()
-    "Hooks to run after we finish loading work packages.")
-  (setq cashpw/work-packages-loaded-p
-        (cashpw/load
-         (format "%s/packages-work.el" cashpw/path--emacs-config-dir)))
-  (run-hooks 'cashpw/work-packages-loaded-hooks))
+(defcustom cashpw/local-packages-loaded-p nil
+  "Non-nil if local overlay packages have finished loading."
+  :group 'cashpw
+  :type 'boolean)
+(defvar cashpw/local-packages-loaded-hooks '()
+  "Hooks to run after we finish loading local overlay packages.")
+(let ((local-packages (expand-file-name "packages-local.el" cashpw/path--emacs-local-dir)))
+  (when (file-exists-p local-packages)
+    (setq cashpw/local-packages-loaded-p
+          (cashpw/load local-packages))
+    (run-hooks 'cashpw/local-packages-loaded-hooks)))
 #+end_src
 

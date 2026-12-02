@@ -314,17 +314,7 @@ Pass INITIAL-INPUT, FILTER-FN, SORT-FN, REQUIRE-MATCH, and PROMPT to `org-roam-n
      (append
       org-pandoc-valid-options
       org-pandoc-colon-separated-options
-      org-pandoc-file-options)))
-  (when (cashpw/machine-p 'work)
-    (setq
-     org-pandoc-options-for-docx
-     '((lua-filter . "/usr/local/google/home/cashweaver/third_party/google_docs_pandoc/pandoc/GenericDocFilter.lua")
-       (reference-doc . "/usr/local/google/home/cashweaver/third_party/google_docs_pandoc/pandoc/CashWeaverGenericDocTemplate.docx")
-       ;;(reference-doc . "/usr/local/google/home/cashweaver/third_party/google_docs_pandoc/pandoc/GenericDocTemplate.docx")
-       (highlight-style . "/usr/local/google/home/cashweaver/third_party/google_docs_pandoc/pandoc/Kodify.theme")))
-    (add-hook! 'org-pandoc-after-processing-markdown-hook
-               #'cashpw/remove-yaml-header)
-    ))
+      org-pandoc-file-options))))
 
 (defun cashpw/remove-yaml-header ()
   "Remove the 'front matter'/YAML header content from the current buffer."

@@ -582,7 +582,7 @@ NAME determines variable names."
 #+begin_src emacs-lisp :tangle packages-personal.el
 (unless
     ;; Avoid 'void-variable mouse-wheel-up-event' error
-    (or (cashpw/machine-p 'work-cloudtop) (cashpw/machine-p 'personal-phone))
+    (or (cashpw/machine-p 'local-overlay) (cashpw/machine-p 'personal-phone))
   (package! centered-cursor-mode))
 #+end_src
 
@@ -591,7 +591,7 @@ NAME determines variable names."
 #+begin_src emacs-lisp :tangle config-personal.el :results none
 (unless
     ;; Avoid 'void-variable mouse-wheel-up-event' error
-    (or (cashpw/machine-p 'work-cloudtop) (cashpw/machine-p 'personal-phone))
+    (or (cashpw/machine-p 'local-overlay) (cashpw/machine-p 'personal-phone))
   (use-package! centered-cursor-mode))
 #+end_src
 
@@ -2253,7 +2253,7 @@ Exclude project names listed in PROJECTS-TO-EXCLUDE."
   (projectile-clear-known-projects)
   (setq projectile-known-projects (cashpw/get-flattened-known-project-paths)))
 
-(unless (cashpw/machine-p 'work-cloudtop)
+(unless (cashpw/machine-p 'local-overlay)
   (after! projectile (cashpw/projectile-refresh-known-paths)))
 #+end_src
 * Bucket
@@ -2973,7 +2973,6 @@ Open clocks (active tasks without an end time) are ignored."
 :END:
 ** TODO [#4] Create roam node from link at point
 Create a new roam node using the link at point. Pull the title used at the URL under the link; let the user override if they want to. Include the link in the node's refs.
-** TODO [#2] See if I can extract anything else from =config-work.org=
 ** TODO [#2] Write about my use of =org-roam=, =hugo=, etc
 ** TODO [#2] Remove dependency on =dash= and prefer =cl-*=
 

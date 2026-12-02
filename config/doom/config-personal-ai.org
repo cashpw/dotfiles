@@ -445,6 +445,11 @@ GPTel is a simple Large Language Model chat client for Emacs, with support for m
 *** Config
 
 #+begin_src emacs-lisp :tangle config-personal.el :results none
+(defcustom cashpw/gptel-gemini-secret-name "personal-gemini"
+  "Secret name used for the Gemini `gptel' backend API key."
+  :group 'cashpw
+  :type 'string)
+
 (use-package!
  gptel
  :custom
@@ -460,11 +465,10 @@ GPTel is a simple Large Language Model chat client for Emacs, with support for m
   (gptel-make-gemini
    "Gemini"
    :key
-   (secret-get
-    (if (cashpw/machine-p 'work-cloudtop)
-        "corporate-gemini"
-      "personal-gemini")
-    nil (cashpw/machine-p 'personal-phone))
+   (lambda ()
+     (secret-get
+      cashpw/gptel-gemini-secret-name
+      nil (cashpw/machine-p 'personal-phone)))
    :stream t)
   gptel-model cashpw/llm-model-small
   gptel-tools '()
