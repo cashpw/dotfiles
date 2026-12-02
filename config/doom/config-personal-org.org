@@ -372,66 +372,6 @@ Disabled because it slows down in org files.
   :after org)
 #+end_src
 
-#+RESULTS:
-: org-block/quotethree
-
-#+begin_src emacs-lisp :tangle config-personal.el :results none
-(use-package!
-    org-defblock
-  :after org
-  :hook (org-mode . org-defblock-mode)
-  :config
-  (defun cashpw/org-defblock--quote-format ()
-    "TODO."
-    ;; (message "contents: %s, depth: %d, backend: %s, raw-contents: %s"
-    ;;          contents
-    ;;          depth
-    ;;          backend
-    ;;          raw-contents)
-    (pcase backend
-      (`hugo
-       (s-join
-        "\n"
-        (--map
-         (format "> %s" it)
-         (cl-delete
-          "#+begin_export hugo "
-          (cl-delete
-           "#+end_export"
-           (s-split "\n" raw-contents t)
-           :test #'string=)
-          :test #'string=))))
-      (`markdown
-       (s-join
-        "\n"
-        (--map
-         (format "> %s" it)
-         (cl-delete
-          "#+begin_export markdown "
-          (cl-delete
-           "#+end_export"
-           (s-split "\n" raw-contents t)
-           :test #'string=)
-          :test #'string=))))
-      (`md
-       (s-join
-        "\n"
-        (--map
-         (format "> %s" it)
-         (cl-delete
-          "#+begin_export md "
-          (cl-delete
-           "#+end_export"
-           (s-split "\n" raw-contents t)
-           :test #'string=)
-          :test #'string=))))
-      (_ raw-contents)))
-  (org-defblock quote2 nil (cashpw/org-defblock--quote-format))
-  (org-defblock quote3 nil (cashpw/org-defblock--quote-format))
-  (org-defblock quote4 nil (cashpw/org-defblock--quote-format))
-  (org-defblock quote5 nil (cashpw/org-defblock--quote-format)))
-#+end_src
-
 ** =org-superstar=
 
 #+begin_quote
@@ -1148,6 +1088,24 @@ See [[*Mail][Mail]].
 
   (:prefix
    ("m" . "org-roam")
+   (:prefix
+    ("b" . "blog")
+    :desc "Export buffer"
+    :n "e" #'cashpw-blog-export-buffer
+    :desc "Export all"
+    :n "E" #'cashpw-blog-export-all
+    :desc "Dry run"
+    :n "d" #'cashpw-blog-export-dry-run
+    :desc "Mark public"
+    :n "p" #'cashpw-blog-mark-public
+    :desc "Unmark public"
+    :n "u" #'cashpw-blog-unmark-public
+    :desc "Toggle server"
+    :n "s" #'cashpw-blog-server-toggle
+    :desc "Preview buffer"
+    :n "o" #'cashpw-blog-preview-buffer
+    :desc "Publish"
+    :n "P" #'cashpw-blog-publish)
    :desc "Open ref"
    :n "O" #'cashpw/org-roam-open-ref
    (:prefix
@@ -1155,9 +1113,7 @@ See [[*Mail][Mail]].
     :n "r" #'citar-org-roam-ref-add
     ;; #'cashpw/org-roam-add-citation-as-ref
     )
-   (:prefix ("l" . "link") :n "q" #'cashpw/org-roam-insert-tag-link)
-   :desc "Publish all"
-   :n "p" #'cashpw/org-hugo-export-all)
+   (:prefix ("l" . "link") :n "q" #'cashpw/org-roam-insert-tag-link))
   (:prefix
    ("q" . "tag")
    (:prefix

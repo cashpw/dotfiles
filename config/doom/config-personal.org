@@ -131,6 +131,8 @@ Provides custom Emacs Lisp functions and macros for date/time calculations, conv
 **** =cashpw-time=
 
 #+begin_src emacs-lisp :tangle config-personal.el :results none
+(add-to-list 'load-path (expand-file-name "lisp" doom-user-dir))
+
 (use-package! cashpw-time
   :load-path (lambda () (expand-file-name "lisp" doom-user-dir))
   :demand t)
@@ -2408,7 +2410,7 @@ A RAG within Emacs! Great idea, and I'd love to enable it once the following is 
 (use-package! toml)
 #+end_src
 
-** Roam: export all
+** Timing helper
 
 #+begin_src emacs-lisp :tangle config-personal.el :results none
 (defmacro measure-time (&rest body)
@@ -2419,179 +2421,6 @@ Reference:https://stackoverflow.com/q/23622296"
      ,@body
      (message "%.06f"
               (float-time (time-since start-time)))))
-#+end_src
-
-#+RESULTS:
-: measure-time
-
-#+begin_src emacs-lisp
-(defun cashpw/org-roam-in-all-files (fn description expected-seconds-per-file)
-  "Run FN on all Roam files.
-DESCRIPTION is a string shown in the progress reporter. EXPECTED-SECONDS-PER-FILE is used for time estimation."
-  (interactive)
-  (let* (
-         ;; (org-roam-directory cashpw/path--notes-dir)
-         (org-roam-files (org-roam-list-files))
-         ;; (org-roam-files (cl-subseq (org-roam-list-files) 0 15))
-         ;; (org-roam-files `(,(nth 0 (org-roam-list-files))))
-         (count-org-roam-files (length org-roam-files))
-         (progress-reporter (make-progress-reporter description
-                                                    0
-                                                    (length org-roam-files)))
-         (expected-total-run-time (seconds-to-string (* expected-seconds-per-file
-                                                        count-org-roam-files)))
-         (prompt (s-lex-format "${count-org-roam-files} found. Export expected to take ${expected-total-run-time}. Continue? "))
-         (should-run (y-or-n-p prompt))
-         (i 0))
-    (when should-run
-      (mapcar
-       #'(lambda (file)
-           (org-roam-with-file file
-             ;; keep-buf-p
-             nil
-           (let ((inhibit-message t))
-             (funcall fn))
-           (progress-reporter-update progress-reporter
-                                     i)
-           (setq
-            i (+ i 1))))
-       org-roam-files)
-      (progress-reporter-done progress-reporter))))
-
-
-(defun cashpw/org-roam-export-hugo ()
-  "Export all Org-roam notes to Hugo-compatible Markdown."
-  (interactive)
-  (measure-time
-   (let* (
-          (org-roam-directory cashpw/path--notes-dir)
-          (description "Exporting roam notes")
-          (expected-seconds-per-file 3.0
-                                     ;; Determined by timing the export of 100 files.
-                                     ))
-     (cashpw/org-roam-in-all-files
-      'cashpw/org-hugo-export-wim-to-md
-      description
-      expected-seconds-per-file))))
-
-(defun cashpw/org-roam-save-all ()
-  "Save all Org-roam notes, marking them as modified first."
-  (interactive)
-  (measure-time
-   (let* (
-          ;; (org-roam-directory cashpw/path--notes-dir)
-          (description "Saving roam notes")
-          (expected-seconds-per-file 3.0
-                                     ;; Determined by timing the export of 100 files.
-                                     ))
-     (cashpw/org-roam-in-all-files
-      (lambda ()
-        (set-buffer-modified-p t)
-        (save-buffer))
-      description
-      expected-seconds-per-file))))
-
-(defun cashpw/org-roam-save-front-matter ()
-  "Save the front matter for all Org-roam notes."
-  (interactive)
-  (measure-time
-   (let* (
-          (org-roam-directory cashpw/path--notes-dir)
-          (before-save-hook '())
-          (description "Saving roam notes")
-          (expected-seconds-per-file 3.0
-                                     ;; Determined by timing the export of 100 files.
-                                     ))
-     (cashpw/org-roam-in-all-files
-      (lambda ()
-        (let ((before-save-hook '()))
-          (cashpw/set-custom-front-matter)
-          (save-buffer)))
-      description
-      expected-seconds-per-file))))
-
-(defun cashpw/org-roam-export-hugo-bak ()
-  "Export all Org-roam notes to Hugo-compatible Markdown (backup implementation)."
-  (interactive)
-  (let* (
-         (org-roam-directory cashpw/path--notes-dir)
-         (org-roam-files (org-roam-list-files))
-         (count-org-roam-files (length org-roam-files))
-         (progress-reporter (make-progress-reporter "Exporting roam notes"
-                                                    0
-                                                    (length org-roam-files)))
-         (expected-seconds-per-file 1.43
-                                    ;; Determined by timing the export of 100 files.
-                                    )
-         (expected-total-run-time (seconds-to-string (* expected-seconds-per-file
-                                                        count-org-roam-files)))
-         (prompt (s-lex-format "${count-org-roam-files} found. Export expected to take ${expected-total-run-time}. Continue? "))
-         (should-export (y-or-n-p prompt))
-         (i 0))
-    (when should-export
-      ;; Enable hugo auto-export mode
-      (org-hugo-auto-export-mode)
-      (mapcar
-       (lambda (file)
-         (org-roam-with-file file nil
-           (let ((inhibit-message t))
-             (cashpw/org-hugo-export-wim-to-md))
-           (progress-reporter-update progress-reporter
-                                     i)
-           (setq
-            i (+ i 1))))
-       org-roam-files)
-      (progress-reporter-done progress-reporter))))
-#+end_src
-
-#+RESULTS:
-: cashpw/org-roam-export-hugo-bak
-
-#+begin_src emacs-lisp :tangle config-personal.el :results none
-;; Reference: https://notes.alexkehayias.com/exporting-org-mode-documents-with-many-org-id-links-is-slow/
-(after! ox
-  ;; Org export is very slow when processing org-id links. Override it
-  ;; to skip opening the file and loading all modes.
-  (defun org-export--collect-tree-properties (data info)
-    "Extract tree properties from parse tree.
-
-    DATA is the parse tree from which information is retrieved.  INFO
-    is a list holding export options.
-
-    Following tree properties are set or updated:
-
-    `:headline-offset' Offset between true level of headlines and
-                       local level.  An offset of -1 means a headline
-                       of level 2 should be considered as a level
-                       1 headline in the context.
-
-    `:headline-numbering' Alist of all headlines as key and the
-                          associated numbering as value.
-
-    `:id-alist' Alist of all ID references as key and associated file
-                as value.
-
-    Return updated plist."
-    ;; Install the parse tree in the communication channel.
-    (setq info (plist-put info :parse-tree data))
-    ;; Compute `:headline-offset' in order to be able to use
-    ;; `org-export-get-relative-level'.
-    (setq info
-          (plist-put info
-                     :headline-offset
-                     (- 1 (org-export--get-min-level data info))))
-    ;; From now on, properties order doesn't matter: get the rest of the
-    ;; tree properties.
-    (org-combine-plists
-     info
-     (list :headline-numbering (org-export--collect-headline-numbering data info)
-           :id-alist
-           (org-element-map data 'link
-             (lambda (l)
-               (and (string= (org-element-property :type l) "id")
-                    (let* ((id (org-element-property :path l))
-                           (file (org-id-find-id-file id)))
-                      (and file (cons id (file-relative-name file)))))))))))
 #+end_src
 
 ** =pdf-view-mode=
@@ -2916,51 +2745,6 @@ to prevent Emacs from freezing."
                 (message "Processed %d Hacker News links in %s." count (buffer-name buffer))))))))))
 
 (cashpw/org-hn-set-link-titles)
-#+end_src
-
-** Fontify public links in public buffers
-
-#+begin_src emacs-lisp
-(regexp-quote "[[id:3643c979-736a-408e-9122-0cc8aea2ca85][extent]]")
-#+end_src
-
-#+RESULTS:
-: \[\[id:3643c979-736a-408e-9122-0cc8aea2ca85]\[extent]]
-
-#+begin_src elisp
-(font-lock-add-keywords 'org-mode
-  '(("\\[\\[id:3643c979-736a-408e-9122-0cc8aea2ca85\\]\\[extent\\]\\]" 0 'cashpw/notes-public-face3 t)) ;; 't' means override existing faces
-  t)
-
-#+end_src
-
-#+RESULTS:
-
-#+begin_src elisp
-(font-lock-remove-keywords 'org-mode
-  '(("\\[\\[extent\\]\\]" 0 'diary t)))
-#+end_src
-
-#+RESULTS:
-
-
-#+RESULTS:
-
-#+begin_src emacs-lisp
-(font-lock-remove-keywords
- 'org-mode
- (--filter
-  (and (listp it)
-       (s-contains-p "id:" (prin1-to-string (car it)))
-       (s-contains-p "cashpw/notes-public-face" (prin1-to-string it)))
-  font-lock-keywords)
- )
-#+end_src
-
-#+RESULTS:
-
-#+begin_src emacs-lisp
-(font-lock-remove-keywords 'org-mode '(("\\[\\[id:b130e6f2-31a1-4c3a-ae8b-7d8208a69710\\]\\[[^]]*\\]\\]" 0 'cashpw/notes-public-face3 t)))
 #+end_src
 
 ** Completed dates for habits and goals

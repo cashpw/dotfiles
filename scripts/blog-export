@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+# Headless blog exporter wrapper around config/doom/lisp/cashpw-blog.el.
+set -euo pipefail
+
+EMACS_BIN="${EMACS:-emacs}"
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+
+if [[ -d "$SCRIPT_DIR/../config/doom/lisp" ]]; then
+  LISP_DIR="$(cd -- "$SCRIPT_DIR/../config/doom/lisp" && pwd -P)"
+else
+  LISP_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/doom/lisp"
+fi
+
+if [[ -d "${EMACSDIR:-${XDG_CONFIG_HOME:-$HOME/.config}/emacs}/.local/straight" ]]; then
+  STRAIGHT_DIR="${EMACSDIR:-${XDG_CONFIG_HOME:-$HOME/.config}/emacs}/.local/straight"
+elif [[ -d "$HOME/.emacs.d/.local/straight" ]]; then
+  STRAIGHT_DIR="$HOME/.emacs.d/.local/straight"
+else
+  echo "ERROR: Could not locate Doom straight directory" >&2
+  exit 1
+fi
+
+EMACS_VER="$("$EMACS_BIN" --batch -Q --eval '(princ (format "%d.%d" emacs-major-version emacs-minor-version))')"
+BUILD_DIR="$STRAIGHT_DIR/build-$EMACS_VER"
+if [[ ! -d "$BUILD_DIR" ]]; then
+  BUILD_DIR=""
+  for candidate in "$STRAIGHT_DIR"/build-*; do
+    if [[ -d "$candidate" ]]; then
+      BUILD_DIR="$candidate"
+    fi
+  done
+fi
+REPOS_DIR="$STRAIGHT_DIR/repos"
+
+LOAD_ARGS=(-L "$LISP_DIR")
+
+add_load_dir() {
+  local dir="$1"
+  if [[ -d "$dir" ]]; then
+    LOAD_ARGS+=(-L "$dir")
+  fi
+}
+
+# Prefer compiled upstream ox-hugo from straight/build-*, excluding any
+# alternative fork symlink; fall back to straight/repos/ox-hugo.
+OX_HUGO_ADDED=0
+if [[ -n "$BUILD_DIR" && -e "$BUILD_DIR/ox-hugo/ox-hugo.el" ]]; then
+  OX_HUGO_TARGET="$(readlink -f "$BUILD_DIR/ox-hugo/ox-hugo.el" 2>/dev/null || true)"
+  case "$OX_HUGO_TARGET" in
+    */repos/ox-hugo/ox-hugo.el)
+      add_load_dir "$BUILD_DIR/ox-hugo"
+      OX_HUGO_ADDED=1
+      ;;
+  esac
+fi
+if [[ "$OX_HUGO_ADDED" -eq 0 ]]; then
+  add_load_dir "$REPOS_DIR/ox-hugo"
+fi
+
+# Add core build packages with repos/ fallback when a build dir is missing.
+for pkg in org tomelr dash s f compat citeproc parsebib queue string-inflection; do
+  if [[ -n "$BUILD_DIR" && -d "$BUILD_DIR/$pkg" ]]; then
+    add_load_dir "$BUILD_DIR/$pkg"
+  elif [[ "$pkg" == "citeproc" && -d "$REPOS_DIR/citeproc-el" ]]; then
+    add_load_dir "$REPOS_DIR/citeproc-el"
+  elif [[ -d "$REPOS_DIR/$pkg" ]]; then
+    add_load_dir "$REPOS_DIR/$pkg"
+  fi
+done
+
+exec "$EMACS_BIN" --batch -Q "${LOAD_ARGS[@]}" -l cashpw-blog -f cashpw-blog-export-cli -- "$@"

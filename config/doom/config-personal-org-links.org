@@ -337,66 +337,10 @@ Pass INITIAL-INPUT, FILTER-FN, SORT-FN, REQUIRE-MATCH, and PROMPT to `org-roam-n
     (delete-blank-lines)
     (delete-blank-lines)))
 
-(defun cashpw/remove-toml-header ()
-  "Remove the 'front matter'/TOML header content from the current buffer."
-  (goto-char (point-min))
-  (replace-regexp
-   "\\+\\+\\+\\(.\\|\n\\)*?\\+\\+\\+"
-   "")
-  (goto-char (point-min))
-  (delete-blank-lines)
-  (delete-blank-lines))
-
-(defun cashpw/get-toml-header ()
-  "Return the 'front matter'/TOML header content from the current buffer."
-  (save-excursion
-    (goto-char (point-min))
-    (search-forward-regexp
-     "\\+\\+\\+\n\\(\\(.\\|\n\\)*?\\)\n\\+\\+\\+")
-    (match-string 1)))
-
 (defun cashpw/remove-yaml-front-matter-current-buffer ()
   "Remove YAML front matter from the current buffer."
   (interactive)
   (cashpw/remove-yaml-header))
-
-(defun cashpw/remove-toml-front-matter-current-buffer ()
-  "Remove TOML front matter from the current buffer."
-  (interactive)
-  (cashpw/remove-toml-header))
-
-
-(defun cashpw/get-title-toml-front-matter ()
-  "Return the title from TOML front matter."
-  (interactive)
-  (let* ((toml-string
-          (cashpw/get-toml-header))
-         (toml-lines
-          (split-string
-           toml-string
-           "\n"))
-         (title
-          (replace-regexp-in-string
-           "title = \"\\(.*\\)\""
-           "\\1"
-           (nth 0 (seq-filter
-                   (lambda (line)
-                     (s-starts-with?
-                      "title"
-                      line))
-                   toml-lines)))))
-    title))
-
-(defun cashpw/replace-toml-front-matter-with-md-heading ()
-  "Replace TOML front matter with a Markdown level 1 heading."
-  (interactive)
-  (let ((title (cashpw/get-title-toml-front-matter)))
-    (cashpw/remove-toml-header)
-    (save-excursion
-      (goto-char (point-min))
-      (insert (format
-               "# %s\n\n"
-               title)))))
 
 (defun org-pandoc-publish-to (format plist filename pub-dir &optional remove-yaml-header)
   "Publish using Pandoc FORMAT from PLIST to FILENAME in PUB-DIR.
@@ -448,315 +392,43 @@ Reference: https://github.com/kawabata/ox-pandoc/issues/18#issuecomment-26297933
   (org-pandoc-publish-to 'plain plist filename pub-dir))
 #+end_src
 
-** TODO Hugo
+** Hugo
+
+Blog exporting is implemented in =lisp/cashpw-blog.el= via the derived ='cashpw-hugo= backend.
 
 *** Sidenotes
 :PROPERTIES:
 :ID:       17012046-9e32-465e-aecc-6221d41a4c9b
 :END:
+# DO NOT REMOVE :ID: - transcluded by ~/proj/notes/proj--blog.org
 
-#+begin_src emacs-lisp :tangle config-personal.el :results none
-(defun cashpw/org-rewrite-footnotes-to-shortcodes ()
-  "Rewrite standard Org footnotes to Hugo 'sidenote' shortcodes.
+Footnotes are transcoded inline into Hugo =sidenote= shortcodes by the derived ='cashpw-hugo= backend in =lisp/cashpw-blog.el=, while =cashpw-blog--inner-template= suppresses the bottom footnote section:
 
-  1. Extracts content from the '* Footnotes' section.
-  2. Replaces inline references (e.g. [fn:1]) with {{< sidenote >}}...{{< /sidenote >}}.
-  3. Deletes the '* Footnotes' heading and its subtree."
-  (interactive)
-  (save-excursion
-    (let* ((ast (org-element-parse-buffer))
-           (definitions (make-hash-table :test 'equal))
-           (references nil))
-      (org-element-map
-          ast 'footnote-definition
-        (lambda (fn-def)
-          (let* ((label (org-element-property :label fn-def))
-                 (beg (org-element-property :contents-begin fn-def))
-                 (end (org-element-property :contents-end fn-def))
-                 ;; Get text and strip surrounding whitespace
-                 (content
-                  (when (and beg end)
-                    (string-trim (buffer-substring-no-properties beg end)))))
-            (when (and label content)
-              (puthash label content definitions)))))
-      (org-element-map
-          ast 'footnote-reference #'(lambda (fn-ref) (push fn-ref references)))
-      (setq references
-            (sort references
-                  #'(lambda (a b)
-                      (> (org-element-property :begin a)
-                         (org-element-property :begin b)))))
-      (dolist (ref references)
-        (let* ((label (org-element-property :label ref))
-               (content (gethash label definitions))
-               (beg (org-element-property :begin ref))
-               (end (org-element-property :end ref)))
-          (when content
-            (goto-char beg)
-            (delete-region beg end)
-            (insert
-             (format "@@hugo:{{< sidenote >}}@@%s@@hugo:{{< /sidenote >}}@@"
-                     content)))))
-      (goto-char (point-min))
-      (let ((case-fold-search t)) ;; Case insensitive
-        (when (re-search-forward "^\\*+ Footnotes" nil t)
-          (org-back-to-heading)
-          (org-cut-subtree))))))
+#+begin_src emacs-lisp :tangle no :results none
+;; Excerpt from lisp/cashpw-blog.el:
+(defun cashpw-blog--footnote-reference (footnote-reference contents info)
+  "Transcode FOOTNOTE-REFERENCE with CONTENTS and INFO into a Hugo sidenote."
+  (let* ((raw-body
+          (if contents
+              contents
+            (org-export-data
+             (org-export-get-footnote-definition footnote-reference info)
+             info)))
+         (clean (replace-regexp-in-string
+                 "[ \t]*\n+[ \t]*" " "
+                 (string-trim (or raw-body "")))))
+    (format "{{< sidenote >}}%s{{< /sidenote >}}" clean)))
+
+(defun cashpw-blog--inner-template (contents info)
+  "Transcode CONTENTS with INFO via `org-hugo-inner-template', sans footnotes."
+  (cl-letf (((symbol-function 'org-blackfriday-footnote-section)
+             (lambda (&rest _) "")))
+    (org-hugo-inner-template contents info)))
 #+end_src
 
 *** Don't export private files
 
-Files are private by default. Files are only exported if they're tagged with =:public:=.
-
-*** Don't export private links
-
-#+begin_src emacs-lisp :tangle config-personal.el :results none
-(defun cashpw/org-hugo-link-except-private-links (oldfun link desc info)
-  "Run OLDFUN with LINK, DESC, and INFO when LINK is public; otherwise return DESC."
-  (if (and (string= (org-element-property :type link) "id")
-           (not
-            (member
-             "public"
-             (cashpw/org-get-filetags
-              (org-id-find-id-file (org-element-property :path link))))))
-      desc
-    (funcall oldfun link desc info)))
-
-(advice-add 'org-hugo-link :around #'cashpw/org-hugo-link-except-private-links)
-#+end_src
-
-#+RESULTS:
-
-*** Config
-
-#+begin_src emacs-lisp :tangle config-personal.el :results none
-(defun cashpw/kill-all-markdown-buffers ()
-  "Kill all other org-roam buffers except current."
-  (let ((buffers-to-kill
-         (--filter (s-ends-with-p ".md" (buffer-name it)) (buffer-list))))
-    (mapc 'kill-buffer buffers-to-kill)))
-;; (cashpw/kill-all-markdown-buffers)
-;; (buffer-list)
-
-(defun file-notify-rm-all-watches ()
-  "Remove all existing file notification watches from Emacs."
-  (interactive)
-  (maphash
-   (lambda (key _value) (file-notify-rm-watch key)) file-notify-descriptors))
-
-(defun cashpw/org-hugo--remove-missing-relrefs (directory)
-  "Remove missing relref links from hugo DIRECTORY."
-  (let ((post-paths
-         (directory-files (format "%s/content/posts" directory) t "\\.md$"))
-        (missing-relrefs
-         (mapcar
-          (lambda (result)
-            (replace-regexp-in-string
-             ".*REF_NOT_FOUND: Ref \"\\([^\"]*\\).*" "\\1" result))
-          (split-string (shell-command-to-string
-                         (format "cd %s; hugo | grep REF_NOT_FOUND" directory))
-                        "\n" t))))
-    (dolist (post-path post-paths)
-      (message "removing missing relrefs from %s" post-path)
-      (with-current-buffer (find-file-noselect post-path)
-        (dolist (missing-relref missing-relrefs)
-          (cashpw/replace-regexp-in-buffer
-           (format "relref \"%s\"" missing-relref) "REPLACED"))
-        (save-buffer)))))
-
-;; (defun cashpw/org-hugo-export-directory
-;;     (directory &optional files-to-ignore)
-;;   "Export all hugo files in DIRECTORY.
-
-;; Optionally skip FILES-TO-IGNORE.
-
-;; Note that only files tagged \"public\" will be exported."
-;;   (interactive)
-;;   (let* ((org-roam-directory directory)
-;;          (files-to-export
-;;           (seq-difference
-;;            (cashpw/org-files-with-tag
-;;             "public" org-roam-directory)
-;;            files-to-ignore))
-;;          (org-id-extra-files (org-node-list-files))
-;;          (file-index 0)
-;;          (log-file-path "/tmp/hugo-export.log")
-;;          (count-files-to-export (length files-to-export))
-;;          ;; Last updated: 2023-12-05
-;;          (recent-run-file-count 1467)
-;;          ;; Last updated: 2023-12-05
-;;          (recent-run-seconds 7791)
-;;          (seconds-per-file (/ recent-run-seconds recent-run-file-count)))
-;;     (cl-flet
-;;         ((remaining-minutes
-;;            (file-number)
-;;            (let ((files-left (- count-files-to-export file-number)))
-;;              (/ (* seconds-per-file files-left) 60))))
-;;       (let*
-;;           ((run-time-estimate
-;;             (org-duration-from-minutes (remaining-minutes 0)))
-;;            (should-run
-;;             (y-or-n-p
-;;              (s-lex-format
-;;               "Found ${count-files-to-export} public notes in ${directory}. Export estimate: ${run-time-estimate}."))))
-;;         (when should-run
-;;           (let* ((progress-reporter
-;;                   (make-progress-reporter "Exporting roam notes"
-;;                                           0 count-files-to-export))
-;;                  (start-time (current-time)))
-;;             ;; (org-roam-db-sync)
-;;             ;; Speed up the export
-;;             ;; (cashpw/eglot-pause)
-;;             (memoize 'citeproc-hash-itemgetter-from-any)
-;;             (advice-add 'org-id-find :override 'cashpw/org-mem-id-find)
-;;             ;; (memoize 'org-roam-id-find)
-;;             ;; (memoize 'org-roam-node-id)
-;;             ;; (memoize 'org-roam-node-file)
-;;             ;; (global-flycheck-mode -1)
-
-;;             (unwind-protect
-;;                 (progn
-;;                   (-each
-;;                       files-to-export
-;;                     (lambda (file-path)
-;;                       (let ((file-export-start-time (current-time))
-;;                             (roam-file-buffer (find-file-noselect file-path))
-;;                             (start-time (current-time)))
-;;                         (quiet!
-;;                           (when (= 0 (% file-index 10))
-;;                             ;; (message "[cashpw] fix cannot redirect stderr too many open files")
-;;                             ;; Prevent `Error: (file-error "Cannot redirect stderr" "Too many open files" "/dev/null")'
-;;                             (cashpw/kill-all-markdown-buffers)
-;;                             (file-notify-rm-all-watches))
-;;                           ;; (message "cashpw/org-hugo-export-all (%d/%d) exporting [%s]"
-;;                           ;;          (1+ file-index)
-;;                           ;;          count-files-to-export
-;;                           ;;          file-path)
-;;                           (with-current-buffer roam-file-buffer
-;;                             (remove-hook 'before-save-hook 'org-encrypt-entries t)
-;;                             (org-hugo-export-to-md))
-;;                           (kill-buffer roam-file-buffer)
-;;                           ;; (message "cashpw/org-hugo-export-all (%d/%d) exported [%s] %.06f"
-;;                           ;;          (1+ file-index)
-;;                           ;;          count-files-to-export
-;;                           ;;          file-path
-;;                           ;;          (float-time
-;;                           ;;           (time-since
-;;                           ;;            file-export-start-time)))
-;;                           (let* ((file-number (1+ file-index))
-;;                                  (time-string (format-time-string "%F %H:%M:%S"))
-;;                                  (export-duration-in-seconds (time-since start-time)))
-;;                             (append-to-file
-;;                              (s-lex-format
-;;                               "${time-string}: ${file-number}/${count-files-to-export} ${file-path} (duration: ${export-duration-in-seconds})\n")
-;;                              nil log-file-path))))
-;;                       (progress-reporter-update progress-reporter
-;;                                                 file-index
-;;                                                 (concat
-;;                                                  "Remaining time (estimate): "
-;;                                                  (org-duration-from-minutes
-;;                                                   (remaining-minutes file-index))))
-;;                       (setq file-index (1+ file-index)))))
-;;               (progress-reporter-done progress-reporter)
-
-;;               ;; Remove speed-up changes
-;;               ;; (cashpw/eglot-unpause)
-;;               (advice-remove 'org-id-find 'cashpw/org-mem-id-find)
-;;               ;; (memoize-restore 'org-roam-id-find)
-;;               ;; (memoize-restore 'org-roam-node-id)
-;;               ;; (memoize-restore 'org-roam-node-file)
-;;               (memoize-restore 'citeproc-hash-itemgetter-from-any)
-
-;;               (message "cashpw/org-hugo-export-all %.06f"
-;;                        (float-time (time-since start-time))))))))))
-
-(defun cashpw/org-hugo--tag-processing-fn-roam-tags (tag-list info)
-  "Add tags from filetags to TAG-LIST based on INFO for org-roam to ox-hugo compatibility.
-
-Reference: https://sidhartharya.me/exporting-org-roam-notes-to-hugo/#goal
-
-See `org-hugo-tag-processing-functions'."
-  (if (org-roam-file-p)
-      (--remove
-       (or
-        (string= it "public")
-        (string= it "concept")
-        (string= it "hastodo"))
-       (-uniq
-        (append
-         tag-list
-         (-map #'downcase (org-extras-get-inbuffer-option "filetags")))))
-    tag-list))
-
-(after!
-  ox-hugo
-  (setq
-   org-hugo-citations-plist '(:bibliography-section-heading "")
-   org-hugo-auto-set-lastmod t
-   org-hugo-allow-spaces-in-tags nil)
-  (add-to-list
-   'org-hugo-tag-processing-functions
-   'cashpw/org-hugo--tag-processing-fn-roam-tags)
-
-  ;; Override to allow for empty `bibliography-section-heading'.
-  (defun org-hugo--org-cite-export-bibliography (orig-fun &rest args)
-    "Insert a heading before the exported bibliography.
-
-ORIG-FUN is the original function `org-cite-export-bibliography'
-that this function is designed to advice using `:around'.  ARGS
-are the arguments of the ORIG-FUN."
-    (let ((bib (apply orig-fun args)))
-      (when (org-string-nw-p bib)
-        ;; Auto-inject Bibliography heading.
-        (let ((info (nth 2 args)) ;(org-cite-export-bibliography KEYWORD _ INFO)
-              (bib-heading
-               (org-string-nw-p
-                (plist-get
-                 org-hugo-citations-plist
-                 :bibliography-section-heading))))
-          (if bib-heading
-              (let* ((bib-heading
-                      (org-blackfriday--translate nil info bib-heading))
-                     (loffset
-                      (string-to-number
-                       (or (org-entry-get
-                            nil "EXPORT_HUGO_LEVEL_OFFSET"
-                            :inherit)
-                           (plist-get info :hugo-level-offset))))
-                     (level-mark (make-string (+ loffset 1) ?#)))
-                (format "%s %s\n\n%s" level-mark bib-heading bib))
-            (format "%s" bib))))))
-
-
-  ;; Speed up exporting files
-  ;; (advice-add 'org-id-find :override 'org-roam-id-find)
-  ;; (memoize 'org-roam-node-id)
-  ;; (memoize 'org-roam-node-file)
-  )
-#+end_src
-
-** Publish
-
-Prefer =cashpw/org-roam-export-all= to publish notes because =org-publish= gets hung up with errors (=org-back-to-heading: Before first headline at position ... in buffer ...=).
-
-#+begin_src emacs-lisp :tangle config-personal.el :results none
-;; (defun cashpw/org-hugo-export-to-md--maybe
-;;     (&optional async subtreep visible-only)
-;;   "Conditional export."
-;;   (when (seq-contains (org-extras-filetags-in-buffer (current-buffer)) "public")
-;;     (org-hugo-export-to-md async subtreep visible-only)))
-
-;; (after!
-;;   org
-;;   (setq org-publish-project-alist
-;;         '(("notes.cashpw.com"
-;;            :base-directory "~/proj/notes"
-;;            :base-extension "org"
-;;            :publishing-directory "~/proj/notes.cashpw.com/content/posts/"
-;;            :publishing-function cashpw/org-hugo-export-to-md--maybe
-;;            ;; :section-numbers t
-;;            :with-toc nil))))
-#+end_src
+Files are private by default. Files are only exported if they're tagged with =:public:=, and non-public =id:= / =roam:= / =file:= links fail closed to plain text inside =cashpw-blog--link=.
 
 ** Helper Functions
 
@@ -792,123 +464,11 @@ Reference: https://superuser.com/a/604264"
 
 My personal blog: https://cashpw.com.
 
-*** Export
-
-#+begin_src emacs-lisp :tangle config-personal.el :results none
-(defun cashpw/org-mem-id-find (oldfun id &optional markerp)
-  "Find the location of ID using `org-mem`, or call OLDFUN if not found.
-Return a marker if MARKERP is non-nil, or a cons of (file . pos) otherwise."
-  (if-let ((entry (org-mem-entry-by-id id)))
-      (if markerp
-          (set-marker (make-marker) (org-mem-entry-pos entry)
-                      (find-file-noselect (org-mem-entry-file entry)))
-        (cons (org-mem-entry-file entry) (org-mem-entry-pos entry)))
-    (funcall oldfun id markerp)))
-
-(defun cashpw/org-hugo-export-directory (directory &optional files-to-ignore)
-  "Export all hugo files in DIRECTORY.
-
-Optionally skip FILES-TO-IGNORE.
-
-Note that only files tagged \"public\" will be exported."
-  (interactive)
-  (let* ((files-to-export
-          (seq-difference
-           (cashpw/org-files-with-tag
-            "public" cashpw/path--notes-dir)
-           files-to-ignore))
-         (org-id-extra-files (org-mem-all-files))
-         (file-index 0)
-         (log-buffer (get-buffer-create "*hugo-export*"))
-         (count-files-to-export (length files-to-export))
-         ;; Last updated: 2023-12-05
-         (recent-run-file-count 1467)
-         ;; Last updated: 2023-12-05
-         (recent-run-seconds 7791)
-         (seconds-per-file (/ recent-run-seconds recent-run-file-count)))
-    (cl-flet
-        ((remaining-minutes
-           (file-number)
-           (let ((files-left (- count-files-to-export file-number)))
-             (/ (* seconds-per-file files-left) 60))))
-      (let*
-          ((run-time-estimate
-            (org-duration-from-minutes (remaining-minutes 0)))
-           (should-run
-            (y-or-n-p
-             (s-lex-format
-              "Found ${count-files-to-export} public notes in ${directory}. Export estimate: ${run-time-estimate}."))))
-        (when should-run
-          (with-current-buffer log-buffer
-            (erase-buffer))
-          (let* ((progress-reporter
-                  (make-progress-reporter "Exporting notes"
-                                          0 count-files-to-export))
-                 (start-time (current-time)))
-            ;; Speed up the export
-            (advice-add 'org-id-find :around #'cashpw/org-mem-id-find)
-            (memoize 'citeproc-hash-itemgetter-from-any)
-            (memoize 'cashpw/org-mem-id-find)
-            (memoize 'org-roam-id-find)
-
-            (unwind-protect
-                (-each
-                    files-to-export
-                  (lambda (file-path)
-                    (let ((file-export-start-time (current-time))
-                          (note-buffer (find-file-noselect file-path)))
-                      (quiet!
-                        (unwind-protect
-                            (with-current-buffer note-buffer
-                              (org-transclusion-remove-all)
-                              (org-transclusion-add-all)
-                              (ignore-errors
-                                (atomic-change-group
-                                  (cashpw/org-rewrite-footnotes-to-shortcodes)
-                                  (org-hugo-export-to-md)
-                                  (error "Restore the buffer after rewriting."))))
-                          nil))
-                      (let* ((file-number (1+ file-index))
-                             (export-duration
-                              (format-seconds
-                               "%.2h:%.2m:%.2s"
-                               (time-since file-export-start-time))))
-                        (cashpw/log-to-buffer
-                         log-buffer
-                         (s-lex-format
-                          "${file-number}/${count-files-to-export} ${file-path} (duration: ${export-duration})"))))
-                    (progress-reporter-update progress-reporter
-                                              file-index
-                                              (concat
-                                               "Remaining time (estimate): "
-                                               (org-duration-from-minutes
-                                                (remaining-minutes file-index))))
-                    (setq file-index (1+ file-index))))
-              (progress-reporter-done progress-reporter)
-
-              ;; Remove speed-up changes
-              (advice-remove 'org-id-find 'cashpw/org-mem-id-find)
-              (memoize-restore 'org-roam-id-find)
-              (memoize-restore 'cashpw/org-mem-id-find)
-              (memoize-restore 'citeproc-hash-itemgetter-from-any)
-
-              (message "cashpw/org-hugo-export-all %.06f"
-                       (float-time (time-since start-time))))))))))
-
-(defun cashpw/org-hugo-export-all ()
-  "Export all hugo notes files."
-  (interactive)
-  (mapc
-   #'delete-file
-   (directory-files (format "%s/cashpw.com/content/posts" cashpw/path--proj-dir)
-                    t "\\.md$"))
-  (cashpw/org-hugo-export-directory cashpw/path--notes-dir))
-#+end_src
-
 *** Epigraphs
 :PROPERTIES:
 :ID:       8ddef015-b20c-4555-a310-52f833677bc2
 :END:
+# DO NOT REMOVE :ID: - transcluded by ~/proj/notes/proj--blog.org
 
 Epigraphs are fancy blockquotes:
 
@@ -916,7 +476,7 @@ Epigraphs are fancy blockquotes:
 A beginning is the time for taking the most delicate care that the balances are correct.
 #+end_epigraph
 
-I created a custom block to specify epigraphs in =org-mode=:
+I specify epigraphs in =org-mode= as a special block:
 
 #+begin_src org
 #+begin_epigraph :author "Princess Irulan" :cite Dune :detail p.1
@@ -924,38 +484,34 @@ A beginning is the time for taking the most delicate care that the balances are 
 #+end_epigraph
 #+end_src
 
-#+begin_src emacs-lisp :tangle config-personal.el :results none
-;; https://github.com/cashpw/org-defblock
-;; (require 'org-defblock)
+The derived ='cashpw-hugo= backend in =lisp/cashpw-blog.el= transcodes =epigraph= (and nested =quote2..5=) blocks directly:
 
-(org-defblock
- epigraph (author nil cite nil detail nil)
- (let* ((params
-         (cl-loop
-          for (key . val) in
-          `(("author" . ,author)
-            ("cite" . ,cite)
-            ("detail" . ,detail))
-          when val collect (format "%s=\"%s\"" key val)))
-        (attrs
-         (if params
-             (concat " " (mapconcat #'identity params " "))
-           ""))
-        (split-content
-         (--filter
-          (not
-           (or (s-starts-with-p "#+begin_export" it)
-               (s-starts-with-p "#+end_export" it)))
-          (s-split "\n" contents))))
-   (cashpw/log "author: %s, cite: %s, detail: %s" author cite detail)
-   (pcase backend
-     (`hugo
-      (format "{{< epigraph%s >}}%s{{</ epigraph >}}"
-              attrs
-              (s-trim (s-join "\n" split-content))))
-     (`md (s-join "\n" (--map (format "> %s" it) split-content)))
-     (`markdown (s-join "\n" (--map (format "> %s" it) split-content)))
-     (_ (s-join "\n" split-content)))))
+#+begin_src emacs-lisp :tangle no :results none
+;; Excerpt from lisp/cashpw-blog.el:
+(defun cashpw-blog--special-block (special-block contents info)
+  "Transcode SPECIAL-BLOCK (`epigraph', `quote2..5') with CONTENTS and INFO."
+  (let ((block-type (org-element-property :type special-block)))
+    (cond
+     ((string= block-type "epigraph")
+      (let* ((raw-params (org-element-property :parameters special-block))
+             (alist (when (and raw-params
+                               (not (string-empty-p (string-trim raw-params))))
+                      (org-babel-parse-header-arguments raw-params)))
+             (parts (cl-loop for (k . name) in '((:author . "author")
+                                                 (:cite   . "cite")
+                                                 (:detail . "detail"))
+                             for val = (alist-get k alist)
+                             when val
+                             collect (format "%s=\"%s\"" name val)))
+             (attrs (if parts
+                        (concat " " (mapconcat #'identity parts " "))
+                      "")))
+        (format "{{< epigraph%s >}}%s{{< /epigraph >}}"
+                attrs (string-trim (or contents "")))))
+     ((member block-type '("quote2" "quote3" "quote4" "quote5"))
+      (org-blackfriday-quote-block special-block contents info))
+     (t
+      (org-hugo-special-block special-block contents info)))))
 #+end_src
 
 * Links Packages

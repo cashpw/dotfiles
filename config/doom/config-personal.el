@@ -61,6 +61,8 @@
   (cashpw/replace-regexp-in-buffer regexp replacement
                                    (find-file-noselect file-path)))
 
+(add-to-list 'load-path (expand-file-name "lisp" doom-user-dir))
+
 (use-package! cashpw-time
   :load-path (lambda () (expand-file-name "lisp" doom-user-dir))
   :demand t)
@@ -1160,6 +1162,9 @@ The next occurrance may be in the current year. Use FORCE-NEXT-YEAR to get next 
 (advice-add
  '+popup-close-on-escape-h
  :override #'ignore)
+
+(with-eval-after-load 'org-compat
+  (require 'org-latex-preview nil t))
 
 (defun +workspaces-switch-to-project-h (&optional dir)
   "Create a workspace dedicated to a new project, switching to it if it already exists.
@@ -3588,61 +3593,6 @@ TODO")))))
     org-defblock
   :after org)
 
-(use-package!
-    org-defblock
-  :after org
-  :hook (org-mode . org-defblock-mode)
-  :config
-  (defun cashpw/org-defblock--quote-format ()
-    "TODO."
-    ;; (message "contents: %s, depth: %d, backend: %s, raw-contents: %s"
-    ;;          contents
-    ;;          depth
-    ;;          backend
-    ;;          raw-contents)
-    (pcase backend
-      (`hugo
-       (s-join
-        "\n"
-        (--map
-         (format "> %s" it)
-         (cl-delete
-          "#+begin_export hugo "
-          (cl-delete
-           "#+end_export"
-           (s-split "\n" raw-contents t)
-           :test #'string=)
-          :test #'string=))))
-      (`markdown
-       (s-join
-        "\n"
-        (--map
-         (format "> %s" it)
-         (cl-delete
-          "#+begin_export markdown "
-          (cl-delete
-           "#+end_export"
-           (s-split "\n" raw-contents t)
-           :test #'string=)
-          :test #'string=))))
-      (`md
-       (s-join
-        "\n"
-        (--map
-         (format "> %s" it)
-         (cl-delete
-          "#+begin_export md "
-          (cl-delete
-           "#+end_export"
-           (s-split "\n" raw-contents t)
-           :test #'string=)
-          :test #'string=))))
-      (_ raw-contents)))
-  (org-defblock quote2 nil (cashpw/org-defblock--quote-format))
-  (org-defblock quote3 nil (cashpw/org-defblock--quote-format))
-  (org-defblock quote4 nil (cashpw/org-defblock--quote-format))
-  (org-defblock quote5 nil (cashpw/org-defblock--quote-format)))
-
 (use-package! org-tempo
   :after org)
 
@@ -5339,6 +5289,11 @@ The key is in the form: (authors|journal)_title_year."
   (org-daily-reflection-capture-nascent-files nil)
   (org-daily-reflection-dailies-directory cashpw/path--notes-dir))
 
+(defun cashpw/org-agenda-files--refresh-from-org-mem (&rest _)
+  "Refresh `org-agenda-files' after `org-mem' finishes a scan."
+  (when (fboundp 'cashpw/org-agenda-files--update)
+    (cashpw/org-agenda-files--update)))
+
 (use-package!
     org-mem
   :custom
@@ -5346,6 +5301,10 @@ The key is in the form: (authors|journal)_title_year."
   (org-mem-do-sync-with-org-id t)
   (org-mem-seek-link-types '("http" "https" "id" "file" "attachment"))
   :config
+  (add-hook 'org-mem-post-full-scan-functions
+            #'cashpw/org-agenda-files--refresh-from-org-mem)
+  (add-hook 'org-mem-post-targeted-scan-functions
+            #'cashpw/org-agenda-files--refresh-from-org-mem)
   (org-mem-updater-mode))
 
 (use-package!
@@ -5432,108 +5391,120 @@ TODO: move to org-mode section"
                     (buffer-string))))
     (org-roam-ref-add citation)))
 
-(defun cashpw/org-hugo--remove-empty-bibliography-from-export (export-file-path)
-  "Delete bibliography in EXPORT-FILE-PATH if there are no citations.
+(defun cashpw/org-mem--indexed-org-files (directory &optional recursive)
+  "Return indexed `.org' files in DIRECTORY from `org-mem', or nil.
+Each element is a cons cell (PATH . TRUENAME) where PATH is expanded
+under DIRECTORY and TRUENAME is the key in `org-mem'.
+When RECURSIVE is nil, return only top-level `*.org' files in DIRECTORY.
+Archive files (`*.org_archive' or `*_archive.org') are excluded.
+Return nil if `org-mem' is unavailable or has no indexed files for DIRECTORY."
+  (when (and (stringp directory)
+             (file-directory-p directory)
+             (fboundp 'org-mem-all-file-truenames)
+             (fboundp 'org-mem-entries-in-file))
+    (let* ((dir-expanded (file-name-as-directory (expand-file-name directory)))
+           (dir-true (file-name-as-directory (file-truename directory)))
+           (matches nil))
+      (dolist (truename (org-mem-all-file-truenames))
+        (when (and (string-suffix-p ".org" truename)
+                   (not (string-match-p "_archive\\(\\.org\\)?\\'" truename))
+                   (if recursive
+                       (string-prefix-p dir-true truename)
+                     (string-equal (file-name-directory truename) dir-true)))
+          (let ((rel (file-relative-name truename dir-true)))
+            (push (cons (expand-file-name rel dir-expanded) truename)
+                  matches))))
+      (nreverse matches))))
 
-The relevant markdown looks like either:
+(defun cashpw/org-mem--file-filetags (file)
+  "Return file-level tags for FILE from `org-mem', or nil."
+  (when-let* ((entry (car (org-mem-entries-in-file file)))
+              (_ (= 0 (org-mem-entry-level entry))))
+    (org-mem-entry-tags-local entry)))
 
-## Bibliography {#bibliography}
-
-<style>.csl-entry{text-indent: -1.5em; margin-left: 1.5em;}</style><div class=\"csl-bib-body\">
-  <div class=\"csl-entry\">...</div>
-</div>
-
-or:
-
-## Bibliography {#bibliography}
-
-<style>.csl-entry{text-indent: -1.5em; margin-left: 1.5em;}</style><div class=\"csl-bib-body\">
-</div>"
-  (with-current-buffer (find-file-noselect export-file-path)
-    (when (save-excursion
-            (goto-char (point-min))
-            (search-forward "csl-entry" nil t))
-      (save-excursion
-        (goto-char (point-min))
-        (search-forward "## Bibliography" nil t)
-        ;; # Bibliography
-        (delete-line)
-        ;;
-        (delete-line)
-        ;; <style>...
-        (delete-line)
-        ;; </div>
-        (delete-line)
-        (save-buffer)))))
-
-(defun cashpw/org-hugo-export-wim-to-md ()
-  "Function for `after-save-hook' to run `org-hugo-export-wim-to-md'.
-
-The exporting happens only when Org Capture is not in progress."
-  (interactive)
-  (when (and (not (eq real-this-command
-                      'org-capture-finalize))
-             (not (member (buffer-file-name)
-                          cashpw/org-roam--file-path-exceptions-to-export-after-save)))
-    (save-excursion
-      (let* ((org-id-extra-files (org-roam-list-files))
-             (export-file-path (org-hugo-export-wim-to-md)))
-        (cashpw/org-hugo--remove-empty-bibliography-from-export export-file-path)
-        ;; (when cashpw/org-hugo-replace-front-matter-with-title
-        ;;   (with-current-buffer (find-file-noselect
-        ;;                         export-file-path)
-        ;;     (cashpw/replace-toml-front-matter-with-md-heading)
-        ;;     (save-buffer)))
-        ))))
+(defun cashpw/org-files-in-directory (directory &optional recursive)
+  "Return `.org' files in DIRECTORY using `org-mem' when populated.
+When RECURSIVE is non-nil, include subdirectories (excluding hidden and
+underscore-prefixed directories). Fall back to filesystem listing when
+`org-mem' has not indexed DIRECTORY yet."
+  (if-let ((indexed (cashpw/org-mem--indexed-org-files directory recursive)))
+      (mapcar #'car indexed)
+    (when (file-directory-p directory)
+      (if recursive
+          (seq-remove
+           (lambda (file) (string-match-p "_archive\\(\\.org\\)?\\'" file))
+           (directory-files-recursively
+            directory
+            "\\.org\\'"
+            nil
+            (lambda (subdir)
+              (let ((name (file-name-nondirectory (directory-file-name subdir))))
+                (not (or (string-prefix-p "." name)
+                         (string-prefix-p "_" name)))))))
+        (seq-remove
+         (lambda (file) (string-match-p "_archive\\(\\.org\\)?\\'" file))
+         (directory-files directory t "\\.org\\'"))))))
 
 (defun cashpw/org-get-filetags (&optional file-path)
   "Return filetags in FILE-PATH."
   (when-let ((file-path (or file-path (buffer-file-name))))
-    (let ((filetag-string
-           (shell-command-to-string
-            (concat
-             (format "rg '^#\\+filetags:' %s" file-path)
-             "| sed 's/.*#+filetags: \\(.*\\)/\\1/'"))))
-      (s-split ":" filetag-string 'omit-nulls))))
+    (if (and (fboundp 'org-mem-file-known-p)
+             (fboundp 'org-mem-entries-in-file)
+             (org-mem-file-known-p file-path))
+        (cashpw/org-mem--file-filetags file-path)
+      (let ((filetag-string
+             (string-trim
+              (shell-command-to-string
+               (concat
+                (format "rg '^#\\+filetags:' %s" (shell-quote-argument file-path))
+                "| sed 's/.*#+filetags: \\(.*\\)/\\1/'")))))
+        (split-string filetag-string ":" t)))))
 
 (defun cashpw/org-files-and-filetags (directory)
   "Return list of org files in DIRECTORY and their filetags."
-  (let ((grep-result
-         ;; Outputs <filepath> <tags>
-         ;; For example: /tmp/foo.org :cats:
-         (shell-command-to-string
-          (concat
-           (format "rg --max-count=1 '^#\\+filetags:' %s/*.org"
-                   (directory-file-name directory))
-           " | sed 's/\\(.*\\):#+filetags: \\(.*\\)/\\1 \\2/'"))))
-    (--map
-     (cl-destructuring-bind
-         (file filetags)
-         (s-split " " it 'omit-nulls)
-       (cons file (s-split ":" filetags 'omit-nulls)))
-     (s-split "\n" grep-result 'omit-nulls))))
+  (if-let ((indexed (cashpw/org-mem--indexed-org-files directory)))
+      (cl-loop for (path . truename) in indexed
+               for tags = (cashpw/org-mem--file-filetags truename)
+               when tags
+               collect (cons path tags))
+    (when (and (file-directory-p directory)
+               (directory-files directory nil "\\.org\\'"))
+      (let ((grep-result
+             ;; Outputs <filepath>\t<tags>
+             ;; For example: /tmp/foo.org\t:cats:
+             (shell-command-to-string
+              (format "rg --with-filename --max-count=1 --max-depth=1 -g '*.org' '^#\\+filetags:' %s | sed 's/\\(.*\\):#+filetags: \\(.*\\)/\\1\t\\2/'"
+                      (shell-quote-argument (directory-file-name directory))))))
+        (cl-loop for line in (split-string grep-result "\n" t)
+                 for parts = (split-string line "\t" t)
+                 when (= (length parts) 2)
+                 collect (cons (car parts)
+                               (split-string (string-trim (cadr parts)) ":" t)))))))
 
 (defun cashpw/org-files-and-filetags-with-tag (tag directory)
   "Return list of org files tagged with TAG in DIRECTORY and their filetags.
 Gracefully returns nil if no org files are found."
-  ;; 1. Guard clause: Only execute if directory exists and contains .org files
-  (when (and (file-directory-p directory)
-             (directory-files directory nil "\\.org\\'"))
-    (let ((grep-result
-           ;; Outputs <filepath>\t<tags>
-           ;; For example: /tmp/foo.org:cats:
-           (shell-command-to-string
-            (format "rg --max-count=1 --max-depth=1 -g '*.org' '^#\\+filetags:.*:%s:' %s | sed 's/\\(.*\\):#+filetags: \\(.*\\)/\\1\t\\2/'"
-                    tag
-                    ;; 2. Secure the directory path against shell injection and spaces
-                    (shell-quote-argument (directory-file-name directory))))))
-      (--map
-       (cl-destructuring-bind
-           (file filetags)
-           ;; 3. Split by literal tab instead of space to handle filenames containing spaces
-           (s-split "\t" it 'omit-nulls)
-         (cons file (s-split ":" filetags 'omit-nulls)))
-       (s-split "\n" grep-result 'omit-nulls)))))
+  (if-let ((indexed (cashpw/org-mem--indexed-org-files directory)))
+      (cl-loop for (path . truename) in indexed
+               for tags = (cashpw/org-mem--file-filetags truename)
+               when (member tag tags)
+               collect (cons path tags))
+    ;; Cold-start or unwatched directory fallback: query disk via rg.
+    (when (and (file-directory-p directory)
+               (directory-files directory nil "\\.org\\'"))
+      (let ((grep-result
+             ;; Outputs <filepath>\t<tags>
+             ;; For example: /tmp/foo.org\t:cats:
+             (shell-command-to-string
+              (format "rg --with-filename --max-count=1 --max-depth=1 -g '*.org' '^#\\+filetags:.*:%s:' %s | sed 's/\\(.*\\):#+filetags: \\(.*\\)/\\1\t\\2/'"
+                      tag
+                      ;; Secure the directory path against shell injection and spaces
+                      (shell-quote-argument (directory-file-name directory))))))
+        (cl-loop for line in (split-string grep-result "\n" t)
+                 for parts = (split-string line "\t" t)
+                 when (= (length parts) 2)
+                 collect (cons (car parts)
+                               (split-string (string-trim (cadr parts)) ":" t)))))))
 
 (defun cashpw/org-files-with-tag (tag directory)
   "Return list of org files in DIRECTORY tagged (filetag) with TAG."
@@ -5669,12 +5640,6 @@ because it's slow."
                   (seq-difference original-tags tags))
           (apply #'vulpea-buffer-tags-set tags))))))
 
-(defun vulpea-buffer-p ()
-  "Return non-nil if the currently visited buffer is a note."
-  (and buffer-file-name
-       (string-prefix-p (expand-file-name (file-name-as-directory org-roam-directory))
-                        (file-name-directory buffer-file-name))))
-
 (defcustom cashpw/notes-background-color--private "#1d1f21"
   "Background color used for private notes."
   :type 'color
@@ -5711,23 +5676,6 @@ because it's slow."
          'line-number
          :foreground "#FFFFFF"
          :background cashpw/notes-background-color--public)))
-
-(defun cashpw/notes-public-p (&optional file-path-or-buffer)
-  "Return non-nil if FILE-PATH-OR-BUFFER has a \"public\" filetag.
-TODO"
-  (with-current-buffer (or (and (stringp file-path-or-buffer)
-                                (find-file-noselect file-path-or-buffer))
-                           (and (bufferp file-path-or-buffer)
-                                file-path-or-buffer)
-                           (current-buffer))
-    (and (derived-mode-p 'org-mode)
-         (buffer-file-name)
-         (f-child-of-p (buffer-file-name) cashpw/path--notes-dir)
-         (member
-          "public"
-          (save-excursion
-            (goto-char (point-min))
-            (org-node-get-tags-here))))))
 
 (defun cashpw/buffers-with-minor-mode (mode)
   "Return a list of buffers where minor mode MODE is active."
@@ -5787,15 +5735,6 @@ TODO"
        'after-save-hook #'cashpw/notes-set-background-color--on-save)
       (remove-hook 'org-mode-hook #'cashpw/notes-set-background-color))))
 (cashpw/org-private-note-mode)
-
-(defun cashpw/get-org-id-links ()
-  "Return a list of all 'id' link paths in the current buffer."
-  (let ((matches '()))
-    (save-excursion
-      (goto-char (point-min))
-      (while (re-search-forward "\\[\\[id:\\([^]\\[]+\\)" nil t)
-        (push (match-string-no-properties 1) matches)))
-    (nreverse matches)))
 
 (defun cashpw/notes--public-font-lock-keyword (id)
   "Return font-lock-keyword for ID."
@@ -5874,12 +5813,6 @@ Reference: https://gist.github.com/bdarcus/a41ffd7070b849e09dfdd34511d1665d"
    org-export-with-sub-superscripts '{}
    org-export-headline-levels 6))
 
-(defvar cashpw/org-roam--file-path-exceptions-to-export-after-save '()
-  "List of org-roam file paths which should NOT be exported after they are saved. This list is populated within the particular .dir-local.el files.")
-
-(defvar cashpw/org-roam--file-path-exceptions-to-mirror-refs-to-front-matter '()
-  "List of org-roam file paths which should NOT have references mirrored to front matter. This list is populated within the particular .dir-local.el files.")
-
 (defun cashpw/org-roam-rewrite-smart-to-ascii ()
   "Rewrite smart quotes to ASCII if the current buffer is an org-roam file."
   (when (org-roam-file-p)
@@ -5892,68 +5825,6 @@ Reference: https://gist.github.com/bdarcus/a41ffd7070b849e09dfdd34511d1665d"
     (if (s-starts-with-p "http" roam-refs)
         (browse-url roam-refs)
       (message "Not an http(s) ref (%s)" roam-refs))))
-
-(defun cashewaver-org-roam--append-to-custom-front-matter (key value)
-  "Append the provided KEY and VALUE to hugo_custom_front_matter."
-  (when (org-roam-file-p)
-    (let ((keyword "HUGO_CUSTOM_FRONT_MATTER")
-          (current-value (org-collect-keywords keyword)))
-      (org-roam-set-keyword (downcase keyword) (format "%s %s" key value)))))
-
-(defun cashpw/org-roam--mirror-roam-aliases-to-hugo-aliases ()
-  "Copy the list of ROAM_ALIASES into HUGO_ALIASES."
-  (interactive)
-  (when (org-roam-file-p)
-    (save-excursion
-      (goto-char (point-min))
-      (when-let* ((raw-val (org-entry-get (point) "ROAM_ALIASES"))
-                  (raw-roam-aliases (read (format "(%s)" raw-val)))
-                  (roam-aliases
-                   (mapcar
-                    (lambda (alias)
-                      (downcase (replace-regexp-in-string " " "_" alias)))
-                    raw-roam-aliases)))
-        (org-roam-set-keyword "hugo_aliases" (string-join roam-aliases " "))))))
-
-(defun cashpw/org-hugo--build-custom-front-matter-from-properties (properties)
-  "Return a string of custom Hugo front matter built from PROPERTIES."
-  (string-join (mapcar
-                (lambda (property)
-                  (goto-char (point-min))
-                  (let ((key (downcase property))
-                        (value (org-entry-get (point) property)))
-                    (s-lex-format ":${key} ${value}")))
-                properties)
-               " "))
-
-(defun cashpw/org-roam-mirror-roam-refs-to-front-matter ()
-  "Copy the list of ROAM_REFS into hugo_custom_front_matter."
-  (interactive)
-  (when
-      (and
-       (org-roam-file-p)
-       (not
-        (member
-         (buffer-file-name)
-         cashpw/org-roam--file-path-exceptions-to-mirror-refs-to-front-matter)))
-    (when-let* ((keyword "HUGO_CUSTOM_FRONT_MATTER")
-                (raw-roam-refs
-                 (org-export-get-node-property
-                  :ROAM_REFS (org-element-parse-buffer)))
-                (refs (split-string raw-roam-refs " +"))
-                (valid-refs
-                 (-filter
-                  (lambda (ref) (not (string-match-p "^\\[cite" ref))) refs))
-                (roam-refs
-                 (format "roam_refs '(%s)"
-                         (string-join (mapcar
-                                       (lambda (ref)
-                                         (format "\"%s\"" ref))
-                                       valid-refs)
-                                      " ")))
-                (current-roam-refs (or (org-roam-get-keyword keyword) "")))
-      (if (not (string= roam-refs current-roam-refs))
-          (org-roam-set-keyword (downcase keyword) roam-refs)))))
 
 (defun cashpw/bibliography-present-in-buffer-p ()
   "Return non-nil if there is a bibliography in the current buffer; nil otherwise."
@@ -5987,21 +5858,6 @@ Reference: https://gist.github.com/bdarcus/a41ffd7070b849e09dfdd34511d1665d"
         (goto-char (point-min))
         (when (re-search-forward "^\\* Bibliography$" nil t)
           (org-cut-subtree)))))))
-
-(defun cashpw/org-roam-add-bibliography (&optional skip-if-present)
-  "Add bibliography to the current buffer.
-
-If SKIP-IF-PRESENT is non-nil, skip if it is already present."
-  (interactive)
-  (when (and (org-roam-file-p)
-             (not (cashpw/bibliography-present-in-buffer-p))
-             (cashpw/citation-present-in-buffer-p))
-    (save-excursion
-      (goto-char (point-max))
-      (org-insert-heading nil t t)
-      (insert "Bibliography")
-      (newline)
-      (insert "#+print_bibliography:"))))
 
 (defcustom cashpw/org-roam--file-path-exceptions-to-add-flashcards '()
   "File paths which won't hold flashcards.")
@@ -6079,95 +5935,22 @@ Optional:
   (when (vulpea-buffer-p)
     (org-footnote-normalize)
     (cashpw/org-roam-rewrite-smart-to-ascii)
-    ;; (cashpw/org-roam-mirror-roam-refs-to-front-matter)
     (cashpw/org-roam-manage-bibliography)
     (cashpw/org-roam-add-flashcards "TODO" 2 ":noexport:")
     (cashpw/org-roam-update-hastodo-tag)
-    (cashpw/org-roam-update-has-gallery-tag)
-    ;; (cashpw/org-hugo-export-wim-to-md)
-    ))
-
-(defun cashpw/org-hugo-linkify-mathjax (mathjax-post-map)
-  "Replace MathJax targets in MATHJAX-POST-MAP with links to their corresponding Hugo posts."
-  (cl-loop
-   for (target . post-id) in mathjax-post-map do
-   (save-excursion
-     (goto-char (point-min))
-     (replace-regexp
-      target (s-lex-format "\\\\href{/posts/${post-id}}{\\1}")))))
-
-(setq cashpw/org-hugo--mathjax-post-map
-      '(("\\(C\\\\_{n}\\)" . "centering_matrix")
-        ("\\(I\\\\_{n}\\)" . "identity_matrix")
-        ("\\(I\\\\_{[0-9]+}\\)" . "identity_matrix")
-        ("\\(J\\\\_{[0-9]+}\\)" . "matrix_of_ones")
-        ("\\(J\\\\_{[0-9]+,[0-9]+}\\)" . "matrix_of_ones")
-        ("\\(J\\\\_{[0-9]+ \\\\times [0-9]+}\\)" . "matrix_of_ones")
-        ("\\(\\\\cos\\)" . "cosine")
-        ("\\(\\\\sin\\)" . "sine")
-        ("\\(\\\\vert . \\\\vert\\)" . "cardinality")
-        ("\\(\\\\tan\\)" . "tangent")))
-
-(defun org-hugo--after-1-export-function (info outfile)
-  "Function to be run after exporting one post.
-
-The post could be exported using the subtree-based or file-based
-method.
-
-This function is called in the end of `org-hugo-export-to-md',
-and `org-hugo-export-as-md'.
-
-INFO is a plist used as a communication channel.
-
-OUTFILE is the Org exported file name.
-
-This is an internal function."
-  (advice-remove
-   'org-cite-export-bibliography #'org-hugo--org-cite-export-bibliography)
-  (advice-remove 'org-info-export #'org-hugo--org-info-export)
-  (advice-remove
-   'org-babel--string-to-number #'org-hugo--org-babel--string-to-number)
-  (advice-remove 'org-babel-exp-code #'org-hugo--org-babel-exp-code)
-  (when (and outfile (org-hugo--pandoc-citations-enabled-p info))
-    (require 'ox-hugo-pandoc-cite)
-    (plist-put info :outfile outfile)
-    (plist-put info :front-matter org-hugo--fm)
-    (org-hugo-pandoc-cite--parse-citations-maybe info))
-  (setq org-hugo--fm nil)
-  (setq org-hugo--fm-yaml nil)
-  (when outfile
-    (with-current-buffer (find-file-noselect outfile)
-      (cashpw/org-hugo-linkify-mathjax cashpw/org-hugo--mathjax-post-map)
-      (save-buffer))))
+    (cashpw/org-roam-update-has-gallery-tag)))
 
 (defun cashpw/org-hugo--get-custom-front-matter ()
-  "Return custom front-matter as a string."
-  (string-join (mapcar
-                (lambda (item)
-                  (cl-destructuring-bind
-                      (label . value)
-                      item
-                    (s-lex-format ":${label} \"${value}\"")))
-                (cl-remove-if
-                 #'(lambda (item) (not (cdr item)))
-                 `(("prep_time" .
-                    ,(org-recipes-get-prep-duration (point-min)))
-                   ("cook_time" . ,(org-recipes-get-cook-duration (point-min)))
-                   ("total_time"
-                    .
-                    ,(org-recipes-get-total-duration (point-min)))
-                   ("servings" . ,(org-recipes-get-servings (point-min)))
-                   ("yield" . ,(org-recipes-get-yield (point-min)))
-                   ("slug" .
-                    ,(save-excursion (org-entry-get (point-min) "ID"))))))
-               " "))
+  "Return custom front-matter string with `:slug' when `:ID:' is present."
+  (when-let* ((id (save-excursion (org-entry-get (point-min) "ID"))))
+    (format ":slug \"%s\"" id)))
 
 (defun cashpw/org-hugo-set-custom-front-matter ()
   "Set custom hugo front-matter."
   (interactive)
   (when (vulpea-buffer-p)
-    (org-roam-set-keyword
-     "hugo_custom_front_matter" (cashpw/org-hugo--get-custom-front-matter))))
+    (when-let* ((fm (cashpw/org-hugo--get-custom-front-matter)))
+      (org-roam-set-keyword "hugo_custom_front_matter" fm))))
 (add-hook
  'org-mode-hook
  (lambda ()
@@ -6175,241 +5958,29 @@ This is an internal function."
     'before-save-hook
     :local #'cashpw/org-hugo-set-custom-front-matter)))
 
-(defun cashpw/get-property (property)
-  "Return the value of buffer-level PROPERTY."
-  (save-excursion
-    (goto-char (point-min))
-    (org-entry-get (point) property)))
-
-(defun cashpw/split-aliases-to-string (roam-aliases)
-  "Return a list of normalized alias strings from ROAM-ALIASES."
-  (mapcar
-   (lambda (roam-alias)
-     (downcase
-      (replace-regexp-in-string
-       "\"" "" (replace-regexp-in-string " " "-" roam-alias))))
-   (split-string roam-aliases "\" \"" nil)))
-
-(defun cashpw/get-aliases ()
-  "Return a space-separated string of formatted post URLs from the ROAM_ALIASES property."
-  (interactive)
-  (let* ((roam-aliases (cashpw/get-property "ROAM_ALIASES"))
-         (aliases
-          (if roam-aliases
-              (cashpw/split-aliases-to-string roam-aliases)
-            '())))
-    (string-join (mapcar
-                  (lambda (roam-alias)
-                    (s-lex-format "/posts/${roam-alias}"))
-                  aliases)
-                 " ")))
-
-(after! org-roam
-  (defun org-hugo-export-wim-to-md-after-save ()
-    (cashpw/org-hugo-export-wim-to-md))
-  (setq
-   cashpw/org-hugo-replace-front-matter-with-title nil))
-
-(defun cashpw/org-roam-get-backlinks-for-current-node ()
-  "Return unique list of `org-roam-node's which link back to current node."
-  (when (org-roam-file-p)
-    (let ((-compare-fn
-           ;; For -uniq
-           (lambda (a b)
-             (string=
-              (org-roam-node-id (org-roam-backlink-source-node a))
-              (org-roam-node-id (org-roam-backlink-source-node b))))))
-      (-uniq
-       (--filter
-        (let ((source-node (org-roam-backlink-source-node it)))
-          ;; Remove flashcards
-          (not (assoc "FC_ALGO" (org-roam-node-properties source-node))))
-        (org-mem-roamy-mk-backlinks (org-roam-node-at-point)))))))
-
-(defun cashpw/org-roam-get-public-backlinks-for-current-node ()
-  "Return unique list of `org-roam-node's which link back to current node."
-  (when (org-roam-file-p)
-    (let ((-compare-fn
-           ;; For -uniq
-           (lambda (a b)
-             (string=
-              (org-roam-node-id (org-roam-backlink-source-node a))
-              (org-roam-node-id (org-roam-backlink-source-node b))))))
-      (-uniq
-       (--filter
-        (let ((source-node (org-roam-backlink-source-node it)))
-          (and
-           ;; Remove flashcards
-           (not (assoc "FC_ALGO" (org-roam-node-properties source-node)))
-           ;; Remove non-public nodes
-           (member "public" (org-roam-node-tags source-node))))
-        (org-mem-roamy-mk-backlinks (org-roam-node-at-point)))))))
-
-(defun cashpw/org-roam--export-backlinks (backend)
-  "Add backlinks to roam buffer for export BACKEND; see `org-export-before-processing-hook'."
-  (pcase backend
-    ('hugo
-     (when (org-roam-file-p)
-       (let*
-           ((backlinks
-             (--sort
-              ;; Alpha sort, descending
-              (string<
-               (org-roam-node-title (org-roam-backlink-source-node it))
-               (org-roam-node-title (org-roam-backlink-source-node other)))
-              (cashpw/org-roam-get-public-backlinks-for-current-node)))
-            (backlinks-as-string
-             (--reduce-from
-              (let* ((source-node (org-roam-backlink-source-node it))
-                     (id (org-roam-node-id source-node))
-                     (file (org-roam-node-file source-node))
-                     (title (org-roam-node-title source-node)))
-                (concat acc (s-lex-format "- [[id:${id}][${title}]]\n")))
-              "" backlinks)))
-         (unless (string-empty-p backlinks-as-string)
-           (save-excursion
-             (goto-char (point-max))
-             (insert (concat "\n* Backlinks\n" backlinks-as-string)))))))
-    (_ nil)))
-
-(add-hook!
- 'org-export-before-processing-hook #'cashpw/org-roam--export-backlinks)
-
-(defun cashpw/org-roam--replace-citations-with-id-links (backend)
-  "Replace [cite:@key] with [[id:ID][Title]] in current buffer if they're public for export BACKEND."
-  (pcase backend
-    ('hugo
-     (save-excursion
-       (goto-char (point-min))
-       ;; Search for the pattern [cite:@foo] and capturing "foo".
-       (while (re-search-forward "\\[cite:@\\([^]]+\\)\\]" nil t)
-         (when-let ((entry
-                     (org-mem-entry-by-roam-ref (concat "@" (match-string 1)))))
-           (when (member "public" (org-mem-entry-tags entry))
-             (let ((id (org-mem-entry-id entry)))
-               (unless (save-match-data (string= (org-roam-id-at-point) id))
-                 (replace-match (org-link-make-string
-                                 (format "id:%s" id) (org-mem-entry-title entry))
-                                'fixedcase 'literal))))))))
-    (_ nil)))
-
-(add-hook!
- 'org-export-before-processing-hook
- #'cashpw/org-roam--replace-citations-with-id-links)
-
-(after! (:and oc
-              memoize))
-  ;; Speed up exports
-  ;; (memoize 'citeproc-hash-itemgetter-from-any))
-
 (use-package! org-vcard)
 
-(when (not (cashpw/machine-p 'work-cloudtop))
-  (use-package!
-      ox-hugo
-    :after ox
-    :custom
-    (org-hugo-base-dir "~/proj/cashpw.com")
-    (org-hugo-section "posts")
-    :config
-    (add-hook 'cashpw/org-mode-done-cut-hook #'org-roam-file-p)
+(use-package! ox-hugo
+  :after ox
+  :custom
+  (org-hugo-base-dir "~/proj/cashpw.com")
+  (org-hugo-section "posts")
+  :config
+  (add-hook 'cashpw/org-mode-done-cut-hook #'org-roam-file-p)
+  (require 'cashpw-blog))
 
-    ;; Override to set lastmod based on :LAST_MODIFIED:
-    (defun org-hugo--format-date (date-key info)
-  "Return a date string formatted in Hugo-compatible format.
-
-DATE-KEY is the key in INFO from which the date is to be
-retrieved.  INFO is a plist used as a communication channel.
-
-Possible values of DATE-KEY are `:date', `:hugo-lastmod',
-`:hugo-publishdate', and `:hugo-expirydate'.
-
-Return nil if the retrieved date from INFO is nil or if the date
-cannot be formatted in Hugo-compatible format."
-  (let* ((date-fmt (plist-get info :hugo-date-format))
-         (date-raw (cond
-                    ((equal date-key :date)
-                     ;; (message "[ox-hugo date DBG] 1 %s" (plist-get info date-key))
-                     ;; (message "[ox-hugo date DBG] 2 %s" (org-export-data (plist-get info date-key) info))
-                     (org-hugo--get-date info date-fmt))
-                    ((equal date-key :hugo-lastmod)
-                     (or (plist-get info :logbook-lastmod) ;lastmod derived from LOGBOOK gets higher precedence
-                         (org-string-nw-p (plist-get info date-key))))
-                    ((and (equal date-key :hugo-publishdate)
-                          (org-entry-get (point) "SCHEDULED"))
-                     ;; Get the date from the "SCHEDULED" property.
-                     (org-entry-get (point) "SCHEDULED"))
-                    (t            ;:hugo-publishdate, :hugo-expirydate
-                     (org-string-nw-p (plist-get info date-key)))))
-         (dt-rfc3339 (cond
-                      ;; If the date set for the DATE-KEY parameter is
-                      ;; already in Hugo-compatible format, use it.
-                      ((and (stringp date-raw)
-                            (string-match-p org-hugo--date-time-regexp date-raw))
-                       date-raw)
-                      ;; Else if it's any other string (like
-                      ;; "<2018-01-23 Tue>"), try to parse that date.
-                      ((stringp date-raw)
-                       (condition-case err
-                           (org-hugo--org-date-time-to-rfc3339 date-raw info)
-                         (error
-                          ;; Set dt-rfc3339 to nil if error happens.
-                          ;; An example: If #+date is set to 2012-2017
-                          ;; to set the copyright years, just set the
-                          ;; date to nil instead of throwing an error
-                          ;; like: org-parse-time-string: Not a
-                          ;; standard Org time string: 2012-2017
-                          (message
-                           (format "[ox-hugo] Date will not be set in the front-matter: %s"
-                                   (nth 1 err)))
-                          nil)))
-                      ;; Else (if nil) and user want to auto-set the
-                      ;; lastmod field. If the lastmod value is
-                      ;; derived from LOGBOOK, disable the
-                      ;; auto-setting of lastmod.
-                      ((and (equal date-key :hugo-lastmod)
-                            (null (plist-get info :logbook-lastmod))
-                            (org-hugo--plist-get-true-p info :hugo-auto-set-lastmod))
-                       (let* ((curr-time
-                               (encode-time
-                                (org-parse-time-string
-                                 (org-extras-get-property (point-min) "LAST_MODIFIED"))))
-                              (lastmod-str (org-hugo--org-date-time-to-rfc3339 curr-time info)))
-                         ;; (message "[ox-hugo suppress-lastmod] current-time = %S (decoded = %S)"
-                         ;;          curr-time (decode-time curr-time))
-                         ;; (message "[ox-hugo suppress-lastmod] lastmod-str = %S"
-                         ;;          lastmod-str )
-                         (if (= 0.0 org-hugo-suppress-lastmod-period)
-                             (progn
-                               ;; (message "[ox-hugo suppress-lastmod] not suppressed")
-                               lastmod-str)
-                           (let ((date-str (org-string-nw-p (org-hugo--get-date info date-fmt))))
-                             ;; (message "[ox-hugo suppress-lastmod] date-str = %S"
-                             ;;          date-str)
-                             (when date-str
-                               (let* ((date-time (apply #'encode-time
-                                                        (mapcar (lambda (el) (or el 0))
-                                                                (parse-time-string date-str))))
-                                      ;; It's safe to assume that
-                                      ;; `current-time' will always
-                                      ;; be >= the post date.
-                                      (delta (float-time
-                                              (time-subtract curr-time date-time)))
-                                      (suppress-period (if (< 0.0 org-hugo-suppress-lastmod-period)
-                                                           org-hugo-suppress-lastmod-period
-                                                         (- org-hugo-suppress-lastmod-period))))
-                                 ;; (message "[ox-hugo suppress-lastmod] date-time = %S (decoded = %S)"
-                                 ;;          date-time (decode-time date-time))
-                                 ;; (message "[ox-hugo suppress-lastmod] delta = %S" delta)
-                                 ;; (message "[ox-hugo suppress-lastmod] suppress-period = %S"
-                                 ;;          suppress-period)
-                                 (when (>= delta suppress-period)
-                                   lastmod-str)))))))
-                      ;; Else.. do nothing.
-                      (t
-                       nil))))
-    dt-rfc3339))
-    ))
+(use-package! cashpw-blog
+  :load-path (lambda () (expand-file-name "lisp" doom-user-dir))
+  :commands (cashpw-blog-export-all
+             cashpw-blog-export-file
+             cashpw-blog-export-buffer
+             cashpw-blog-export-dry-run
+             cashpw-blog-mark-public
+             cashpw-blog-unmark-public
+             cashpw-blog-server-toggle
+             cashpw-blog-preview-buffer
+             cashpw-blog-publish
+             cashpw-blog-export-cli))
 
 (defun cashpw/org-noter-insert-selected-text-inside-note-content ()
   "Insert selected text in org-noter note.
@@ -6423,25 +5994,24 @@ Reference: https://github.com/weirdNox/org-noter/issues/88#issuecomment-70034614
     (org-noter-insert-note)))
 
 (after! org
-  :config
   (setq
    org-priority-highest 0
    org-priority-default 2
    org-priority-lowest 4))
 
-(defun cashpw/org-schedule-remove-unscheduled (arg _)
-  "Remove the \"unscheduled\" tag from scheduled headings unless ARG is (4), ignoring _."
+(defun cashpw/org-schedule-remove-unscheduled (arg &optional _time)
+  "Remove the \"unscheduled\" tag unless ARG is (4)."
   ;; Do not message if the intent was to *remove* the schedule.
   (unless (equal arg '(4))
     (save-excursion
       (org-back-to-heading t)
       (when (org-get-scheduled-time (point))
-        (org-set-tags (seq-difference (org-get-tags nil 'local) '("unscheduled")))))))
+        (org-set-tags
+         (remove "unscheduled" (org-get-tags nil 'local)))))))
 
 (advice-add 'org-schedule :after #'cashpw/org-schedule-remove-unscheduled)
 
 (after! org
-  :config
   (setq
    org-todo-keywords '((sequence
                         ;; A task that needs doing & is ready to do
@@ -6465,7 +6035,8 @@ Reference: https://github.com/weirdNox/org-noter/issues/88#issuecomment-70034614
                         "MOVE(m)"
                         ;; Task was rescheduled
                         "RESCHEDULE(_)"
-                        ;; Task was cancelled, aborted, or is no longer applicable
+                        ;; Task was cancelled, aborted, or is no longer
+                        ;; applicable
                         "KILL(k)")
                        (sequence
                         ;; A task that needs doing
@@ -6485,12 +6056,9 @@ Reference: https://github.com/weirdNox/org-noter/issues/88#issuecomment-70034614
                             ("PROJ" . +org-todo-project))))
 
 (defun cashpw/org--on-state-change-to-inprogress ()
-  "Things to do when I mark a headline as inprogress."
-  (when (not (cashpw/org-categorized-p))
-    (org-set-property "CATEGORY" (org-read-property-value "CATEGORY")))
-  ;; Commented out because this is handed by the specific run-on-todo-... functions
-  ;; (org-clock-in)
-  )
+  "Set the CATEGORY property if the current headline is uncategorized."
+  (unless (cashpw/org-categorized-p)
+    (org-set-property "CATEGORY" (org-read-property-value "CATEGORY"))))
 (defun run-on-todo-state-change--INPROGRESS ()
   "Handle inprogress behavior."
   (cashpw/org--on-state-change-to-inprogress)
@@ -6524,7 +6092,6 @@ Reference: https://github.com/weirdNox/org-noter/issues/88#issuecomment-70034614
   (org-clock-out-if-current))
 
 (after! org
-  :config
   (setq
    org-log-done 'time))
 
@@ -6533,9 +6100,9 @@ Reference: https://github.com/weirdNox/org-noter/issues/88#issuecomment-70034614
   :tag "Org-mode on done.")
 
 (defun run-on-todo-state-change--DONE ()
-  "Handle non-destructive state changes for DONE."
+  "Clock out, complete linked Asana task, and reschedule repeater for DONE."
   (org-clock-out-if-current)
-  (when-let (asana-id (org-entry-get nil "ASANA_ID"))
+  (when-let* ((asana-id (org-entry-get nil "ASANA_ID")))
     (asana-task-complete (string-trim-left asana-id ".+-")))
   (repeat-todo--reschedule (point)))
 
@@ -6545,22 +6112,22 @@ Reference: https://github.com/weirdNox/org-noter/issues/88#issuecomment-70034614
   :type 'string)
 
 (defcustom cashpw/org-mode-on-done--property--noop "noop"
-  "No-op."
+  "Property value of `cashpw/org-mode-on-done--property-name' to noop on DONE."
   :group 'cashpw/org-mode-on-done
   :type 'string)
 
 (defcustom cashpw/org-mode-on-done--property--keep "keep"
-  "Keep"
+  "Property value of `cashpw/org-mode-on-done--property-name' to keep on DONE."
   :group 'cashpw/org-mode-on-done
   :type 'string)
 
 (defcustom cashpw/org-mode-on-done--property--delete "delete"
-  "Delete."
+  "Value of `cashpw/org-mode-on-done--property-name' to delete on DONE."
   :group 'cashpw/org-mode-on-done
   :type 'string)
 
 (defun cashpw/org-mode-on-done--property-value-equals-p (expected-value)
-  "Return non-nil if the heading's `cashpw/org-mode-on-done--property-name' is EXPECTED-VALUE."
+  "Return non-nil if the on-done property at point equals EXPECTED-VALUE."
   (let ((actual-value (org-entry-get
                        (point)
                        cashpw/org-mode-on-done--property-name
@@ -6576,17 +6143,14 @@ Reference: https://github.com/weirdNox/org-noter/issues/88#issuecomment-70034614
 
 (defun cashpw/org-mode-on-done--noop-filetag-p ()
   "Return non-nil if current file has a no-op filetag."
-  (>
-   (length
-    (-intersection
-     cashpw/org-mode-on-done--noop-filetags
-     (org-extras-get-inbuffer-option "filetags")))
-   0))
+  (-intersection
+   cashpw/org-mode-on-done--noop-filetags
+   (org-extras-get-inbuffer-option "filetags")))
 
 (defun cashpw/org-mode-on-done--noop-p ()
   "Return non-nil if we should noop the current entry."
-  (or (org-get-repeat)
-      (cashpw/org-mode-on-done--property-value-equals-p cashpw/org-mode-on-done--property--noop)
+  (or (cashpw/org-mode-on-done--property-value-equals-p
+       cashpw/org-mode-on-done--property--noop)
       (cashpw/org-mode-on-done--noop-filetag-p)))
 
 (defun cashpw/org-mode-on-done--noop ()
@@ -6594,10 +6158,9 @@ Reference: https://github.com/weirdNox/org-noter/issues/88#issuecomment-70034614
   (org-todo "TODO"))
 
 (defcustom cashpw/org-mode-on-done--keep-file-paths
-  (append
-   `(,(s-lex-format "${cashpw/path--notes-dir}/journal-2024.org")
-     ,(s-lex-format "${cashpw/path--notes-dir}/retrospective-2024.org")))
-  "TODOs in these files will be keep by default."
+  (list (s-lex-format "${cashpw/path--notes-dir}/journal-2024.org")
+        (s-lex-format "${cashpw/path--notes-dir}/retrospective-2024.org"))
+  "File paths in which completed TODOs are kept by default."
   :group 'cashpw/org-mode-on-done
   :type '(repeat string))
 
@@ -6607,23 +6170,21 @@ Reference: https://github.com/weirdNox/org-noter/issues/88#issuecomment-70034614
           cashpw/org-mode-on-done--keep-file-paths))
 
 (defcustom cashpw/org-mode-on-done--keep-filetags
-  '("keep_on_done")
+  '("keep_on_done" "journal" "person" "pet" "decision" "project")
   "Filetags for which we should keep on done."
   :group 'cashpw/org-mode-on-done
   :type '(repeat string))
 
 (defun cashpw/org-mode-on-done--keep-filetag-p ()
   "Return non-nil if current file has a keep filetag."
-  (>
-   (length
-    (-intersection
-     cashpw/org-mode-on-done--keep-filetags
-     (org-extras-get-inbuffer-option "filetags")))
-   0))
+  (-intersection
+   cashpw/org-mode-on-done--keep-filetags
+   (org-extras-get-inbuffer-option "filetags")))
 
 (defun cashpw/org-mode-on-done--keep-p ()
   "Return non-nil if we should keep the current entry."
-  (or (cashpw/org-mode-on-done--property-value-equals-p cashpw/org-mode-on-done--property--keep)
+  (or (cashpw/org-mode-on-done--property-value-equals-p
+       cashpw/org-mode-on-done--property--keep)
       (cashpw/org-mode-on-done--keep-filetag-p)
       (cashpw/org-mode-on-done--keep-file-p)))
 
@@ -6639,131 +6200,196 @@ Reference: https://github.com/weirdNox/org-noter/issues/88#issuecomment-70034614
 
 (defun cashpw/org-mode-on-done--delete-filetag-p ()
   "Return non-nil if current file has a delete filetag."
-  (> (length
-      (-intersection
-       cashpw/org-mode-on-done--delete-filetags
-       (org-extras-get-inbuffer-option "filetags")))
-     0))
+  (-intersection
+   cashpw/org-mode-on-done--delete-filetags
+   (org-extras-get-inbuffer-option "filetags")))
 
 (defun cashpw/org-mode-on-done--delete-p ()
   "Return non-nil if we should delete the current entry."
-  (cashpw/org-mode-on-done--delete-filetag-p))
+  (or (cashpw/org-mode-on-done--property-value-equals-p
+       cashpw/org-mode-on-done--property--delete)
+      (cashpw/org-mode-on-done--delete-filetag-p)))
 
 (defun cashpw/org-mode-on-done--delete ()
   "Handle delete decision."
   (org-cut-subtree))
 
 (after! org
-  :config
   (add-hook! 'org-after-todo-state-change-hook
              ;; run-on-todo-state-change must be first
              #'run-on-todo-state-change))
 
-(defvar cashpw/org-in-agenda-todo nil
+(defvar cashpw/org-mode-on-done--in-agenda-todo nil
   "Dynamically bound to non-nil when executing inside `org-agenda-todo'.")
 
 (defun cashpw/org-mode-on-done--execute-action (&optional from-agenda)
-  "Execute archive, delete, keep, or noop action on the heading at point.
+  "Cut KILL subtrees or execute the configured on-done action for DONE headings.
 If FROM-AGENDA is non-nil, remove matching entries from the agenda view."
   (let ((state (org-get-todo-state)))
     (cond
      ((equal state "KILL")
-      (when from-agenda
+      (when (and from-agenda
+                 (buffer-live-p
+                  (get-buffer (bound-and-true-p org-agenda-buffer-name))))
         (org-remove-subtree-entries-from-agenda))
       (org-back-to-heading t)
       (org-cut-subtree))
      ((equal state "DONE")
       (cond
        ((cashpw/org-mode-on-done--noop-p)
-        (cashpw/org-mode-on-done--noop))
+        (cashpw/org-mode-on-done--noop)
+        (when from-agenda
+          (let ((agenda-buf
+                 (get-buffer (bound-and-true-p org-agenda-buffer-name))))
+            (when (and agenda-buf (buffer-live-p agenda-buf))
+              (org-back-to-heading t)
+              (let ((newhead (org-get-heading))
+                    (hdmarker (point-marker)))
+                (with-current-buffer agenda-buf
+                  (org-agenda-change-all-lines newhead hdmarker 'fixface)))))))
        ((cashpw/org-mode-on-done--keep-p)
         (cashpw/org-mode-on-done--keep))
        ((cashpw/org-mode-on-done--delete-p)
-        (when from-agenda
+        (when (and from-agenda
+                   (buffer-live-p
+                    (get-buffer (bound-and-true-p org-agenda-buffer-name))))
           (org-remove-subtree-entries-from-agenda))
         (org-back-to-heading t)
-        (org-cut-subtree))
+        (cashpw/org-mode-on-done--delete))
        (t
-        (when from-agenda
+        (when (and from-agenda
+                   (buffer-live-p
+                    (get-buffer (bound-and-true-p org-agenda-buffer-name))))
           (org-remove-subtree-entries-from-agenda))
         (org-back-to-heading t)
         (let ((org-archive-from-agenda from-agenda))
           (org-archive-subtree-default))))))))
 
-(defun cashpw/org-handle-post-todo-direct ()
+(defun cashpw/org-todo--dispatch-post-action (marker &optional from-agenda
+                                                     agenda-bufname)
+  "Dispatch post-todo actions for heading at MARKER.
+If FROM-AGENDA is non-nil, coordinate with agenda using AGENDA-BUFNAME."
+  (when-let* ((buf (and (markerp marker) (marker-buffer marker)))
+              ((buffer-live-p buf))
+              (pos (marker-position marker)))
+    (with-current-buffer buf
+      (org-with-wide-buffer
+        (goto-char marker)
+        (when (and (bound-and-true-p org-log-setup)
+                   (not (eq org-log-note-how 'note)))
+          (org-add-log-note))
+        (let ((state (org-get-todo-state)))
+          (when (or (equal state "DONE") (equal state "KILL"))
+            (if (and (bound-and-true-p org-log-setup)
+                     (eq org-log-note-how 'note))
+                (let* ((target-marker (copy-marker marker))
+                       (agenda-buf (or agenda-bufname
+                                       (bound-and-true-p
+                                        org-agenda-buffer-name)))
+                       (cleanup-fn nil)
+                       (deferred-fn nil)
+                       (note-stored-fn nil)
+                       (setup-fn nil))
+                  (setq cleanup-fn
+                        (lambda ()
+                          (remove-hook 'post-command-hook cleanup-fn)
+                          (remove-hook 'org-log-buffer-setup-hook setup-fn)
+                          (remove-hook 'org-after-note-stored-hook
+                                       note-stored-fn)
+                          (when (markerp target-marker)
+                            (set-marker target-marker nil))))
+                  (setq deferred-fn
+                        (lambda ()
+                          (remove-hook 'post-command-hook deferred-fn)
+                          (when-let* ((b (and (markerp target-marker)
+                                              (marker-buffer target-marker)))
+                                      ((buffer-live-p b))
+                                      (p (marker-position target-marker)))
+                            (with-current-buffer b
+                              (org-with-wide-buffer
+                                (goto-char target-marker)
+                                (let ((org-agenda-buffer-name agenda-buf))
+                                  (cashpw/org-mode-on-done--execute-action
+                                   from-agenda))))
+                            (set-marker target-marker nil))))
+                  (setq setup-fn
+                        (lambda ()
+                          (remove-hook 'org-log-buffer-setup-hook setup-fn)
+                          (let ((orig-finish org-finish-function))
+                            (setq-local
+                             org-finish-function
+                             (lambda ()
+                               (unwind-protect
+                                   (funcall orig-finish)
+                                 (when org-note-abort
+                                   (funcall cleanup-fn)))))
+                            (add-hook 'kill-buffer-hook
+                                      (lambda ()
+                                        (if org-note-abort
+                                            (funcall cleanup-fn)
+                                          (add-hook 'post-command-hook
+                                                    cleanup-fn)))
+                                      nil t))))
+                  (setq note-stored-fn
+                        (lambda ()
+                          (remove-hook 'post-command-hook cleanup-fn)
+                          (remove-hook 'org-log-buffer-setup-hook setup-fn)
+                          (remove-hook 'org-after-note-stored-hook
+                                       note-stored-fn)
+                          (add-hook 'post-command-hook deferred-fn)))
+                  (add-hook 'org-log-buffer-setup-hook setup-fn)
+                  (add-hook 'org-after-note-stored-hook note-stored-fn))
+              (let ((org-agenda-buffer-name
+                     (or agenda-bufname
+                         (bound-and-true-p org-agenda-buffer-name))))
+                (cashpw/org-mode-on-done--execute-action from-agenda)))))))))
+
+(defun cashpw/org-mode-on-done--handle-post-todo-direct ()
   "Handle post-todo action for direct buffer calls to `org-todo'."
-  (when (and (bound-and-true-p org-log-setup)
-             (not (eq org-log-note-how 'note)))
-    (org-add-log-note))
-  (let ((state (org-get-todo-state)))
-    (when (or (equal state "DONE") (equal state "KILL"))
-      (if (and (bound-and-true-p org-log-setup)
-               (eq org-log-note-how 'note))
-          (letrec ((note-stored-fn
-                    (lambda ()
-                      (remove-hook 'org-after-note-stored-hook note-stored-fn)
-                      (cashpw/org-mode-on-done--execute-action nil))))
-            (add-hook 'org-after-note-stored-hook note-stored-fn))
-        (cashpw/org-mode-on-done--execute-action nil)))))
+  (cashpw/org-todo--dispatch-post-action (point-marker) nil))
 
 (defun cashpw/org-todo--post-action-advice (orig-fun &rest args)
-  "Advise `org-todo' to safely execute post-done actions outside `org-todo'."
+  "Advise `org-todo' to safely execute post-done actions outside `org-todo'.
+Execute ORIG-FUN with ARGS and dispatch post-todo actions when appropriate."
   (let ((res (apply orig-fun args)))
-    (unless cashpw/org-in-agenda-todo
-      (cashpw/org-handle-post-todo-direct))
+    (when (and (not cashpw/org-mode-on-done--in-agenda-todo)
+               org-after-todo-state-change-hook)
+      (let ((cashpw/org-mode-on-done--in-agenda-todo t))
+        (cashpw/org-mode-on-done--handle-post-todo-direct)))
     res))
 (advice-add 'org-todo :around #'cashpw/org-todo--post-action-advice)
 
 (defun cashpw/org-agenda-todo--post-action-advice (orig-fun &rest args)
-  "Advise `org-agenda-todo' to coordinate agenda updates with post-done actions."
-  (let* ((cashpw/org-in-agenda-todo t)
-         (agenda-bufname (buffer-name (or (get-buffer (bound-and-true-p org-agenda-buffer-name))
-                                          (current-buffer))))
-         (marker (org-get-at-bol 'org-marker))
-         (buffer (and marker (marker-buffer marker)))
-         (pos (and marker (marker-position marker))))
-    (apply orig-fun args)
-    (when (and buffer (buffer-live-p buffer) pos)
-      (with-current-buffer buffer
-        (org-with-wide-buffer
-         (goto-char pos)
-         (when (and (bound-and-true-p org-log-setup)
-                    (not (eq org-log-note-how 'note)))
-           (org-add-log-note))
-         (let ((state (org-get-todo-state)))
-           (when (or (equal state "DONE") (equal state "KILL"))
-             (let ((org-agenda-buffer-name agenda-bufname))
-               (if (and (bound-and-true-p org-log-setup)
-                        (eq org-log-note-how 'note))
-                   (letrec ((agenda-note-fn
-                             (lambda ()
-                               (remove-hook 'org-after-note-stored-hook agenda-note-fn)
-                               (with-current-buffer (marker-buffer marker)
-                                 (org-with-wide-buffer
-                                  (goto-char (marker-position marker))
-                                  (let ((org-agenda-buffer-name agenda-bufname))
-                                    (cashpw/org-mode-on-done--execute-action t)))))))
-                     (add-hook 'org-after-note-stored-hook agenda-note-fn))
-                 (cashpw/org-mode-on-done--execute-action t))))))))))
-(advice-add 'org-agenda-todo :around #'cashpw/org-agenda-todo--post-action-advice)
+  "Advise `org-agenda-todo' to coordinate updates with post-done actions.
+Execute ORIG-FUN with ARGS and dispatch post-todo actions for the item."
+  (if (and (called-interactively-p 'any)
+           (bound-and-true-p org-agenda-loop-over-headlines-in-active-region)
+           (org-region-active-p))
+      (apply orig-fun args)
+    (let* ((cashpw/org-mode-on-done--in-agenda-todo t)
+           (agenda-bufname
+            (buffer-name (or (get-buffer (bound-and-true-p
+                                          org-agenda-buffer-name))
+                             (current-buffer))))
+           (marker (org-get-at-bol 'org-marker))
+           (res (apply orig-fun args)))
+      (when (and marker (markerp marker))
+        (cashpw/org-todo--dispatch-post-action marker t agenda-bufname))
+      res)))
+(advice-add 'org-agenda-todo :around
+            #'cashpw/org-agenda-todo--post-action-advice)
 
 (defun cashpw/org-agenda-files--notes-all ()
   "Return list of all notes files.
 
 Don't call directly. Use `cashpw/org-agenda-files'."
-  (let* ((org-roam-directory cashpw/path--notes-dir)
-         (org-roam-db-location (expand-file-name "org-roam.db"
-                                                 org-roam-directory)))
-    (org-roam-list-files)))
+  (cashpw/org-files-in-directory cashpw/path--notes-dir 'recursive))
 
 (defun cashpw/org-agenda-files--journal-this-year ()
   "Return list of journal agenda files.
 
 Don't call directly. Use `cashpw/org-agenda-files'."
-  (let* ((org-roam-directory cashpw/path--notes-dir)
-         (org-roam-db-location (expand-file-name "org-roam.db"
-                                                 org-roam-directory))
-         (yyyy (format-time-string "%Y" (current-time))))
+  (let ((yyyy (format-time-string "%Y" (current-time))))
     (--filter
      (string-match-p yyyy it)
      (cashpw/notes-files-with-tag "journal"))))
@@ -6772,10 +6398,7 @@ Don't call directly. Use `cashpw/org-agenda-files'."
   "Return list of journal agenda files.
 
 Don't call directly. Use `cashpw/org-agenda-files'."
-  (let* ((org-roam-directory cashpw/path--notes-dir)
-         (org-roam-db-location (expand-file-name "org-roam.db"
-                                                 org-roam-directory))
-         (yyyy (format-time-string "%Y" (current-time))))
+  (let ((yyyy (format-time-string "%Y" (current-time))))
     (--filter
      (string-match-p yyyy it)
      (cashpw/notes-files-with-tags "journal" "hastodo"))))
@@ -10100,66 +9723,10 @@ Pass INITIAL-INPUT, FILTER-FN, SORT-FN, REQUIRE-MATCH, and PROMPT to `org-roam-n
     (delete-blank-lines)
     (delete-blank-lines)))
 
-(defun cashpw/remove-toml-header ()
-  "Remove the 'front matter'/TOML header content from the current buffer."
-  (goto-char (point-min))
-  (replace-regexp
-   "\\+\\+\\+\\(.\\|\n\\)*?\\+\\+\\+"
-   "")
-  (goto-char (point-min))
-  (delete-blank-lines)
-  (delete-blank-lines))
-
-(defun cashpw/get-toml-header ()
-  "Return the 'front matter'/TOML header content from the current buffer."
-  (save-excursion
-    (goto-char (point-min))
-    (search-forward-regexp
-     "\\+\\+\\+\n\\(\\(.\\|\n\\)*?\\)\n\\+\\+\\+")
-    (match-string 1)))
-
 (defun cashpw/remove-yaml-front-matter-current-buffer ()
   "Remove YAML front matter from the current buffer."
   (interactive)
   (cashpw/remove-yaml-header))
-
-(defun cashpw/remove-toml-front-matter-current-buffer ()
-  "Remove TOML front matter from the current buffer."
-  (interactive)
-  (cashpw/remove-toml-header))
-
-
-(defun cashpw/get-title-toml-front-matter ()
-  "Return the title from TOML front matter."
-  (interactive)
-  (let* ((toml-string
-          (cashpw/get-toml-header))
-         (toml-lines
-          (split-string
-           toml-string
-           "\n"))
-         (title
-          (replace-regexp-in-string
-           "title = \"\\(.*\\)\""
-           "\\1"
-           (nth 0 (seq-filter
-                   (lambda (line)
-                     (s-starts-with?
-                      "title"
-                      line))
-                   toml-lines)))))
-    title))
-
-(defun cashpw/replace-toml-front-matter-with-md-heading ()
-  "Replace TOML front matter with a Markdown level 1 heading."
-  (interactive)
-  (let ((title (cashpw/get-title-toml-front-matter)))
-    (cashpw/remove-toml-header)
-    (save-excursion
-      (goto-char (point-min))
-      (insert (format
-               "# %s\n\n"
-               title)))))
 
 (defun org-pandoc-publish-to (format plist filename pub-dir &optional remove-yaml-header)
   "Publish using Pandoc FORMAT from PLIST to FILENAME in PUB-DIR.
@@ -10210,287 +9777,6 @@ Reference: https://github.com/kawabata/ox-pandoc/issues/18#issuecomment-26297933
   "Publish to plain text using Pandoc with PLIST, FILENAME, and PUB-DIR."
   (org-pandoc-publish-to 'plain plist filename pub-dir))
 
-(defun cashpw/org-rewrite-footnotes-to-shortcodes ()
-  "Rewrite standard Org footnotes to Hugo 'sidenote' shortcodes.
-
-  1. Extracts content from the '* Footnotes' section.
-  2. Replaces inline references (e.g. [fn:1]) with {{< sidenote >}}...{{< /sidenote >}}.
-  3. Deletes the '* Footnotes' heading and its subtree."
-  (interactive)
-  (save-excursion
-    (let* ((ast (org-element-parse-buffer))
-           (definitions (make-hash-table :test 'equal))
-           (references nil))
-      (org-element-map
-          ast 'footnote-definition
-        (lambda (fn-def)
-          (let* ((label (org-element-property :label fn-def))
-                 (beg (org-element-property :contents-begin fn-def))
-                 (end (org-element-property :contents-end fn-def))
-                 ;; Get text and strip surrounding whitespace
-                 (content
-                  (when (and beg end)
-                    (string-trim (buffer-substring-no-properties beg end)))))
-            (when (and label content)
-              (puthash label content definitions)))))
-      (org-element-map
-          ast 'footnote-reference #'(lambda (fn-ref) (push fn-ref references)))
-      (setq references
-            (sort references
-                  #'(lambda (a b)
-                      (> (org-element-property :begin a)
-                         (org-element-property :begin b)))))
-      (dolist (ref references)
-        (let* ((label (org-element-property :label ref))
-               (content (gethash label definitions))
-               (beg (org-element-property :begin ref))
-               (end (org-element-property :end ref)))
-          (when content
-            (goto-char beg)
-            (delete-region beg end)
-            (insert
-             (format "@@hugo:{{< sidenote >}}@@%s@@hugo:{{< /sidenote >}}@@"
-                     content)))))
-      (goto-char (point-min))
-      (let ((case-fold-search t)) ;; Case insensitive
-        (when (re-search-forward "^\\*+ Footnotes" nil t)
-          (org-back-to-heading)
-          (org-cut-subtree))))))
-
-(defun cashpw/org-hugo-link-except-private-links (oldfun link desc info)
-  "Run OLDFUN with LINK, DESC, and INFO when LINK is public; otherwise return DESC."
-  (if (and (string= (org-element-property :type link) "id")
-           (not
-            (member
-             "public"
-             (cashpw/org-get-filetags
-              (org-id-find-id-file (org-element-property :path link))))))
-      desc
-    (funcall oldfun link desc info)))
-
-(advice-add 'org-hugo-link :around #'cashpw/org-hugo-link-except-private-links)
-
-(defun cashpw/kill-all-markdown-buffers ()
-  "Kill all other org-roam buffers except current."
-  (let ((buffers-to-kill
-         (--filter (s-ends-with-p ".md" (buffer-name it)) (buffer-list))))
-    (mapc 'kill-buffer buffers-to-kill)))
-;; (cashpw/kill-all-markdown-buffers)
-;; (buffer-list)
-
-(defun file-notify-rm-all-watches ()
-  "Remove all existing file notification watches from Emacs."
-  (interactive)
-  (maphash
-   (lambda (key _value) (file-notify-rm-watch key)) file-notify-descriptors))
-
-(defun cashpw/org-hugo--remove-missing-relrefs (directory)
-  "Remove missing relref links from hugo DIRECTORY."
-  (let ((post-paths
-         (directory-files (format "%s/content/posts" directory) t "\\.md$"))
-        (missing-relrefs
-         (mapcar
-          (lambda (result)
-            (replace-regexp-in-string
-             ".*REF_NOT_FOUND: Ref \"\\([^\"]*\\).*" "\\1" result))
-          (split-string (shell-command-to-string
-                         (format "cd %s; hugo | grep REF_NOT_FOUND" directory))
-                        "\n" t))))
-    (dolist (post-path post-paths)
-      (message "removing missing relrefs from %s" post-path)
-      (with-current-buffer (find-file-noselect post-path)
-        (dolist (missing-relref missing-relrefs)
-          (cashpw/replace-regexp-in-buffer
-           (format "relref \"%s\"" missing-relref) "REPLACED"))
-        (save-buffer)))))
-
-;; (defun cashpw/org-hugo-export-directory
-;;     (directory &optional files-to-ignore)
-;;   "Export all hugo files in DIRECTORY.
-
-;; Optionally skip FILES-TO-IGNORE.
-
-;; Note that only files tagged \"public\" will be exported."
-;;   (interactive)
-;;   (let* ((org-roam-directory directory)
-;;          (files-to-export
-;;           (seq-difference
-;;            (cashpw/org-files-with-tag
-;;             "public" org-roam-directory)
-;;            files-to-ignore))
-;;          (org-id-extra-files (org-node-list-files))
-;;          (file-index 0)
-;;          (log-file-path "/tmp/hugo-export.log")
-;;          (count-files-to-export (length files-to-export))
-;;          ;; Last updated: 2023-12-05
-;;          (recent-run-file-count 1467)
-;;          ;; Last updated: 2023-12-05
-;;          (recent-run-seconds 7791)
-;;          (seconds-per-file (/ recent-run-seconds recent-run-file-count)))
-;;     (cl-flet
-;;         ((remaining-minutes
-;;            (file-number)
-;;            (let ((files-left (- count-files-to-export file-number)))
-;;              (/ (* seconds-per-file files-left) 60))))
-;;       (let*
-;;           ((run-time-estimate
-;;             (org-duration-from-minutes (remaining-minutes 0)))
-;;            (should-run
-;;             (y-or-n-p
-;;              (s-lex-format
-;;               "Found ${count-files-to-export} public notes in ${directory}. Export estimate: ${run-time-estimate}."))))
-;;         (when should-run
-;;           (let* ((progress-reporter
-;;                   (make-progress-reporter "Exporting roam notes"
-;;                                           0 count-files-to-export))
-;;                  (start-time (current-time)))
-;;             ;; (org-roam-db-sync)
-;;             ;; Speed up the export
-;;             ;; (cashpw/eglot-pause)
-;;             (memoize 'citeproc-hash-itemgetter-from-any)
-;;             (advice-add 'org-id-find :override 'cashpw/org-mem-id-find)
-;;             ;; (memoize 'org-roam-id-find)
-;;             ;; (memoize 'org-roam-node-id)
-;;             ;; (memoize 'org-roam-node-file)
-;;             ;; (global-flycheck-mode -1)
-
-;;             (unwind-protect
-;;                 (progn
-;;                   (-each
-;;                       files-to-export
-;;                     (lambda (file-path)
-;;                       (let ((file-export-start-time (current-time))
-;;                             (roam-file-buffer (find-file-noselect file-path))
-;;                             (start-time (current-time)))
-;;                         (quiet!
-;;                           (when (= 0 (% file-index 10))
-;;                             ;; (message "[cashpw] fix cannot redirect stderr too many open files")
-;;                             ;; Prevent `Error: (file-error "Cannot redirect stderr" "Too many open files" "/dev/null")'
-;;                             (cashpw/kill-all-markdown-buffers)
-;;                             (file-notify-rm-all-watches))
-;;                           ;; (message "cashpw/org-hugo-export-all (%d/%d) exporting [%s]"
-;;                           ;;          (1+ file-index)
-;;                           ;;          count-files-to-export
-;;                           ;;          file-path)
-;;                           (with-current-buffer roam-file-buffer
-;;                             (remove-hook 'before-save-hook 'org-encrypt-entries t)
-;;                             (org-hugo-export-to-md))
-;;                           (kill-buffer roam-file-buffer)
-;;                           ;; (message "cashpw/org-hugo-export-all (%d/%d) exported [%s] %.06f"
-;;                           ;;          (1+ file-index)
-;;                           ;;          count-files-to-export
-;;                           ;;          file-path
-;;                           ;;          (float-time
-;;                           ;;           (time-since
-;;                           ;;            file-export-start-time)))
-;;                           (let* ((file-number (1+ file-index))
-;;                                  (time-string (format-time-string "%F %H:%M:%S"))
-;;                                  (export-duration-in-seconds (time-since start-time)))
-;;                             (append-to-file
-;;                              (s-lex-format
-;;                               "${time-string}: ${file-number}/${count-files-to-export} ${file-path} (duration: ${export-duration-in-seconds})\n")
-;;                              nil log-file-path))))
-;;                       (progress-reporter-update progress-reporter
-;;                                                 file-index
-;;                                                 (concat
-;;                                                  "Remaining time (estimate): "
-;;                                                  (org-duration-from-minutes
-;;                                                   (remaining-minutes file-index))))
-;;                       (setq file-index (1+ file-index)))))
-;;               (progress-reporter-done progress-reporter)
-
-;;               ;; Remove speed-up changes
-;;               ;; (cashpw/eglot-unpause)
-;;               (advice-remove 'org-id-find 'cashpw/org-mem-id-find)
-;;               ;; (memoize-restore 'org-roam-id-find)
-;;               ;; (memoize-restore 'org-roam-node-id)
-;;               ;; (memoize-restore 'org-roam-node-file)
-;;               (memoize-restore 'citeproc-hash-itemgetter-from-any)
-
-;;               (message "cashpw/org-hugo-export-all %.06f"
-;;                        (float-time (time-since start-time))))))))))
-
-(defun cashpw/org-hugo--tag-processing-fn-roam-tags (tag-list info)
-  "Add tags from filetags to TAG-LIST based on INFO for org-roam to ox-hugo compatibility.
-
-Reference: https://sidhartharya.me/exporting-org-roam-notes-to-hugo/#goal
-
-See `org-hugo-tag-processing-functions'."
-  (if (org-roam-file-p)
-      (--remove
-       (or
-        (string= it "public")
-        (string= it "concept")
-        (string= it "hastodo"))
-       (-uniq
-        (append
-         tag-list
-         (-map #'downcase (org-extras-get-inbuffer-option "filetags")))))
-    tag-list))
-
-(after!
-  ox-hugo
-  (setq
-   org-hugo-citations-plist '(:bibliography-section-heading "")
-   org-hugo-auto-set-lastmod t
-   org-hugo-allow-spaces-in-tags nil)
-  (add-to-list
-   'org-hugo-tag-processing-functions
-   'cashpw/org-hugo--tag-processing-fn-roam-tags)
-
-  ;; Override to allow for empty `bibliography-section-heading'.
-  (defun org-hugo--org-cite-export-bibliography (orig-fun &rest args)
-    "Insert a heading before the exported bibliography.
-
-ORIG-FUN is the original function `org-cite-export-bibliography'
-that this function is designed to advice using `:around'.  ARGS
-are the arguments of the ORIG-FUN."
-    (let ((bib (apply orig-fun args)))
-      (when (org-string-nw-p bib)
-        ;; Auto-inject Bibliography heading.
-        (let ((info (nth 2 args)) ;(org-cite-export-bibliography KEYWORD _ INFO)
-              (bib-heading
-               (org-string-nw-p
-                (plist-get
-                 org-hugo-citations-plist
-                 :bibliography-section-heading))))
-          (if bib-heading
-              (let* ((bib-heading
-                      (org-blackfriday--translate nil info bib-heading))
-                     (loffset
-                      (string-to-number
-                       (or (org-entry-get
-                            nil "EXPORT_HUGO_LEVEL_OFFSET"
-                            :inherit)
-                           (plist-get info :hugo-level-offset))))
-                     (level-mark (make-string (+ loffset 1) ?#)))
-                (format "%s %s\n\n%s" level-mark bib-heading bib))
-            (format "%s" bib))))))
-
-
-  ;; Speed up exporting files
-  ;; (advice-add 'org-id-find :override 'org-roam-id-find)
-  ;; (memoize 'org-roam-node-id)
-  ;; (memoize 'org-roam-node-file)
-  )
-
-;; (defun cashpw/org-hugo-export-to-md--maybe
-;;     (&optional async subtreep visible-only)
-;;   "Conditional export."
-;;   (when (seq-contains (org-extras-filetags-in-buffer (current-buffer)) "public")
-;;     (org-hugo-export-to-md async subtreep visible-only)))
-
-;; (after!
-;;   org
-;;   (setq org-publish-project-alist
-;;         '(("notes.cashpw.com"
-;;            :base-directory "~/proj/notes"
-;;            :base-extension "org"
-;;            :publishing-directory "~/proj/notes.cashpw.com/content/posts/"
-;;            :publishing-function cashpw/org-hugo-export-to-md--maybe
-;;            ;; :section-numbers t
-;;            :with-toc nil))))
-
 (defcustom
   cashpw/smart-to-ascii
   '(("\x201C" . "\"")
@@ -10516,147 +9802,6 @@ Reference: https://superuser.com/a/604264"
   (cashpw/replace-smart-quotes
    (point-min)
    (point-max)))
-
-(defun cashpw/org-mem-id-find (oldfun id &optional markerp)
-  "Find the location of ID using `org-mem`, or call OLDFUN if not found.
-Return a marker if MARKERP is non-nil, or a cons of (file . pos) otherwise."
-  (if-let ((entry (org-mem-entry-by-id id)))
-      (if markerp
-          (set-marker (make-marker) (org-mem-entry-pos entry)
-                      (find-file-noselect (org-mem-entry-file entry)))
-        (cons (org-mem-entry-file entry) (org-mem-entry-pos entry)))
-    (funcall oldfun id markerp)))
-
-(defun cashpw/org-hugo-export-directory (directory &optional files-to-ignore)
-  "Export all hugo files in DIRECTORY.
-
-Optionally skip FILES-TO-IGNORE.
-
-Note that only files tagged \"public\" will be exported."
-  (interactive)
-  (let* ((files-to-export
-          (seq-difference
-           (cashpw/org-files-with-tag
-            "public" cashpw/path--notes-dir)
-           files-to-ignore))
-         (org-id-extra-files (org-mem-all-files))
-         (file-index 0)
-         (log-buffer (get-buffer-create "*hugo-export*"))
-         (count-files-to-export (length files-to-export))
-         ;; Last updated: 2023-12-05
-         (recent-run-file-count 1467)
-         ;; Last updated: 2023-12-05
-         (recent-run-seconds 7791)
-         (seconds-per-file (/ recent-run-seconds recent-run-file-count)))
-    (cl-flet
-        ((remaining-minutes
-           (file-number)
-           (let ((files-left (- count-files-to-export file-number)))
-             (/ (* seconds-per-file files-left) 60))))
-      (let*
-          ((run-time-estimate
-            (org-duration-from-minutes (remaining-minutes 0)))
-           (should-run
-            (y-or-n-p
-             (s-lex-format
-              "Found ${count-files-to-export} public notes in ${directory}. Export estimate: ${run-time-estimate}."))))
-        (when should-run
-          (with-current-buffer log-buffer
-            (erase-buffer))
-          (let* ((progress-reporter
-                  (make-progress-reporter "Exporting notes"
-                                          0 count-files-to-export))
-                 (start-time (current-time)))
-            ;; Speed up the export
-            (advice-add 'org-id-find :around #'cashpw/org-mem-id-find)
-            (memoize 'citeproc-hash-itemgetter-from-any)
-            (memoize 'cashpw/org-mem-id-find)
-            (memoize 'org-roam-id-find)
-
-            (unwind-protect
-                (-each
-                    files-to-export
-                  (lambda (file-path)
-                    (let ((file-export-start-time (current-time))
-                          (note-buffer (find-file-noselect file-path)))
-                      (quiet!
-                        (unwind-protect
-                            (with-current-buffer note-buffer
-                              (org-transclusion-remove-all)
-                              (org-transclusion-add-all)
-                              (ignore-errors
-                                (atomic-change-group
-                                  (cashpw/org-rewrite-footnotes-to-shortcodes)
-                                  (org-hugo-export-to-md)
-                                  (error "Restore the buffer after rewriting."))))
-                          nil))
-                      (let* ((file-number (1+ file-index))
-                             (export-duration
-                              (format-seconds
-                               "%.2h:%.2m:%.2s"
-                               (time-since file-export-start-time))))
-                        (cashpw/log-to-buffer
-                         log-buffer
-                         (s-lex-format
-                          "${file-number}/${count-files-to-export} ${file-path} (duration: ${export-duration})"))))
-                    (progress-reporter-update progress-reporter
-                                              file-index
-                                              (concat
-                                               "Remaining time (estimate): "
-                                               (org-duration-from-minutes
-                                                (remaining-minutes file-index))))
-                    (setq file-index (1+ file-index))))
-              (progress-reporter-done progress-reporter)
-
-              ;; Remove speed-up changes
-              (advice-remove 'org-id-find 'cashpw/org-mem-id-find)
-              (memoize-restore 'org-roam-id-find)
-              (memoize-restore 'cashpw/org-mem-id-find)
-              (memoize-restore 'citeproc-hash-itemgetter-from-any)
-
-              (message "cashpw/org-hugo-export-all %.06f"
-                       (float-time (time-since start-time))))))))))
-
-(defun cashpw/org-hugo-export-all ()
-  "Export all hugo notes files."
-  (interactive)
-  (mapc
-   #'delete-file
-   (directory-files (format "%s/cashpw.com/content/posts" cashpw/path--proj-dir)
-                    t "\\.md$"))
-  (cashpw/org-hugo-export-directory cashpw/path--notes-dir))
-
-;; https://github.com/cashpw/org-defblock
-;; (require 'org-defblock)
-
-(org-defblock
- epigraph (author nil cite nil detail nil)
- (let* ((params
-         (cl-loop
-          for (key . val) in
-          `(("author" . ,author)
-            ("cite" . ,cite)
-            ("detail" . ,detail))
-          when val collect (format "%s=\"%s\"" key val)))
-        (attrs
-         (if params
-             (concat " " (mapconcat #'identity params " "))
-           ""))
-        (split-content
-         (--filter
-          (not
-           (or (s-starts-with-p "#+begin_export" it)
-               (s-starts-with-p "#+end_export" it)))
-          (s-split "\n" contents))))
-   (cashpw/log "author: %s, cite: %s, detail: %s" author cite detail)
-   (pcase backend
-     (`hugo
-      (format "{{< epigraph%s >}}%s{{</ epigraph >}}"
-              attrs
-              (s-trim (s-join "\n" split-content))))
-     (`md (s-join "\n" (--map (format "> %s" it) split-content)))
-     (`markdown (s-join "\n" (--map (format "> %s" it) split-content)))
-     (_ (s-join "\n" split-content)))))
 
 ;; (use-package! org-link-beautify
 ;;   :after org
@@ -11460,6 +10605,24 @@ Not persisted; resets when reloading Emacs!")
 
   (:prefix
    ("m" . "org-roam")
+   (:prefix
+    ("b" . "blog")
+    :desc "Export buffer"
+    :n "e" #'cashpw-blog-export-buffer
+    :desc "Export all"
+    :n "E" #'cashpw-blog-export-all
+    :desc "Dry run"
+    :n "d" #'cashpw-blog-export-dry-run
+    :desc "Mark public"
+    :n "p" #'cashpw-blog-mark-public
+    :desc "Unmark public"
+    :n "u" #'cashpw-blog-unmark-public
+    :desc "Toggle server"
+    :n "s" #'cashpw-blog-server-toggle
+    :desc "Preview buffer"
+    :n "o" #'cashpw-blog-preview-buffer
+    :desc "Publish"
+    :n "P" #'cashpw-blog-publish)
    :desc "Open ref"
    :n "O" #'cashpw/org-roam-open-ref
    (:prefix
@@ -11467,9 +10630,7 @@ Not persisted; resets when reloading Emacs!")
     :n "r" #'citar-org-roam-ref-add
     ;; #'cashpw/org-roam-add-citation-as-ref
     )
-   (:prefix ("l" . "link") :n "q" #'cashpw/org-roam-insert-tag-link)
-   :desc "Publish all"
-   :n "p" #'cashpw/org-hugo-export-all)
+   (:prefix ("l" . "link") :n "q" #'cashpw/org-roam-insert-tag-link))
   (:prefix
    ("q" . "tag")
    (:prefix
@@ -11666,51 +10827,6 @@ Reference:https://stackoverflow.com/q/23622296"
      ,@body
      (message "%.06f"
               (float-time (time-since start-time)))))
-
-;; Reference: https://notes.alexkehayias.com/exporting-org-mode-documents-with-many-org-id-links-is-slow/
-(after! ox
-  ;; Org export is very slow when processing org-id links. Override it
-  ;; to skip opening the file and loading all modes.
-  (defun org-export--collect-tree-properties (data info)
-    "Extract tree properties from parse tree.
-
-    DATA is the parse tree from which information is retrieved.  INFO
-    is a list holding export options.
-
-    Following tree properties are set or updated:
-
-    `:headline-offset' Offset between true level of headlines and
-                       local level.  An offset of -1 means a headline
-                       of level 2 should be considered as a level
-                       1 headline in the context.
-
-    `:headline-numbering' Alist of all headlines as key and the
-                          associated numbering as value.
-
-    `:id-alist' Alist of all ID references as key and associated file
-                as value.
-
-    Return updated plist."
-    ;; Install the parse tree in the communication channel.
-    (setq info (plist-put info :parse-tree data))
-    ;; Compute `:headline-offset' in order to be able to use
-    ;; `org-export-get-relative-level'.
-    (setq info
-          (plist-put info
-                     :headline-offset
-                     (- 1 (org-export--get-min-level data info))))
-    ;; From now on, properties order doesn't matter: get the rest of the
-    ;; tree properties.
-    (org-combine-plists
-     info
-     (list :headline-numbering (org-export--collect-headline-numbering data info)
-           :id-alist
-           (org-element-map data 'link
-             (lambda (l)
-               (and (string= (org-element-property :type l) "id")
-                    (let* ((id (org-element-property :path l))
-                           (file (org-id-find-id-file id)))
-                      (and file (cons id (file-relative-name file)))))))))))
 
 ;; Reference: https://github.com/politza/pdf-tools/issues/651
 

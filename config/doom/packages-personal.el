@@ -269,8 +269,7 @@
 
 (package! org-vcard)
 
-(when (not (cashpw/machine-p 'work-cloudtop))
-  (package! ox-hugo))
+(package! ox-hugo)
 
 (package! ox-pandoc)
 
