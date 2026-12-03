@@ -168,7 +168,7 @@ Optional:
 :END:
 # DO NOT REMOVE :ID: - transcluded by ~/proj/notes/proj--blog.org
 
-Backlinks are computed directly from disk during blog export in =lisp/cashpw-blog.el=. The scanner collects outgoing =[[id:...]]= links outside =:noexport:= and =:FC_ALGO:= subtrees from =:public:= notes, deduplicates and sorts them deterministically by source title, and appends a =* Backlinks= section in a temporary export buffer (never mutating the source note).
+Backlinks are computed directly from disk during blog export in =lisp/cashpw-blog.el=. The scanner collects outgoing =[[id:...]]= links and unstyled single-key =[cite:@key]= citations outside =:noexport:= and =:FC_ALGO:= subtrees from =:public:= notes, deduplicates and sorts them deterministically by source title, and appends a =* Backlinks= section in a temporary export buffer (never mutating the source note).
 
 #+begin_src emacs-lisp :tangle no :results none
 ;; Excerpt from lisp/cashpw-blog.el (`cashpw-blog--prepare-export-buffer'):

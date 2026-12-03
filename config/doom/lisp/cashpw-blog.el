@@ -112,6 +112,37 @@ Symlinks inside these directories are always skipped."
   "\\`[ \t]*#\\+end_\\([a-z]+\\)\\(?:[ \t]\\|\\'\\)"
   "Regexp matching end of an Org block.")
 
+(defconst cashpw-blog--fc-algo-re
+  "\\`[ \t]*:FC_ALGO:\\(?:[ \t]\\|\\'\\)"
+  "Regexp matching an org-fc `:FC_ALGO:' property line.")
+
+(defconst cashpw-blog--agent-fence-re
+  "\\`[ \t]*#[ \t]*\\[/?agent-added\\]\\(?:[ \t]\\|\\'\\)"
+  "Regexp matching `# [agent-added]' or `# [/agent-added]' fence lines.")
+
+(defconst cashpw-blog--agent-keyword-re
+  "\\`[ \t]*#\\+agent_[a-z0-9_-]*:"
+  "Regexp matching `#+agent_*:' file-option keyword lines.")
+
+(defconst cashpw-blog--bare-cite-re
+  (rx "[cite:"
+      (zero-or-more (any " \t"))
+      (group "@" (one-or-more (any word "-.:?!`'/*@+|(){}<>&_^$#%~")))
+      (zero-or-more (any " \t"))
+      (opt ";")
+      (zero-or-more (any " \t"))
+      "]")
+  "Regexp matching an unstyled single-key bare Org citation `[cite:@key]'.")
+
+(defconst cashpw-blog--inline-verbatim-close-res
+  `((?= . ,(rx (not (any " \t")) "="
+               (or (any " \t" ?- ?. ?, ?\; ?: ?! ?? ?' ?\" ?\) ?\} ?\\ ?\[)
+                   string-end)))
+    (?~ . ,(rx (not (any " \t")) "~"
+               (or (any " \t" ?- ?. ?, ?\; ?: ?! ?? ?' ?\" ?\) ?\} ?\\ ?\[)
+                   string-end))))
+  "Alist mapping Org inline verbatim delimiters to closing boundary regexes.")
+
 (defconst cashpw-blog--link-abbrevs
   '(("github"        . "https://github.com/%s")
     ("amazon"        . "https://amazon.com/dp/%s")
@@ -189,6 +220,51 @@ and ignores URLs containing `@'."
   (mapcar #'downcase
           (split-string (string-trim (or raw-value "")) "[: \t]+" t)))
 
+(defun cashpw-blog--strip-org-inline-verbatim (line)
+  "Return LINE with single-line Org `=verbatim=' and `~code~' spans removed."
+  (let ((len (length line))
+        (pos 0)
+        (out nil))
+    (while (< pos len)
+      (let* ((ch (aref line pos))
+             (close-re (alist-get ch cashpw-blog--inline-verbatim-close-res)))
+        (if (and close-re
+                 (or (= pos 0)
+                     (memq (aref line (1- pos)) '(?\s ?\t ?- ?\( ?' ?\" ?\{)))
+                 (< (1+ pos) len)
+                 (not (memq (aref line (1+ pos)) '(?\s ?\t)))
+                 (string-match close-re line (1+ pos)))
+            ;; Advance past closing delimiter (`match-beginning' is the char before it).
+            (setq pos (+ (match-beginning 0) 2))
+          (let ((next (string-match "[=~]" line (1+ pos))))
+            (if next
+                (progn
+                  (push (substring line pos next) out)
+                  (setq pos next))
+              (push (substring line pos) out)
+              (setq pos len))))))
+    (apply #'concat (nreverse out))))
+
+(defun cashpw-blog--block-end-p (line block-type)
+  "Return non-nil if LINE closes an Org block of type BLOCK-TYPE."
+  (and (string-match cashpw-blog--block-end-re line)
+       (string= (downcase (match-string 1 line)) block-type)))
+
+(defun cashpw-blog--update-heading-stack (stack level heading-rest)
+  "Return updated heading STACK for headline at LEVEL with HEADING-REST.
+Each entry in STACK is `(LEVEL . EXCLUDED-P)', inheriting parent `:noexport:'."
+  (let ((has-noexport
+         (and (string-match ":[[:alnum:]_@#%:]+:[ \t]*\\'" heading-rest)
+              (member "noexport"
+                      (split-string
+                       (downcase (match-string 0 heading-rest))
+                       ":" t)))))
+    (while (and stack (>= (caar stack) level))
+      (pop stack))
+    (let ((excluded (or (and stack (cdar stack))
+                        (and has-noexport t))))
+      (cons (cons level excluded) stack))))
+
 (defun cashpw-blog--parse-public-buffer (truename)
   "Parse the current buffer (visiting TRUENAME) as a candidate `:public:' note.
 Returns a plist with `:public t' and extracted metadata when `:public:' is
@@ -196,6 +272,7 @@ confirmed outside verbatim/code blocks, or `:public nil :all-ids (...)' when
 rejected (transactional fail-closed behavior)."
   (let ((case-fold-search t)
         (in-block nil)
+        (in-drawer nil)
         (before-first-heading t)
         (heading-stack nil)
         (file-id nil)
@@ -205,6 +282,7 @@ rejected (transactional fail-closed behavior)."
         (public-locs nil)
         (excluded-ids nil)
         (outgoing-ids nil)
+        (outgoing-cites nil)
         (pending-pos nil)
         (pending-ids nil)
         (pending-excluded nil))
@@ -217,7 +295,26 @@ rejected (transactional fail-closed behavior)."
                  (push (cons hid pending-pos) public-locs)))
              (setq pending-pos nil
                    pending-ids nil
-                   pending-excluded nil))))
+                   pending-excluded nil)))
+         (collect-outgoing (text)
+           (let* ((clean (cashpw-blog--strip-org-inline-verbatim text))
+                  (len (length clean))
+                  (start 0))
+             (while (string-match "\\[\\[id:\\([^][:space:]]+\\)\\]" clean start)
+               (push (match-string 1 clean) outgoing-ids)
+               (setq start (match-end 0)))
+             (setq start 0)
+             (let ((case-fold-search nil))
+               (while (string-match cashpw-blog--bare-cite-re clean start)
+                 (let ((beg (match-beginning 0))
+                       (end (match-end 0)))
+                   ;; Exclude `[[cite:@key]]' link syntax while allowing `([[cite:@key], ...])'.
+                   (unless (and (> beg 0)
+                                (< end len)
+                                (eq (aref clean (1- beg)) ?\[)
+                                (eq (aref clean end) ?\]))
+                     (push (match-string 1 clean) outgoing-cites)))
+                 (setq start (match-end 0)))))))
       (save-excursion
         (goto-char (point-min))
         (while (not (eobp))
@@ -227,8 +324,7 @@ rejected (transactional fail-closed behavior)."
             (cond
              ;; Inside src/example/comment/export block: wait for matching #+end_.
              (in-block
-              (when (and (string-match cashpw-blog--block-end-re line)
-                         (string= (downcase (match-string 1 line)) in-block))
+              (when (cashpw-blog--block-end-p line in-block)
                 (setq in-block nil)))
              ;; Start of verbatim/code/comment/export block.
              ((string-match cashpw-blog--block-begin-re line)
@@ -236,23 +332,25 @@ rejected (transactional fail-closed behavior)."
              ;; Org headline.
              ((string-match "\\`\\(\\*+\\)[ \t]+\\(.*\\)\\'" line)
               (flush-heading)
-              (let* ((level (length (match-string 1 line)))
-                     (rest (match-string 2 line))
-                     (has-noexport
-                      (and (string-match ":[[:alnum:]_@#%:]+:[ \t]*\\'" rest)
-                           (member "noexport"
-                                   (split-string
-                                    (downcase (match-string 0 rest))
-                                    ":" t)))))
-                (while (and heading-stack (>= (caar heading-stack) level))
-                  (pop heading-stack))
-                (let ((excluded (or (and heading-stack (cdar heading-stack))
-                                    (and has-noexport t))))
-                  (push (cons level excluded) heading-stack)
+              (setq in-drawer nil)
+              (let ((rest (match-string 2 line)))
+                (setq heading-stack
+                      (cashpw-blog--update-heading-stack
+                       heading-stack (length (match-string 1 line)) rest))
+                (let ((excluded (cdar heading-stack)))
                   (setq before-first-heading nil
                         pending-pos bol
                         pending-ids nil
-                        pending-excluded excluded))))
+                        pending-excluded excluded)
+                  (unless excluded
+                    (collect-outgoing
+                     (replace-regexp-in-string
+                      "[ \t]+:[[:alnum:]_@#%:]+:[ \t]*\\'" "" rest))))))
+             ;; Property drawer boundaries.
+             ((string-match-p "\\`[ \t]*:PROPERTIES:[ \t]*\\'" line)
+              (setq in-drawer t))
+             ((string-match-p "\\`[ \t]*:END:[ \t]*\\'" line)
+              (setq in-drawer nil))
              ;; File keywords (can appear anywhere outside blocks).
              ((string-match "\\`[ \t]*#\\+filetags:[ \t]*\\(.*\\)\\'" line)
               (setq filetags
@@ -273,7 +371,7 @@ rejected (transactional fail-closed behavior)."
                       (push (cons id 1) public-locs))
                   (push id pending-ids))))
              ((and (not before-first-heading)
-                   (string-match-p "\\`[ \t]*:FC_ALGO:\\(?:[ \t]\\|\\'\\)" line))
+                   (string-match-p cashpw-blog--fc-algo-re line))
               (setq pending-excluded t)
               (when heading-stack
                 (setf (cdar heading-stack) t)))
@@ -283,16 +381,21 @@ rejected (transactional fail-closed behavior)."
                     (nconc refs
                            (cashpw-blog--extract-roam-refs
                             (match-string 1 line)))))
-             ;; Skip #+transclude: lines from outgoing backlinks.
-             ((string-match-p "\\`[ \t]*#\\+transclude:" line)
+             ;; Skip remaining property drawer lines (e.g., subheading :ROAM_REFS:).
+             (in-drawer
               nil)
-             ;; Regular line: collect outgoing [[id:...]] links if exported.
+             ;; Skip #+transclude: and #+agent_*: lines from outgoing backlinks.
+             ((or (string-match-p "\\`[ \t]*#\\+transclude:" line)
+                  (string-match-p cashpw-blog--agent-keyword-re line))
+              nil)
+             ;; Skip Org comments (# ..., #+comment:) and fixed-width verbatim (: ...).
+             ((string-match-p
+               "\\`[ \t]*\\(?:#\\(?:[ \t]\\|\\+comment:\\(?:[ \t]\\|\\'\\)\\|\\'\\)\\|:\\(?:[ \t]\\|\\'\\)\\)"
+               line)
+              nil)
+             ;; Regular line: collect outgoing [[id:...]] and bare [cite:@key] if exported.
              ((not (and heading-stack (cdar heading-stack)))
-              (let ((start 0))
-                (while (string-match "\\[\\[id:\\([^][:space:]]+\\)\\]"
-                                     line start)
-                  (push (match-string 1 line) outgoing-ids)
-                  (setq start (match-end 0)))))))
+              (collect-outgoing line))))
           (forward-line 1))
         (flush-heading)))
     (if (member "public" filetags)
@@ -304,7 +407,8 @@ rejected (transactional fail-closed behavior)."
               :refs (delete-dups refs)
               :public-locs (nreverse public-locs)
               :excluded-ids (delete-dups (nreverse excluded-ids))
-              :outgoing-ids (nreverse outgoing-ids))
+              :outgoing-ids (nreverse outgoing-ids)
+              :outgoing-cites (nreverse outgoing-cites))
       ;; Transactional reject: demote every line-anchored :ID: to private-ids.
       (let ((all-ids nil))
         (save-excursion
@@ -452,14 +556,17 @@ scanning (Variant A2) otherwise."
       (let ((src-id (plist-get rec :file-id))
             (src-title (plist-get rec :title)))
         (when src-id
-          (dolist (target-id (plist-get rec :outgoing-ids))
-            (let ((target-fid (gethash target-id id->file-id)))
-              (when (and target-fid (not (string= target-fid src-id)))
-                (let ((existing (gethash target-fid backlinks)))
-                  (unless (assoc src-id existing)
-                    (puthash target-fid
-                             (cons (cons src-id src-title) existing)
-                             backlinks)))))))))
+          (cl-flet ((add-backlink (target-fid)
+                      (when (and target-fid (not (string= target-fid src-id)))
+                        (let ((existing (gethash target-fid backlinks)))
+                          (unless (assoc src-id existing)
+                            (puthash target-fid
+                                     (cons (cons src-id src-title) existing)
+                                     backlinks))))))
+            (dolist (target-id (plist-get rec :outgoing-ids))
+              (add-backlink (gethash target-id id->file-id)))
+            (dolist (cite-ref (plist-get rec :outgoing-cites))
+              (add-backlink (car (gethash cite-ref ref->target))))))))
     (maphash
      (lambda (target-fid edges)
        (puthash target-fid
@@ -1155,6 +1262,55 @@ Returns a list of error strings (nil on pass)."
     (setq errors (nconc errors (cashpw-blog--check-relrefs prose label known-posts)))
     errors))
 
+(defun cashpw-blog--verify-source-org-file (org-file)
+  "Verify source ORG-FILE has no unreviewed agent markers or file options.
+Flags `# [agent-added]', `# [/agent-added]', and `#+agent_*:' lines outside
+verbatim/code/comment/export blocks and `:noexport:'/`:FC_ALGO:' subtrees.
+Returns a list of error strings (nil on pass)."
+  (let ((label (file-name-nondirectory org-file))
+        (case-fold-search t)
+        (in-block nil)
+        (before-first-heading t)
+        (heading-stack nil)
+        (line-no 1)
+        (errors nil))
+    (with-temp-buffer
+      (insert-file-contents org-file)
+      (goto-char (point-min))
+      (while (not (eobp))
+        (let ((line (buffer-substring-no-properties
+                     (line-beginning-position) (line-end-position))))
+          (cond
+           (in-block
+            (when (cashpw-blog--block-end-p line in-block)
+              (setq in-block nil)))
+           ((string-match cashpw-blog--block-begin-re line)
+            (setq in-block (downcase (match-string 1 line))))
+           ((string-match "\\`\\(\\*+\\)[ \t]+\\(.*\\)\\'" line)
+            (setq heading-stack
+                  (cashpw-blog--update-heading-stack
+                   heading-stack
+                   (length (match-string 1 line))
+                   (match-string 2 line))
+                  before-first-heading nil))
+           ((and (not before-first-heading)
+                 (string-match-p cashpw-blog--fc-algo-re line))
+            (when heading-stack
+              (setf (cdar heading-stack) t)))
+           ((not (and heading-stack (cdar heading-stack)))
+            (cond
+             ((string-match-p cashpw-blog--agent-fence-re line)
+              (push (format "%s:%d: unreviewed agent marker %S"
+                            label line-no (string-trim line))
+                    errors))
+             ((string-match-p cashpw-blog--agent-keyword-re line)
+              (push (format "%s:%d: unreviewed agent file option %S"
+                            label line-no (string-trim line))
+                    errors))))))
+        (cl-incf line-no)
+        (forward-line 1)))
+    (nreverse errors)))
+
 (defun cashpw-blog--copy-dir-except (src-dir dst-dir skip-names)
   "Copy entries from SRC-DIR into DST-DIR, skipping dotfiles and SKIP-NAMES."
   (when (file-directory-p src-dir)
@@ -1237,6 +1393,11 @@ When VERIFY-HUGO is non-nil, also runs an isolated Hugo dry build."
       (setq errors (nconc errors
                           (cashpw-blog--verify-staged-file
                            md-file staging-dir known-posts private-ids))))
+    ;; 2b. Source checks (unreviewed agent markers/file-options in :public: notes).
+    (dolist (org-file (cashpw-blog-index-public-files index))
+      (when (file-exists-p org-file)
+        (setq errors (nconc errors
+                            (cashpw-blog--verify-source-org-file org-file)))))
     ;; 3. Site content/_index.md relref check.
     (let ((index-md (and site-dir
                          (expand-file-name "content/_index.md" site-dir))))
@@ -1423,9 +1584,11 @@ unless DRY-RUN is non-nil.  Signals `user-error' if ORG-FILE is not `:public:'."
           (let* ((staged-md (cashpw-blog--export-one-file
                              true-file staging-dir index transclude-map
                              notes public-files-set id-locations))
-                 (errors (cashpw-blog--verify-staged-file
-                          staged-md staging-dir known-posts
-                          (cashpw-blog-index-private-ids index))))
+                 (errors (nconc
+                          (cashpw-blog--verify-source-org-file true-file)
+                          (cashpw-blog--verify-staged-file
+                           staged-md staging-dir known-posts
+                           (cashpw-blog-index-private-ids index)))))
             (when errors
               (error "%s" (cashpw-blog--format-errors errors)))
             (if dry-run

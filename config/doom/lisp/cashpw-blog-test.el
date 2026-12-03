@@ -765,5 +765,323 @@ Returns plist with directory paths and known IDs."
                              ("commit" "-m" "Update blog posts")
                              ("push" "origin" "main"))))))))))
 
+(ert-deftest cashpw-blog-test-citation-only-backlinks ()
+  "Verify `[cite:@Key]' citations without `[[id:...]]' links populate `## Backlinks' while ignoring non-exported/non-bare contexts."
+  (cashpw-blog-test--with-temp-dir root
+    (let* ((notes-dir (expand-file-name "notes" root))
+           (site-dir (expand-file-name "site" root))
+           (allow-dir (expand-file-name "allow" root))
+           (id-target "10000000-0000-0000-0000-000000000001")
+           (id-target2 "10000000-0000-0000-0000-000000000002")
+           (id-citing "10000000-0000-0000-0000-000000000003")
+           (id-trans "10000000-0000-0000-0000-000000000099")
+           (neg-cases
+            '(("neg_noexport"  "10000000-0000-0000-0000-000000000010" "NoexportKey")
+              ("neg_src"       "10000000-0000-0000-0000-000000000011" "CodeBlockKey")
+              ("neg_example"   "10000000-0000-0000-0000-000000000012" "ExampleBlockKey")
+              ("neg_comment"   "10000000-0000-0000-0000-000000000013" "CommentKey")
+              ("neg_verbatim"  "10000000-0000-0000-0000-000000000014" "VerbatimKey")
+              ("neg_codespan"  "10000000-0000-0000-0000-000000000015" "CodeSpanKey")
+              ("neg_styled"    "10000000-0000-0000-0000-000000000016" "StyledKey")
+              ("neg_multi1"    "10000000-0000-0000-0000-000000000017" "MultiOne")
+              ("neg_multi2"    "10000000-0000-0000-0000-000000000018" "MultiTwo")
+              ("neg_prefixed"  "10000000-0000-0000-0000-000000000019" "PrefixedKey")
+              ("neg_suffixed"  "10000000-0000-0000-0000-000000000020" "SuffixedKey")
+              ("neg_drawer"    "10000000-0000-0000-0000-000000000021" "DrawerKey")
+              ("neg_trans"     "10000000-0000-0000-0000-000000000022" "TranscludeLineKey")))
+           (all-keys (append '("TargetKey" "TargetKey2")
+                             (mapcar (lambda (c) (nth 2 c)) neg-cases))))
+      (make-directory (expand-file-name "content/posts" site-dir) t)
+      (cashpw-blog-test--write-file
+       (expand-file-name "bibliography.bib" notes-dir)
+       (mapconcat
+        (lambda (k)
+          (format "@article{%s,\n  author = {Doe, Jane},\n  title = {%s Paper},\n  year = {2025}\n}\n"
+                  k k))
+        all-keys "\n"))
+      (cashpw-blog-test--write-file
+       (expand-file-name "allow-snippet.org" allow-dir)
+       (concat "* Snippet\n:PROPERTIES:\n:ID:       " id-trans "\n:END:\nAllowlisted body.\n"))
+      ;; Target notes (note target.org self-cites [cite:@TargetKey]).
+      (cashpw-blog-test--write-file
+       (expand-file-name "target.org" notes-dir)
+       (concat ":PROPERTIES:\n:ID:       " id-target "\n:ROAM_REFS: [cite:@TargetKey]\n:END:\n"
+               "#+title: Target note\n#+date: [2026-03-01 Sun 10:00]\n#+filetags: :public:\n\n"
+               "Self-citation stays excluded from backlinks: [cite:@TargetKey].\n\n"
+               "* Bibliography\n#+print_bibliography:\n"))
+      (cashpw-blog-test--write-file
+       (expand-file-name "target2.org" notes-dir)
+       (concat ":PROPERTIES:\n:ID:       " id-target2 "\n:ROAM_REFS: @TargetKey2\n:END:\n"
+               "#+title: Target two\n#+date: [2026-03-01 Sun 10:00]\n#+filetags: :public:\n\n"
+               "Target two body.\n"))
+      (dolist (spec neg-cases)
+        (cl-destructuring-bind (fname nid nkey) spec
+          (cashpw-blog-test--write-file
+           (expand-file-name (concat fname ".org") notes-dir)
+           (concat ":PROPERTIES:\n:ID:       " nid "\n:ROAM_REFS: [cite:@" nkey "]\n:END:\n"
+                   "#+title: " fname "\n#+date: [2026-03-01 Sun 10:00]\n#+filetags: :public:\n\n"
+                   "Negative target body.\n"))))
+      ;; Citing note with ZERO [[id:...]] links to any public note.
+      (cashpw-blog-test--write-file
+       (expand-file-name "citing.org" notes-dir)
+       (concat ":PROPERTIES:\n:ID:       " id-citing "\n:END:\n"
+               "#+title: Citing note\n#+date: [2026-03-02 Mon 10:00]\n#+filetags: :public:\n\n"
+               "Pure citation link: [cite:@TargetKey].\n"
+               "Paths ~/a and ~/b precede [cite:@TargetKey2].\n"
+               "Styled [cite/t:@StyledKey], multi [cite:@MultiOne;@MultiTwo], "
+               "prefixed [cite:see @PrefixedKey], suffixed [cite:@SuffixedKey p. 1].\n"
+               "Inline verbatim =[cite:@VerbatimKey]= and code ~[cite:@CodeSpanKey]~.\n"
+               "# Comment [cite:@CommentKey]\n"
+               (format "#+transclude: [[id:%s][[cite:@TranscludeLineKey]]] :only-contents\n\n" id-trans)
+               "#+begin_src org\n"
+               "[cite:@CodeBlockKey]\n"
+               "#+end_src\n\n"
+               "#+begin_example\n"
+               "[cite:@ExampleBlockKey]\n"
+               "#+end_example\n\n"
+               "* Public Section\n"
+               ":PROPERTIES:\n"
+               ":ROAM_REFS: [cite:@DrawerKey]\n"
+               ":END:\n"
+               "Body.\n\n"
+               "* Hidden Section :noexport:\n"
+               "Hidden [cite:@NoexportKey].\n\n"
+               "* Bibliography\n#+print_bibliography:\n"))
+      ;; Direct unit check: [[cite:@Key]] link syntax is not treated as a citation.
+      (with-temp-buffer
+        (insert ":PROPERTIES:\n:ID:       00000000-0000-0000-0000-000000000001\n:END:\n"
+                "#+title: Link syntax check\n#+filetags: :public:\n\n"
+                "Link [[cite:@TargetKey]] vs parens ([[cite:@TargetKey], [cite:@TargetKey2]]).\n")
+        (let ((rec (cashpw-blog--parse-public-buffer "/tmp/check.org")))
+          (should (equal (plist-get rec :outgoing-cites)
+                         '("@TargetKey" "@TargetKey2")))))
+      ;; Index assertions + rg/A2 parity.
+      (let* ((idx (cashpw-blog-build-index notes-dir))
+             (orig-executable-find (symbol-function 'executable-find))
+             (idx-a2 (cl-letf (((symbol-function 'executable-find)
+                                (lambda (cmd &rest args)
+                                  (unless (string= cmd "rg")
+                                    (apply orig-executable-find cmd args)))))
+                       (cashpw-blog-build-index notes-dir)))
+             (bl (cashpw-blog-index-backlinks idx)))
+        (should (equal (cashpw-blog-test--index-snapshot idx)
+                       (cashpw-blog-test--index-snapshot idx-a2)))
+        (should (equal (gethash id-target bl) (list (cons id-citing "Citing note"))))
+        (should (equal (gethash id-target2 bl) (list (cons id-citing "Citing note"))))
+        (dolist (spec neg-cases)
+          (should-not (gethash (nth 1 spec) bl))))
+      ;; Full end-to-end export assertions.
+      (cashpw-blog-export-all :notes-dir notes-dir
+                              :site-dir site-dir
+                              :transclude-allowlist (list allow-dir)
+                              :verify-hugo nil)
+      (let ((target-md (cashpw-blog-test--read-file
+                        (expand-file-name "content/posts/target.md" site-dir)))
+            (target2-md (cashpw-blog-test--read-file
+                         (expand-file-name "content/posts/target2.md" site-dir)))
+            (citing-md (cashpw-blog-test--read-file
+                        (expand-file-name "content/posts/citing.md" site-dir))))
+        (should (string-match-p "^## Backlinks" target-md))
+        (should (string-match-p "^-[ \t]+\\[Citing note\\]({{< relref \"citing\\.md\" >}})" target-md))
+        (should-not (string-match-p "^-[ \t]+\\[Target note\\]" target-md))
+        (should (string-match-p "^## Backlinks" target2-md))
+        (should (string-match-p "^-[ \t]+\\[Citing note\\]({{< relref \"citing\\.md\" >}})" target2-md))
+        (should (string-match-p "\\[Target note\\]({{< relref \"target\\.md\" >}})" citing-md))
+        (dolist (spec neg-cases)
+          (let ((neg-md (cashpw-blog-test--read-file
+                         (expand-file-name
+                          (concat "content/posts/" (nth 0 spec) ".md")
+                          site-dir))))
+            (should-not (string-match-p "Backlinks" neg-md))))))))
+
+;;; 7. Unreviewed Agent Marker & File-Option Guard Tests
+
+(ert-deftest cashpw-blog-test-agent-markers-abort-export-and-skip-backlinks ()
+  "Verify `# [agent-added]' and `#+agent_*:' fail closed without phantom backlinks."
+  (cashpw-blog-test--with-temp-dir root
+    (let* ((notes-dir (expand-file-name "notes" root))
+           (site-dir (expand-file-name "site" root))
+           (posts-dir (expand-file-name "content/posts" site-dir))
+           (id-target "20000000-0000-0000-0000-000000000001")
+           (id-top "20000000-0000-0000-0000-000000000002")
+           (id-list "20000000-0000-0000-0000-000000000003")
+           (id-opt "20000000-0000-0000-0000-000000000004")
+           (id-priv "20000000-0000-0000-0000-000000000005")
+           (target-src (expand-file-name "target.org" notes-dir))
+           (top-src (expand-file-name "draft_top.org" notes-dir))
+           (list-src (expand-file-name "draft_list.org" notes-dir))
+           (opt-src (expand-file-name "draft_opts.org" notes-dir)))
+      (make-directory posts-dir t)
+      (cashpw-blog-test--write-file
+       target-src
+       (concat ":PROPERTIES:\n:ID:       " id-target "\n:END:\n"
+               "#+title: Target note\n#+date: [2026-04-01 Wed 10:00]\n"
+               "#+filetags: :public:\n\nClean public body.\n"))
+      ;; Private note with agent markers/options must remain harmless.
+      (cashpw-blog-test--write-file
+       (expand-file-name "priv_agent.org" notes-dir)
+       (concat ":PROPERTIES:\n:ID:       " id-priv "\n:END:\n"
+               "#+title: Private AI draft\n#+filetags: :private:\n"
+               "#+agent_source: [[id:" id-target "][Target note]]\n"
+               "#+agent_draft: t\n\n"
+               "# [agent-added]\nPrivate AI text.\n# [/agent-added]\n"))
+      ;; Case 1: top-level # [agent-added] / # [/agent-added] on :public: note.
+      (cashpw-blog-test--write-file
+       top-src
+       (concat ":PROPERTIES:\n:ID:       " id-top "\n:END:\n"
+               "#+title: Top fence draft\n#+date: [2026-04-02 Thu 10:00]\n"
+               "#+filetags: :public:\n\n"
+               "# [agent-added]\nUnreviewed paragraph.\n# [/agent-added]\n"))
+      (should-error
+       (cashpw-blog-export-all :notes-dir notes-dir :site-dir site-dir
+                               :transclude-allowlist nil :dry-run t :verify-hugo nil))
+      (should-error
+       (cashpw-blog-export-all :notes-dir notes-dir :site-dir site-dir
+                               :transclude-allowlist nil :verify-hugo nil))
+      (should-error
+       (cashpw-blog-export-file top-src :notes-dir notes-dir :site-dir site-dir
+                                :transclude-allowlist nil))
+      (should (null (directory-files posts-dir nil "\\.md\\'")))
+      (delete-file top-src)
+      ;; Case 2: list-indented # [agent-added] / # [/agent-added] on :public: note.
+      (cashpw-blog-test--write-file
+       list-src
+       (concat ":PROPERTIES:\n:ID:       " id-list "\n:END:\n"
+               "#+title: List fence draft\n#+date: [2026-04-03 Fri 10:00]\n"
+               "#+filetags: :public:\n\n"
+               "- Reviewed bullet\n"
+               "  # [AGENT-ADDED]\n"
+               "  - Unreviewed nested bullet\n"
+               "  # [/agent-added]\n"))
+      (should-error
+       (cashpw-blog-export-all :notes-dir notes-dir :site-dir site-dir
+                               :transclude-allowlist nil :dry-run t :verify-hugo nil))
+      (should-error
+       (cashpw-blog-export-file list-src :notes-dir notes-dir :site-dir site-dir
+                                :transclude-allowlist nil))
+      (should (null (directory-files posts-dir nil "\\.md\\'")))
+      (delete-file list-src)
+      ;; Case 3: #+agent_source: [[id:...]] and #+agent_draft: abort export
+      ;; and emit zero phantom backlinks to the referenced :public: note.
+      (cashpw-blog-test--write-file
+       opt-src
+       (concat ":PROPERTIES:\n:ID:       " id-opt "\n:END:\n"
+               "#+title: File option draft\n#+date: [2026-04-04 Sat 10:00]\n"
+               "#+filetags: :public:\n"
+               "#+agent_source: [[id:" id-target "][Target note]]\n"
+               "#+agent_draft: t\n\nBody.\n"))
+      (let* ((idx (cashpw-blog-build-index notes-dir))
+             (orig-executable-find (symbol-function 'executable-find))
+             (idx-a2 (cl-letf (((symbol-function 'executable-find)
+                                (lambda (cmd &rest args)
+                                  (unless (string= cmd "rg")
+                                    (apply orig-executable-find cmd args)))))
+                       (cashpw-blog-build-index notes-dir)))
+             (bl (cashpw-blog-index-backlinks idx)))
+        (should (equal (cashpw-blog-test--index-snapshot idx)
+                       (cashpw-blog-test--index-snapshot idx-a2)))
+        (should-not (gethash id-target bl)))
+      (let ((errs (cashpw-blog--verify-source-org-file opt-src)))
+        (should (= (length errs) 2)))
+      (should-error
+       (cashpw-blog-export-all :notes-dir notes-dir :site-dir site-dir
+                               :transclude-allowlist nil :dry-run t :verify-hugo nil))
+      (should-error
+       (cashpw-blog-export-file opt-src :notes-dir notes-dir :site-dir site-dir
+                                :transclude-allowlist nil))
+      (should (null (directory-files posts-dir nil "\\.md\\'")))
+      ;; Exporting target.org alone also has zero phantom backlinks.
+      (let ((res (cashpw-blog-export-file target-src :notes-dir notes-dir :site-dir site-dir
+                                          :transclude-allowlist nil)))
+        (should (= (plist-get res :exported) 1))
+        (should-not (string-match-p
+                     "Backlinks"
+                     (cashpw-blog-test--read-file
+                      (expand-file-name "content/posts/target.md" site-dir)))))
+      ;; Removing the flagged :public: file leaves private file completely harmless.
+      (delete-file opt-src)
+      (let ((res (cashpw-blog-export-all :notes-dir notes-dir :site-dir site-dir
+                                         :transclude-allowlist nil :verify-hugo nil)))
+        (should (= (plist-get res :exported) 1))))))
+
+(ert-deftest cashpw-blog-test-agent-directives-strip-and-exemptions-pass ()
+  "Verify `# @agent:' strips cleanly and block/`:noexport:'/`:FC_ALGO:' exemptions work."
+  (cashpw-blog-test--with-temp-dir root
+    (let* ((notes-dir (expand-file-name "notes" root))
+           (site-dir (expand-file-name "site" root))
+           (clean-src (expand-file-name "clean_agent.org" notes-dir))
+           (leaked-src (expand-file-name "post_noexport_leak.org" notes-dir)))
+      (make-directory (expand-file-name "content/posts" site-dir) t)
+      (cashpw-blog-test--write-file
+       clean-src
+       (concat ":PROPERTIES:\n:ID:       30000000-0000-0000-0000-000000000001\n:END:\n"
+               "#+title: Clean with agent directives\n#+date: [2026-04-05 Sun 10:00]\n"
+               "#+filetags: :public:\n\n"
+               "# @agent: tighten intro paragraph\n"
+               "- Bullet one\n"
+               "  # @agent: split this item later\n"
+               "- Bullet two\n\n"
+               "#+begin_comment\n"
+               "Hidden comment text.\n"
+               "# [agent-added]\n"
+               "#+agent_draft: t\n"
+               "#+end_comment\n\n"
+               "#+begin_src org\n"
+               "# [agent-added]\n"
+               "#+agent_draft: t\n"
+               "# [/agent-added]\n"
+               "#+end_src\n\n"
+               "#+begin_example\n"
+               "#+agent_source: [[id:40000000-0000-0000-0000-000000000001]]\n"
+               "#+end_example\n\n"
+               "#+begin_export html\n"
+               "<!-- # [agent-added] -->\n"
+               "#+end_export\n\n"
+               "* Draft :noexport:\n"
+               "Hidden draft text.\n"
+               "# [agent-added]\n"
+               "#+agent_draft: t\n"
+               "# [/agent-added]\n\n"
+               "** Nested Draft\n"
+               "  # [agent-added]\n"
+               "  # [/agent-added]\n\n"
+               "* Cards\n"
+               "** Card Prompt\n"
+               ":PROPERTIES:\n"
+               ":FC_ALGO:  sm2\n"
+               ":END:\n"
+               "# [agent-added]\n"
+               "Flashcard draft.\n"
+               "# [/agent-added]\n\n"
+               "* Exported Conclusion\n"
+               "Final reviewed paragraph.\n"))
+      (should-not (cashpw-blog--verify-source-org-file clean-src))
+      (let ((res-all (cashpw-blog-export-all :notes-dir notes-dir :site-dir site-dir
+                                             :transclude-allowlist nil :verify-hugo nil))
+            (res-one (cashpw-blog-export-file clean-src :notes-dir notes-dir :site-dir site-dir
+                                              :transclude-allowlist nil)))
+        (should (= (plist-get res-all :exported) 1))
+        (should (= (plist-get res-one :exported) 1)))
+      (let ((md (cashpw-blog-test--read-file
+                 (expand-file-name "content/posts/clean_agent.md" site-dir))))
+        (should (string-match-p "Bullet one" md))
+        (should (string-match-p "Bullet two" md))
+        (should (string-match-p "Final reviewed paragraph\\." md))
+        (should-not (string-match-p "@agent" md))
+        (should-not (string-match-p "Hidden comment text" md))
+        (should-not (string-match-p "Hidden draft text" md)))
+      ;; Heading after :noexport: pops back to exported scope and catches markers.
+      (cashpw-blog-test--write-file
+       leaked-src
+       (concat ":PROPERTIES:\n:ID:       30000000-0000-0000-0000-000000000002\n:END:\n"
+               "#+title: Post noexport leak\n#+date: [2026-04-06 Mon 10:00]\n"
+               "#+filetags: :public:\n\n"
+               "* Draft :noexport:\n# [agent-added]\n# [/agent-added]\n\n"
+               "* Exported After Draft\n# [agent-added]\nOops.\n# [/agent-added]\n"))
+      (should (= (length (cashpw-blog--verify-source-org-file leaked-src)) 2))
+      (should-error
+       (cashpw-blog-export-all :notes-dir notes-dir :site-dir site-dir
+                               :transclude-allowlist nil :dry-run t :verify-hugo nil)))))
+
 (provide 'cashpw-blog-test)
 ;;; cashpw-blog-test.el ends here
