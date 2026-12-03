@@ -8,7 +8,7 @@ Author, export, preview, and deploy `:public:` Org notes from `~/proj/notes` to 
 
 -   **Zero global state mutation**: Scans `~/proj/notes` directly on disk without opening user buffers or touching `org-roam`/`org-mem`/`org-id`. Defaults (`cashpw-blog-notes-dir`, `cashpw-blog-site-dir`, `cashpw-blog-transclude-allowlist`) are independent of agenda path overrides.
 -   **Derived `'cashpw-hugo` backend**: Transcodes footnotes to inline `{{< sidenote >}}`, supports `epigraph` and `quote2..5`, redacts non-public `id:`/`roam:`/`file:` links to plain text, resolves `:DIR:` attachments, rewrites single-key `[cite:@key]` to public reference notes, prunes empty `* Bibliography` headings, and strips internal tags (`public`, `concept`, `hastodo`, `has_gallery`) without fabricating `categories`.
--   **Fail-closed staging**: Stages output in a temp dir and verifies zero private UUID leaks, zero raw `id:`/`#+transclude:`/placeholder artifacts, `/ox-hugo/` image paths, 100% `relref` validity (including `content/_index.md`), and an isolated `hugo --gc --minify --panicOnWarning` build before syncing `~/proj/cashpw.com`.
+-   **Fail-closed staging**: Stages output in a temp dir and verifies zero private UUID leaks, zero raw `id:`/`#+transclude:`/placeholder artifacts, `/ox-hugo/` image paths, 100% `relref` validity (including `content/_index.md`), and an isolated `hugo --gc --minify --panicOnWarning` build before syncing `~/proj/cashpw.com`. Both full and single-file exports also reject `:public:` notes containing unreviewed `# [agent-added]`/`# [/agent-added]` fences or `#+agent_*:` file-option keywords (`#+agent_source:`, `#+agent_draft:`) outside code/comment blocks or `:noexport:` subtrees, while ignoring `#+agent_*:` in the backlink scanner and letting ordinary `# @agent:` comments and `#+begin_comment` blocks strip cleanly.
 
 ## Keybindings (`SPC m m b`) and CLI
 
@@ -35,6 +35,7 @@ Press `SPC m m b p` in the note buffer, then follow these conventions:
 -   **Epigraphs**: `#+begin_epigraph :author "Author" :cite Work :detail p.1` ... `#+end_epigraph`.
 -   **Nested blockquotes**: Org 10.0 cannot nest `#+begin_quote`; use `#+begin_quote2`..`#+begin_quote5`.
 -   **Sidenotes and math**: Org footnotes (`[fn:1]`, `[fn::...]`) export as inline sidenotes. Math is explicit opt-in via `math: true` front matter.
+-   **Agent annotations and style rewrites**: Insert list-safe `# @agent:` comments (`SPC l a a`), jump across markers (`SPC l a l`), unwrap reviewed `# [agent-added]` blocks (`SPC l a k`), or rewrite a region to the writing style guide (`SPC l w`).
 
 ### 2. Fast Single-Note Export and Preview
 
@@ -100,4 +101,5 @@ GitHub Actions (`.github/workflows/gh-pages.yml`) builds with Hugo `0.167.0` and
 -   **Disallowed/missing `#+transclude:`**: target `:ID:` outside allowlist or inside a symlink -> export fails closed -> keep anchors in real files under `~/proj/dotfiles/config/doom`.
 -   **Broken `relref` on `content/_index.md`**: un-published note still linked on home page -> verifier and Hugo fail -> update `content/_index.md` before exporting.
 -   **Private UUID or artifact leak**: non-public UUID or raw `id:`/`#+transclude:` escaped -> verifier aborts before modifying `~/proj/cashpw.com` -> fix note or tag private subtree `:noexport:`.
+-   **Unreviewed agent markers on `:public:` note**: `# [agent-added]` / `# [/agent-added]` fences or `#+agent_*:` file-option keywords (`#+agent_source:`, `#+agent_draft:`) outside code/comment blocks or `:noexport:` subtrees -> full and single-file exports abort before syncing `~/proj/cashpw.com` -> review and remove the markers via `SPC l a l` (jump to markers) and `SPC l a k` (unwrap `# [agent-added]` block), and use `SPC l a a` to insert list-safe `# @agent:` comments (ordinary `# @agent:` comments and `#+begin_comment` blocks strip cleanly on export).
 -   **SSH push hangs (`exit 124`)**: detached `shpool`/`tmux` SSH agent socket -> push times out -> reconnect with active SSH agent forwarding and confirm `ssh-add -l`.

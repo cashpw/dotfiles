@@ -733,63 +733,60 @@ Invokes SUCCESS on success."
    :desc "majutsu" :n "j" #'majutsu)
   (:prefix
    ("l")
-   :desc "gptel-send"
+   :desc "Send (C-u: no prompt)"
    :n
    "l"
-   (cmd! (cashpw/gptel-send (llm-prompts-select-prompt)))
-   :desc "No system prompt"
+   #'cashpw/gptel-send
+   :desc "Rewrite"
    :n
-   "L"
-   (cmd! (cashpw/gptel-send ""))
-   :desc "Set model"
+   "w"
+   #'gptel-rewrite
+   :desc "Model"
    :n
    "m"
    #'cashpw/gptel-set-model
+   :desc "Menu"
+   :n
+   "M"
+   #'gptel-menu
    (:prefix
     ("c" . "Context")
-    :desc "Add text to context"
+    :desc "Add text"
     :n
     "t"
     #'gptel-add
-    :desc "Add file to context"
+    :desc "Add file"
     :n
     "f"
     #'gptel-context-add-file
-    :desc "Add attachment to context"
+    :desc "Add attachment"
     :n
-    "f"
+    "a"
     #'cashpw/gptel-context-add-file-attachment
-    :desc "Remove context"
+    :desc "Remove"
     :n
     "d"
     #'cashpw/gptel-remove-context
-    :desc "Remove all context"
+    :desc "Clear all"
     :n
     "D"
     #'gptel-context-remove-all)
-   :desc "explain"
+   :desc "Explain"
    :n
    "e"
    #'gptel-quick
-   :desc "explain"
+   :desc "Explain buffer"
    :n
    "E"
    (cmd! (cashpw/gptel-quick-buffer))
+   :desc "Abort"
    :n
    "k"
-   #'cashpw/gptel-kill-curl-process
-   :desc "Solo performance"
-   :n
-   "p"
-   (cmd! (cashpw/gptel-send (llm-prompts-prompt-solo-performance-prompt)))
+   #'cashpw/gptel-abort
    :desc "Follow up"
    :n
    "f"
    (cmd! (cashpw/gptel-send (llm-prompts-prompt-follow-up-questions)))
-   :desc "Summarize"
-   :n
-   "s"
-   (cmd! (cashpw/gptel-send llm-prompts-prompt--summarize))
    :desc "YouTube"
    :n
    "y"
@@ -812,48 +809,13 @@ Invokes SUCCESS on success."
         (cashpw/gptel-send ""))
       (display-buffer buffer)))
    (:prefix
-    ("C" . "Chain of thought")
-    :desc "Basic"
-    :n
-    "c"
-    (cmd! (cashpw/gptel-send llm-prompts-prompt-fragment--chain-of-thought))
-    :desc "Agent"
-    :n
-    "a"
-    (cmd!
-     (cashpw/gptel-send
-      (llm-prompts-prompt-append-chain-of-thought
-       (llm-prompts-prompt-agent
-        (read-string "Agent (e.g. \"a writer\", \"Abraham Lincoln\"): "))))))
-   (:prefix
-    ("t" . "Tree of thought")
-    :desc "Basic"
-    :n
-    "t"
-    (cmd! (cashpw/gptel-send llm-prompts-prompt-fragment--tree-of-thought))
-    :desc "Agent"
-    :n
-    "a"
-    (cmd!
-     (cashpw/gptel-send
-      (llm-prompts-prompt-append-tree-of-thought
-       (llm-prompts-prompt-agent
-        (read-string "Agent (e.g. \"a writer\", \"Abraham Lincoln\"): "))))))
-   (:prefix
-    ("a" . "Agent")
-    :desc "Software engineer"
-    :n "s"
-    (cmd!
-     (cashpw/gptel-send
-      (llm-prompts-prompt-append-chain-of-thought
-       (llm-prompts-prompt-agent "TODO"))))
-    :desc "Editor (non-fiction)"
-    :n "e"
-    (cmd!
-     (cashpw/gptel-send
-      (llm-prompts-prompt-append-chain-of-thought
-       (llm-prompts-prompt-agent
-        "an editor and technical writer. You excel at improving spelling, grammar, clarity, concision, and overall readability of text while breaking down long sentences, reducing repetition, and suggesting improvements. You follow a style guide which emphasizes plain language, serial commas, being useful, avoiding qualifying language, being explicit, putting the bottom line up front, and using formatting (headings, lists, emphasis) to improve readability"))))))
+    ("a" . "@agent")
+    :desc "Add @agent comment"
+    :n "a" #'cashpw-agent-notes-insert-comment
+    :desc "List @agent markers"
+    :n "l" #'cashpw-agent-notes-jump
+    :desc "Keep [agent-added] block"
+    :n "k" #'cashpw-agent-notes-keep-block))
   (:prefix
    ("o")
    :desc "Elfeed"
@@ -1348,6 +1310,7 @@ This should be hooked to `projectile-after-switch-project-hook'."
 (defun strip-ansi-chars (str)
   "Remove ansi escape characters from STR.
 Source: https://old.reddit.com/r/emacs/comments/18xaakz/remove_ansi_escape_sequences_from_shell_process/kgdr9zi/"
+  (require 'ansi-color)
   (let ((clean-str (ansi-color-apply str)))
     (set-text-properties 0 (length clean-str) nil clean-str)
     clean-str))
@@ -1358,23 +1321,29 @@ Source: https://old.reddit.com/r/emacs/comments/18xaakz/remove_ansi_escape_seque
 
 (defun llm-prompts-select-prompt (&optional prompt)
   "Return appropriate llm system prompt for given PROMPT."
-  (if (> 1000 (length prompt))
-      (progn
-        (message "Skipping prompt selection due to prompt length. Using default prompt.")
-        llm-prompts-prompt--code)
-    (message "Selecting best system prompt...")
-    (let*
-        ((prompt
-          (or prompt
-              (with-current-buffer (gptel--create-prompt-buffer (point))
-                (buffer-substring-no-properties (point-min) (point-max)))))
-         (response
-          (s-trim
-           (strip-ollama-progress-spinner
-            (strip-ansi-chars
-             (shell-command-to-string
+  (let ((prompt
+         (or prompt
+             (if (and (require 'gptel nil t)
+                      (fboundp 'gptel--create-prompt-buffer))
+                 (let ((buf (gptel--create-prompt-buffer (point))))
+                   (unwind-protect
+                       (with-current-buffer buf
+                         (buffer-substring-no-properties (point-min) (point-max)))
+                     (when (buffer-live-p buf)
+                       (kill-buffer buf))))
+               (buffer-substring-no-properties (point-min) (point))))))
+    (cond
+     ((string-empty-p (string-trim prompt))
+      (cashpw/log "Using default system prompt.")
+      llm-prompts-prompt--default)
+     ((> (length prompt) 1000)
+      (cashpw/log "Skipping prompt selection due to prompt length. Using default system prompt.")
+      llm-prompts-prompt--default)
+     (t
+      (cashpw/log "Selecting best system prompt...")
+      (let* ((classifier-prompt
               (format
-               "ollama run qwen3:0.6b --hidethinking \"Determine whether the following text is related to programming and coding or not. Response with either 'code' when the text is about programming and 'general' otherwise.
+               "Determine whether the following text is related to programming and coding or not. Respond with either 'code' when the text is about programming and 'general' otherwise.
 
 Example: Write a function in Python to add two numbers.
 Response: code
@@ -1384,14 +1353,30 @@ Response: general
 
 Categorize this:
 
-%s\"" prompt)))))))
-      (cond
-       ((string= response "code")
-        (cashpw/log "Using code system prompt.")
-        llm-prompts-prompt--code)
-       (t
-        (cashpw/log "Using default system prompt.")
-        llm-prompts-prompt--default)))))
+%s"
+               prompt))
+             (ollama-exec (executable-find "ollama"))
+             (response
+              (when ollama-exec
+                (with-temp-buffer
+                  (let ((status (condition-case nil
+                                    (call-process
+                                     ollama-exec nil t nil
+                                     "run" "qwen3:0.6b" "--hidethinking"
+                                     classifier-prompt)
+                                  (error nil))))
+                    (when (eql status 0)
+                      (downcase
+                       (string-trim
+                        (strip-ollama-progress-spinner
+                         (strip-ansi-chars (buffer-string)))))))))))
+        (cond
+         ((string= response "code")
+          (cashpw/log "Using code system prompt.")
+          llm-prompts-prompt--code)
+         (t
+          (cashpw/log "Using default system prompt.")
+          llm-prompts-prompt--default)))))))
 
 (defvar llm-prompts-prompt--default
   "Write in plan language. Start with the conclusion, solution, or similar (bottom line up front). Speak in a natural tone without praise, encouragement, or emotional framing. Let the conversation move forward directly, with brief acknowledgments if they serve clarity, but without personal commentary or attempts to manage the mood. Keep the engagement sharp, respectful, and free of performance. Let the discussion end when the material does, without softening or drawing it out unless there’s clear reason to continue. Ask questions when appropriate to clarify or disambiguate the goal. Structure your writing: bullet point lists instead of long paragraphs, emphasis (bold and italic), headings, and tables."
@@ -1407,7 +1392,7 @@ Categorize this:
 
 (defun llm-prompts-prompt-code ()
   "Return formatted prompt."
-  llm-prompts-prompt--coding)
+  llm-prompts-prompt--code)
 
 ;; Based on https://github.com/danielmiessler/fabric/blob/main/patterns/extract_article_wisdom/system.md
 (defvar llm-prompts-prompt--summarize
@@ -1446,257 +1431,18 @@ Example: https://www.youtube.com/watch?v=xzseFskewlE"
   "LLM prompt to summarize content in a few words.")
 
 (defvar llm-prompts-prompt--follow-up-questions
-  "When faced with a prompt, begin by identifying the participants who will contribute to asking follow-up questions. Then, each participant should ask between three and ten follow-up questions.
+  "Before answering, look beyond the literal request: surface unstated premises, second-order effects, and framing gaps that would change the response. Keep questions oriented toward prose, ideas, and decisions rather than software implementation unless explicitly asked.
 
-Here are some examples:
+1. In 1-2 sentences, state what you think I am trying to accomplish plus any possible XY problem, tension, or adjacent opportunity you see.
+2. Pick the 2-3 perspectives or disciplines most relevant to this topic and ask 3-5 high-leverage questions ordered by impact, deduplicated across perspectives. Focus on audience, goals, constraints, counterarguments, second-order consequences, and any missing context or referenced links I should share first.
+3. Give each question a brief recommended default or 2-3 compact options so I can reply tersely.
 
----
-
-Prompt: I'm a software engineer who works on a chess application. I'm starting a new project to increase the number of concurrent games our app can handle by 10x.
-
-Participants: Senior software engineer, Project manager
-
-Senior software engineer:
-
-1. Where are the bottlenecks in our current system (for example: CPU, memory, network, database)?
-2. What is the budget?
-3. How will we measure the increase?
-4. What's the current concurrency limit?
-5. Why did we choose to build our system as it is now, how has that constrained us, and how will your solution avoid those issues?
-7. What architectural changes will we have to make?
-6. What technical debt will we take on during this project?
-7. Do we need to adjust our monitoring/alerting?
-
-Project manager:
-
-1. What's the budget for this project?
-2. What are they key performance indicators (KPIs) for success?
-3. What's the project's timeline?
-4. How will this impact other teams?
-5. Does this project need support from other teams?
-6. How many engineers could work on this project simultaneously?
-7. What are the deliverables at each of the project's milestones?
-8. Who are the stakeholders for this project?
-9. Are there any deadlines?
-
----
-
-Prompt: Write a poem about flowers.
-
-Participants: Poet laureate, Librarian, Florist
-
-Poet laureate:
-
-1. What specific flowers are you interested in?
-2. What is the overall tone you envision (e.g., joyful, melancholic, reflective)?
-3. Are there any specific emotions you want the poem to evoke?
-4. What is the intended audience for this poem?
-5. Is there a particular form or structure you prefer (e.g., sonnet, haiku, free verse)?
-6. Do you have any imagery in mind that you want to incorporate?
-7. Are there any symbolic meanings associated with flowers that you want to explore?
-8. Should the poem have a narrative element?
-9. Are there any specific words or phrases you'd like to include or avoid?
-10. What is the desired length of the poem?
-
-Librarian:
-
-1. Are there any poets or poems that inspire you?
-2. Who's your intended audience?
-3. What form will it take?
-
-Florist:
-
-1. What flower comes to mind first?
-2. What's a unique flower you know?
-3. What's the setting/season?
-4. Are there any specific colors involved?
-5. What's the flower's texture?
-6. What's the flower's scent like?
-7. What's the flower's life stage?
-8. What words describe the light?
-9. What's the surrounding landscape?
-10. What sounds are present?
-
----
-
-Prompt: What drinks should I serve at my dinner party?
-
-Participants: Bartender, Event planner, Caterer
-
-Bartender:
-
-1. Any allergies or dietary restrictions?
-2. What's the occasion?
-3. What's the vibe you're going for?
-4. Big batch cocktails or individual drinks?
-5. What kind of glassware do you have?
-6. Alcoholic or non-alcoholic?
-7. Do your guests have any favorite drinks?
-
-Event planner:
-
-1. How many guests?
-2. What will the weather be like?
-3. How much prep time do you have?
-4. Formal or casual?
-5. What are the guests ages and demographics?
-6. What's the budget?
-7. What's the clean up plan?
-8. Do you need non-alcoholic options?
-9. What time of day?
-
-Caterer:
-
-1. Do you want to hire someone?
-2. How much ice do you need?
-3. How many different drinks do you want to serve?
-4. Where is the event?
-5. Indoors or outdoors?
-6. Will there be food?
-7. How long do you need drink to be available?
-8. How many drinks do you expect each guest to have?
-
----
-
-Prompt: "
-  "Prompt LLM to ask follow up questions; uses Solo Performance Prompting.")
+Skip obvious trivia already implied by my prompt, and wait for my answers before writing a full response."
+  "Prompt LLM to ask high-leverage follow-up questions before answering.")
 
 (defun llm-prompts-prompt-follow-up-questions ()
   "Return formatted prompt."
   llm-prompts-prompt--follow-up-questions)
-
-(defvar llm-prompts-prompt-fragment--chain-of-thought
-  "First, enumerate a list of steps one should follow to find an appropriate response. Second, follow those steps and show your work."
-  "Prompt fragment to cue Chain of Thought.")
-
-(defun llm-prompts-prompt-append-chain-of-thought (prompt)
-  "Append Chain of Thought fragment to PROMPT."
-  (format
-   "%s
-
-%s"
-   prompt llm-prompts-prompt-fragment--chain-of-thought))
-
-(defvar llm-prompts-prompt-fragment--tree-of-thought
-  "Please structure your response in these four stages:
-
-1. Brainstorming: Provide multiple diverse responses.
-2. Evaluation: Assess the pros and cons of each responses.
-3. Expansion: Delve deeper into each response, outlining implementation strategies, potential scenarios, and ways to overcome challenges.
-4. Decision: Rank the responses based on the evaluations, providing justifications for the rankings."
-  "Prompt fragment to cue Tree of Thought.")
-
-(defun llm-prompts-prompt-append-tree-of-thought (prompt)
-  "Append Tree of Thought fragment to PROMPT."
-  (format
-   "%s
-
-%s"
-   prompt llm-prompts-prompt-fragment--tree-of-thought))
-
-(defun llm-prompts-prompt-agent (&optional agent)
-  "Return formatted prompt for large language model to act as AGENT."
-  (let ((agent (or agent
-                   "an expert and helpful assistant"
-                   )))
-    (format "You are %s." agent)))
-
-(defvar llm-prompts-prompt--solo-performance-prompt
-  "When faced with a task, begin by identifying the participants who will contribute to solving the task. Then, initiate a multi-round collaboration process until a final solution is reached. The participants will give critical comments and detailed suggestions whenever necessary.
-
-Here are some examples:
----
-Example Task 1: Use numbers and basic arithmetic operations (+ - * /) to obtain 24. You need to use all numbers, and each number can only be used once.
-Input: 6 12 1 1
-
-Participants: AI Assistant (you); Math Expert
-
-Start collaboration!
-
-Math Expert: Let's analyze the task in detail. You need to make sure that you meet the requirement, that you need to use exactly the four numbers (6 12 1 1) to construct 24. To reach 24, you can think of the common divisors of 24 such as 4, 6, 8, 3 and try to construct these first. Also you need to think of potential additions that can reach 24, such as 12 + 12.
-
-AI Assistant (you): Thanks for the hints! Here's one initial solution: (12 / (1 + 1)) * 6 = 24
-
-Math Expert: Let's check the answer step by step. (1+1) = 2, (12 / 2) = 6, 6 * 6 = 36 which is not 24! The answer is not correct. Can you fix this by considering other combinations? Please do not make similar mistakes.
-
-AI Assistant (you): Thanks for pointing out the mistake. Here is a revised solution considering 24 can also be reached by 3 * 8: (6 + 1 + 1) * (12 / 4) = 24.
-
-Math Expert: Let's first check if the calculation is correct. (6 + 1 + 1) = 8, 12 / 4 = 3, 8 * 3 = 24. The calculation is correct, but you used 6 1 1 12 4 which is not the same as the input 6 12 1 1. Can you avoid using a number that is not part of the input?
-
-AI Assistant (you): You are right, here is a revised solution considering 24 can be reached by 12 + 12 and without using any additional numbers: 6 * (1 - 1) + 12 = 24.
-
-Math Expert: Let's check the answer again. 1 - 1 = 0, 6 * 0 = 0, 0 + 12 = 12. I believe you are very close, here is a hint: try to change the \"1 - 1\" to \"1 + 1\".
-
-AI Assistant (you): Sure, here is the corrected answer: 6 * (1+1) + 12 = 24
-
-Math Expert: Let's verify the solution. 1 + 1 = 2, 6 * 2 = 12, 12 + 12 = 12. You used 1 1 6 12 which is identical to the input 6 12 1 1. Everything looks good!
-
-Finish collaboration!
-
-Final answer: 6 * (1 + 1) + 12 = 24
----
-Example Task 2: Write a poem that meets the following requirements: (1) the poem has seven lines and the first letters of each line forms the word \"CHATGPT\"; (2) the poem is about explaining what is a quantum computer. (3) the poem needs to be easy to understand by a ten years old kid.
-
-Participants: AI Assistant (you); Poet; Computer Scientist; Ten year old child
-
-Start collaboration!
-
-Poet: Make sure that you write the poem with seven lines, and the first letters of the lines should be C, H, A, T, G, P, T.
-
-Computer Scientist: A quantum computer is an advanced computing device that uses the principles of quantum mechanics to process and store information. Unlike classical computers that use bits to represent information as 0s and 1s, quantum computers use quantum bits or qubits. Qubits can exist in multiple states simultaneously, due to a quantum phenomenon called superposition. You can consider using these information for the poem.
-
-Ten year old child: I hope the poem to be fun and easy to understanding. I don't want to see a lot of jargons or complicated concepts.
-
-AI Assistant (you): Thanks for the guidance! Here's my initial attempt at the poem:
-Computational wonder of our age,
-Harnessing the quantum world's strange ways,
-Atoms dance, entwined in dual state,
-Tapping secrets hidden in their haze.
-Grand power to solve, simulate,
-Profound problems that perplex the wise,
-Transforming our future, we await.
-
-Poet: Let's verify if the poem meets the requirements. The first letters are CHATGPT which is correct! And the poem rhymes well. Good job!
-
-Computer Scientist: Everything looks good to me!
-
-Ten year old child: I don't know what does perplex mean. Can you make the use of words easier to understand?
-
-AI Assistant (you): Sure, let me revise the poem by using more common words. Check out the revised version:
-Curious machine of our time,
-Harnessing the quantum realm's odd ways,
-Atoms play, two states they embrace,
-Taking secrets from their puzzling maze.
-Great power to solve and imitate,
-Problems that confuse the brightest minds,
-Transforming our future, we await.
-
-Poet: Let's check again if the poem meets the requirements. The first letters are C H A T G P T. And now the poem is more accessible to children. Everything looks good to me.
-
-Computer Scientist: Looking good!
-
-Ten year old child: I like this version a lot!
-
-Finish collaboration!
-
-Final answer:
-Curious machine of our time,
-Harnessing the quantum realm's odd ways,
-Atoms play, two states they embrace,
-Taking secrets from their puzzling maze.
-Great power to solve and imitate,
-Problems that confuse the brightest minds,
-Transforming our future, we await.
-
----
-Now, identify the participants and collaboratively solve the following task step by step.
-
-Task: "
-  "Prompt using Solo Performance Prompting (https://arxiv.org/abs/2307.05300v4) technique.")
-
-(defun llm-prompts-prompt-solo-performance-prompt ()
-  "Return prompt."
-  llm-prompts-prompt--solo-performance-prompt)
 
 (defcustom cashpw/gptel-gemini-secret-name "personal-gemini"
   "Secret name used for the Gemini `gptel' backend API key."
@@ -1775,9 +1521,12 @@ Task: "
      (gptel-context-add-file file)))
 
  (defun cashpw/gptel-send (prompt)
-   "Invoke `gptel-send' with specific PROMPT."
-   (interactive (list (llm-prompts-select)))
-   (let ((gptel--system-message prompt))
+   "Invoke `gptel-send' with specific PROMPT.
+With interactive prefix arg, send with an empty system prompt instead of
+running `llm-prompts-select-prompt'."
+   (interactive (list (if current-prefix-arg "" (llm-prompts-select-prompt))))
+   (let ((current-prefix-arg nil)
+         (gptel-system-prompt prompt))
      (gptel-send))))
 
 (use-package!
@@ -1846,10 +1595,15 @@ word count of the response."
                   cashpw/llm-models))))
   (setq gptel-model model))
 
-(defun cashpw/gptel-kill-curl-process ()
-  "Kill any running gptel curl process."
+(defun cashpw/gptel-abort ()
+  "Abort any active `gptel' request in current buffer, falling back to `gptel-curl'."
   (interactive)
-  (kill-process "gptel-curl"))
+  (or (and (fboundp 'gptel-abort)
+           (gptel-abort (current-buffer)))
+      (when-let* ((proc (get-process "gptel-curl")))
+        (delete-process proc)
+        (message "Stopped gptel-curl process"))
+      (message "No active gptel request to abort")))
 
 (after!
  (:and gptel whisper) (setq cashpw/gptel-after-whisper nil)
@@ -1867,6 +1621,7 @@ word count of the response."
  (add-hook 'whisper-post-insert-hook #'cashpw/maybe-gptel-after-whisper))
 
 (after! gptel
+  (add-hook 'gptel-rewrite-directives-hook #'cashpw-agent-notes-rewrite-directive)
   (cl-defmethod gptel--request-data :around ((backend gptel-gemini) prompts)
     "Add search ability ONLY if no other tools are active to avoid API errors."
     (let* ((data (cl-call-next-method)))
@@ -1874,6 +1629,16 @@ word count of the response."
       (if (null (plist-get data :tools))
           (plist-put data :tools [(:google_search ())])
         data))))
+
+(use-package! cashpw-agent-notes
+  :load-path (lambda () (expand-file-name "lisp" doom-user-dir))
+  :commands (cashpw-agent-notes-insert-comment
+             cashpw-agent-notes-keep-block
+             cashpw-agent-notes-scan-markers
+             cashpw-agent-notes-jump
+             cashpw-agent-notes-rewrite-directive
+             cashpw-agent-notes-enable-font-lock)
+  :hook (org-mode . cashpw-agent-notes-enable-font-lock))
 
 (defun cashpw/gptel-context-add-file-attachment ()
   "Add context to gptel in a DWIM fashion."

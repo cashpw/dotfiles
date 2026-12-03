@@ -1242,63 +1242,60 @@ Doom Emacs provides =alert=.
    :desc "majutsu" :n "j" #'majutsu)
   (:prefix
    ("l")
-   :desc "gptel-send"
+   :desc "Send (C-u: no prompt)"
    :n
    "l"
-   (cmd! (cashpw/gptel-send (llm-prompts-select-prompt)))
-   :desc "No system prompt"
+   #'cashpw/gptel-send
+   :desc "Rewrite"
    :n
-   "L"
-   (cmd! (cashpw/gptel-send ""))
-   :desc "Set model"
+   "w"
+   #'gptel-rewrite
+   :desc "Model"
    :n
    "m"
    #'cashpw/gptel-set-model
+   :desc "Menu"
+   :n
+   "M"
+   #'gptel-menu
    (:prefix
     ("c" . "Context")
-    :desc "Add text to context"
+    :desc "Add text"
     :n
     "t"
     #'gptel-add
-    :desc "Add file to context"
+    :desc "Add file"
     :n
     "f"
     #'gptel-context-add-file
-    :desc "Add attachment to context"
+    :desc "Add attachment"
     :n
-    "f"
+    "a"
     #'cashpw/gptel-context-add-file-attachment
-    :desc "Remove context"
+    :desc "Remove"
     :n
     "d"
     #'cashpw/gptel-remove-context
-    :desc "Remove all context"
+    :desc "Clear all"
     :n
     "D"
     #'gptel-context-remove-all)
-   :desc "explain"
+   :desc "Explain"
    :n
    "e"
    #'gptel-quick
-   :desc "explain"
+   :desc "Explain buffer"
    :n
    "E"
    (cmd! (cashpw/gptel-quick-buffer))
+   :desc "Abort"
    :n
    "k"
-   #'cashpw/gptel-kill-curl-process
-   :desc "Solo performance"
-   :n
-   "p"
-   (cmd! (cashpw/gptel-send (llm-prompts-prompt-solo-performance-prompt)))
+   #'cashpw/gptel-abort
    :desc "Follow up"
    :n
    "f"
    (cmd! (cashpw/gptel-send (llm-prompts-prompt-follow-up-questions)))
-   :desc "Summarize"
-   :n
-   "s"
-   (cmd! (cashpw/gptel-send llm-prompts-prompt--summarize))
    :desc "YouTube"
    :n
    "y"
@@ -1321,48 +1318,13 @@ Doom Emacs provides =alert=.
         (cashpw/gptel-send ""))
       (display-buffer buffer)))
    (:prefix
-    ("C" . "Chain of thought")
-    :desc "Basic"
-    :n
-    "c"
-    (cmd! (cashpw/gptel-send llm-prompts-prompt-fragment--chain-of-thought))
-    :desc "Agent"
-    :n
-    "a"
-    (cmd!
-     (cashpw/gptel-send
-      (llm-prompts-prompt-append-chain-of-thought
-       (llm-prompts-prompt-agent
-        (read-string "Agent (e.g. \"a writer\", \"Abraham Lincoln\"): "))))))
-   (:prefix
-    ("t" . "Tree of thought")
-    :desc "Basic"
-    :n
-    "t"
-    (cmd! (cashpw/gptel-send llm-prompts-prompt-fragment--tree-of-thought))
-    :desc "Agent"
-    :n
-    "a"
-    (cmd!
-     (cashpw/gptel-send
-      (llm-prompts-prompt-append-tree-of-thought
-       (llm-prompts-prompt-agent
-        (read-string "Agent (e.g. \"a writer\", \"Abraham Lincoln\"): "))))))
-   (:prefix
-    ("a" . "Agent")
-    :desc "Software engineer"
-    :n "s"
-    (cmd!
-     (cashpw/gptel-send
-      (llm-prompts-prompt-append-chain-of-thought
-       (llm-prompts-prompt-agent "TODO"))))
-    :desc "Editor (non-fiction)"
-    :n "e"
-    (cmd!
-     (cashpw/gptel-send
-      (llm-prompts-prompt-append-chain-of-thought
-       (llm-prompts-prompt-agent
-        "an editor and technical writer. You excel at improving spelling, grammar, clarity, concision, and overall readability of text while breaking down long sentences, reducing repetition, and suggesting improvements. You follow a style guide which emphasizes plain language, serial commas, being useful, avoiding qualifying language, being explicit, putting the bottom line up front, and using formatting (headings, lists, emphasis) to improve readability"))))))
+    ("a" . "@agent")
+    :desc "Add @agent comment"
+    :n "a" #'cashpw-agent-notes-insert-comment
+    :desc "List @agent markers"
+    :n "l" #'cashpw-agent-notes-jump
+    :desc "Keep [agent-added] block"
+    :n "k" #'cashpw-agent-notes-keep-block))
   (:prefix
    ("o")
    :desc "Elfeed"
