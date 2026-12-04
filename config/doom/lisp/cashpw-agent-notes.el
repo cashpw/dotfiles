@@ -86,15 +86,18 @@
   "^[ \t]*(#[ \t]*\\[agent-added\\][ \t]*$|#\\+agent_[a-z0-9_-]*:)|@agent([ \t]*\\[[^]]+\\])?[ \t]*:"
   "Ripgrep regex prefiltering `.org' files for any candidate agent marker.")
 
+;; Keep in sync with canonical `~/proj/notes/writing_style_guide.org'.
 (defconst cashpw-agent-notes--rewrite-directive-text
-  "You are editing personal Org-mode non-fiction notes. Follow the rewrite instructions and return clean Org prose:
+  "You are editing Cash's personal Org-mode non-fiction notes (canonical guide: ~/proj/notes/writing_style_guide.org). Follow the rewrite instructions and return clean Org prose:
 - Put the bottom line up front (lead with the main claim or conclusion, grounded concretely).
 - Prefer connected prose (or a compact Org table for comparisons) over `- *Bold:*` bullet walls.
-- Vary sentence length, use serial commas and sentence-case headings, and avoid filler or vague hedging.
-- Use `/italics/` for emphasis over `*bold*`, keep `=code=` spans sparse in prose, and use ASCII `--`/`---` or parentheses instead of Unicode em-dashes.
-- Preserve existing `[[id:...]]` links, `[cite:@...]` citations, and `[fn:N]` footnote markers (do not rewrite `[fn:N]` to inline `[fn::...]`).
+- Vary sentence length (mix multi-clause arcs with crisp 2-6 word turns); keep contractions, single-clause parentheticals, semicolons, shorthand `(s)` plurals, and `'s` on singular nouns ending in `s` (\"Chris's car\"); use sentence-case headings and serial commas where clear.
+- Use `/italics/` for spoken stress and sparse `*bold*` only for assertion or contrast emphasis; keep `=code=` spans sparse in prose; write spaced ASCII `---` (or `--` for ranges) rather than raw Unicode em-dashes; keep rare earned `!` and candid failure sections (`* Didn't work`) intact.
+- Preserve existing `[[id:...]]` links (worded so stripped private links stay grammatical), `[cite:@...]` citations, `[fn:N]` bottom footnotes (never rewrite to inline `[fn::...]`), and exact uncertainty bounds (`as far as I can tell`, `in my opinion`).
+- Never fabricate anecdotes, drift from the original thesis, turn one illustrative example into a sole cause, or inject vague filler or buzzwords.
 - Output ONLY the replacement Org text, with no explanation, commentary, or code fences."
-  "Default `gptel-rewrite' directive used inside `cashpw-agent-notes-dir'.")
+  "Default `gptel-rewrite' directive used inside `cashpw-agent-notes-dir'.
+Mirrors canonical voice rules in `~/proj/notes/writing_style_guide.org'.")
 
 ;;; Internal Helpers
 
@@ -372,7 +375,8 @@ where KIND is `comment', `comment-block', `added-block', or `file-option'."
 (defun cashpw-agent-notes-rewrite-directive ()
   "Return the personal-notes style directive for `gptel-rewrite-directives-hook'.
 Returns nil when the current buffer is not visiting a file inside
-`cashpw-agent-notes-dir'."
+`cashpw-agent-notes-dir'.  Canonical rules live in
+`~/proj/notes/writing_style_guide.org'."
   (when (and buffer-file-name cashpw-agent-notes-dir)
     (let ((notes-dir (expand-file-name cashpw-agent-notes-dir)))
       (when (and (file-directory-p notes-dir)

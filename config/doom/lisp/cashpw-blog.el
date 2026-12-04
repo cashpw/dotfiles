@@ -101,7 +101,7 @@ Symlinks inside these directories are always skipped."
 ;;; Constants & Internal Dynamic State
 
 (defconst cashpw-blog--internal-tags
-  '("public" "concept" "hastodo" "has_gallery")
+  '("public" "concept" "hastodo" "has_gallery" "meta")
   "Internal note tags stripped from exported Hugo front matter.")
 
 (defconst cashpw-blog--block-begin-re

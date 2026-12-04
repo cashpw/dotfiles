@@ -96,7 +96,7 @@ Returns plist with directory paths and known IDs."
       "#+hugo_custom_front_matter: :slug \"" id-alpha "\"\n"
       "#+author: Cash Prokop-Weaver\n"
       "#+date: [2026-01-10 Sat 10:00]\n"
-      "#+filetags: :concept:hastodo:has_gallery:\n"
+      "#+filetags: :concept:hastodo:has_gallery:meta:\n"
       "#+FILETAGS: :PUBLIC:project:\n\n"
       "Verbatim =HAHA HUGOSHORTCODE2s0 HBHB=[fn:1] which works[fn:2].\n"
       "Inline[fn::inline side] and named[fn:nm:named side] notes.\n"
@@ -169,7 +169,7 @@ Returns plist with directory paths and known IDs."
       "#+title: Beta note\n"
       "#+author: Cash Prokop-Weaver\n"
       "#+date: [2026-02-01 Sun 08:00]\n"
-      "#+filetags: :public:concept:\n\n"
+      "#+filetags: :public:concept:meta:\n\n"
       "Cross-file heading link: [[id:" id-alpha-hd "][Exported Subheading]].\n"
       "Public citation rewritten: [cite:@AlphaKey].\n\n"
       "* Flashcards :noexport:\n"
@@ -337,7 +337,8 @@ Returns plist with directory paths and known IDs."
                       (expand-file-name "content/posts/beta.md" site-dir))))
         ;; 1. Front matter: lastmod full + date-only, stripped internal tags, zero categories.
         (should (string-match-p "^lastmod = 2026-09-01T05:18:00" alpha-md))
-        (should (string-match-p "^tags = \\[\"project\"\\]" alpha-md))
+        (should (string-match-p "^tags = \\[\"project\"\\]$" alpha-md))
+        (should-not (string-match-p "^tags =.*\"meta\"" alpha-md))
         (should-not (string-match-p "^categories =" alpha-md))
         (should (string-match-p "^lastmod = 2026-06-05T00:00:00" beta-md))
         (should-not (string-match-p "^tags =" beta-md))
@@ -509,7 +510,7 @@ Returns plist with directory paths and known IDs."
        (concat
         "+++\n"
         "title = \"Bad\"\n"
-        "tags = [\"public\", \"hastodo\"]\n"
+        "tags = [\"public\", \"hastodo\", \"meta\"]\n"
         "categories = [\"concept\"]\n"
         "+++\n\n"
         "Leaked UUID: " priv-id "\n"
@@ -531,6 +532,7 @@ Returns plist with directory paths and known IDs."
         (should (string-match-p "leaked private ID" joined))
         (should (string-match-p "internal tag \"public\" leaked" joined))
         (should (string-match-p "internal tag \"hastodo\" leaked" joined))
+        (should (string-match-p "internal tag \"meta\" leaked" joined))
         (should (string-match-p "internal tag \"concept\" leaked" joined))
         (should (string-match-p "leaked raw id: link" joined))
         (should (string-match-p "unexpanded #\\+transclude:" joined))
