@@ -562,10 +562,9 @@ NAME determines variable names."
 (defun cashpw/url-get-title (url)
   "Return the title of URL."
   (shell-command-to-string
-   (concat
-    "curl --silent --location \""
-    url
-    "\" | grep '<title>' | sed 's/.*<title>\\(.*\\)<\\/title>.*/\\1/'")))
+   (format
+    "curl --silent --location %s | grep '<title>' | sed 's/.*<title>\\(.*\\)<\\/title>.*/\\1/'"
+    (shell-quote-argument url))))
 #+end_src
 
 ** Packages
@@ -1799,7 +1798,7 @@ If you or Emacs can't find your font, use 'M-x describe-font' to look them up, `
   (use-package! cnfonts
     :custom
     (cnfonts-profiles '("universal"))
-    :custom
+    :config
     (cnfonts-enable)))
 #+end_src
 
@@ -2000,9 +1999,9 @@ The [[https://github.com/blahgeek/emacs-lsp-booster][emacs-lsp-booster]] project
 
 #+begin_src emacs-lisp :tangle config-personal.el :results none
 (unless (cashpw/machine-p 'personal-phone)
-  (unless (executable-find "emacs-lsp-booster")
-    (cashpw/error "Cannot find 'emacs-lsp-booster' executable."))
-  (use-package! eglot-booster :after eglot :config (eglot-booster-mode)))
+  (if (executable-find "emacs-lsp-booster")
+      (use-package! eglot-booster :after eglot :config (eglot-booster-mode))
+    (display-warning 'doom "Cannot find 'emacs-lsp-booster' executable; skipping eglot-booster." :warning)))
 #+end_src
 
 **** Helper functions

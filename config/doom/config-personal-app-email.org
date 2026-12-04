@@ -298,10 +298,10 @@ TAGS which start with \"-\" are excluded."
                             (notmuch-search "tag:inbox"))
    notmuch-archive-tags '("-inbox"
                           "-unread")
-   notmuch-search-line-faces '(("attn" . '(:foreground "red3"))
-                               ("waiting" . '(:foreground "orange3"))
-                               ("calendar" . '(:foreground "DeepSkyBlue3"))
-                               ("to-read" . '(:foreground "magenta3")))
+   notmuch-search-line-faces '(("attn" . (:foreground "red3"))
+                               ("waiting" . (:foreground "orange3"))
+                               ("calendar" . (:foreground "DeepSkyBlue3"))
+                               ("to-read" . (:foreground "magenta3")))
    ;; Superset of `notmuch-archive-tags' for super archiving.
    cashpw/notmuch-super-archive-tags (append
                                       notmuch-archive-tags

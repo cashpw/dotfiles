@@ -11,7 +11,7 @@
 (unpin! org-contrib)
 #+end_src
 
-#+begin_src emacs-lisp :tangle packages-personal.el
+#+begin_src emacs-lisp :tangle config-personal.el :results none
 (add-to-list 'auto-mode-alist '("\\.org_archive$" . org-mode))
 #+end_src
 

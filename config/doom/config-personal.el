@@ -378,10 +378,9 @@ Reference: https://emacs.stackexchange.com/a/24658/37010"
 (defun cashpw/url-get-title (url)
   "Return the title of URL."
   (shell-command-to-string
-   (concat
-    "curl --silent --location \""
-    url
-    "\" | grep '<title>' | sed 's/.*<title>\\(.*\\)<\\/title>.*/\\1/'")))
+   (format
+    "curl --silent --location %s | grep '<title>' | sed 's/.*<title>\\(.*\\)<\\/title>.*/\\1/'"
+    (shell-quote-argument url))))
 
 (unless
     ;; Avoid 'void-variable mouse-wheel-up-event' error
@@ -1263,7 +1262,7 @@ This should be hooked to `projectile-after-switch-project-hook'."
   (use-package! cnfonts
     :custom
     (cnfonts-profiles '("universal"))
-    :custom
+    :config
     (cnfonts-enable)))
 
 (setq
@@ -1423,8 +1422,9 @@ Example: https://www.youtube.com/watch?v=xzseFskewlE"
 
 (defun cashpw/ytt-api-transcript (youtube-video-id)
   "Return transcript of YOUTUBE-VIDEO-ID."
-  (shell-command-to-string
-   (format "youtube_transcript_api --format text %s" youtube-video-id)))
+  (with-temp-buffer
+    (call-process "youtube_transcript_api" nil t nil "--format" "text" youtube-video-id)
+    (buffer-string)))
 
 (defun llm-prompts-prompt-extract-wisdom-yt (youtube-url)
   "Return prompt."
@@ -2212,7 +2212,7 @@ Reference: https://lists.gnu.org/archive/html/emacs-devel/2018-02/msg00439.html"
  calendar-location-name "San Jose, CA")
 
 (use-package! casual
-  :bind (:map calc-mode-map ("C-o" . 'casual-main-menu)))
+  :bind (:map calc-mode-map ("C-o" . casual-calc-tmenu)))
 
 (setq
  ediff-split-window-function #'split-window-horizontally)
@@ -2546,10 +2546,10 @@ TAGS which start with \"-\" are excluded."
                             (notmuch-search "tag:inbox"))
    notmuch-archive-tags '("-inbox"
                           "-unread")
-   notmuch-search-line-faces '(("attn" . '(:foreground "red3"))
-                               ("waiting" . '(:foreground "orange3"))
-                               ("calendar" . '(:foreground "DeepSkyBlue3"))
-                               ("to-read" . '(:foreground "magenta3")))
+   notmuch-search-line-faces '(("attn" . (:foreground "red3"))
+                               ("waiting" . (:foreground "orange3"))
+                               ("calendar" . (:foreground "DeepSkyBlue3"))
+                               ("to-read" . (:foreground "magenta3")))
    ;; Superset of `notmuch-archive-tags' for super archiving.
    cashpw/notmuch-super-archive-tags (append
                                       notmuch-archive-tags
@@ -2897,23 +2897,15 @@ TAGS which start with \"-\" are excluded."
 
 (defun cashpw/pandoc-convert (text source-format target-format)
   "Convert TEXT from SOURCE-FORMAT to TARGET-FORMAT."
-  (cashpw/pandoc-cli
-   (s-lex-format "-f ${source-format} -t ${target-format} <<< \"${text}\"")))
+  (with-temp-buffer
+    (insert text)
+    (call-process-region (point-min) (point-max) "pandoc" t t nil
+                         "-f" source-format "-t" target-format)
+    (buffer-string)))
 
 (defun cashpw/pandoc-convert-via-file (text source-format target-format)
   "Convert TEXT from SOURCE-FORMAT to TARGET-FORMAT."
-  (let ((tmp-input-file-path
-         (format "/tmp/pandoc-tmp-input-%s" (format-time-string "%s")))
-        (tmp-output-file-path
-         (format "/tmp/pandoc-tmp-output-%s" (format-time-string "%s"))))
-    (with-temp-buffer text
-      (let ((coding-system-for-write 'utf-8))
-        (write-file tmp-input-file-path)))
-    (cashpw/pandoc-cli
-     (s-lex-format
-      "${tmp-input-file-path} -f ${source-format} -t ${target-format} -o ${tmp-output-file-path}"))
-    (with-current-buffer (find-file-noselect tmp-output-file-path)
-      (buffer-substring-no-properties (point-min) (point-max)))))
+  (cashpw/pandoc-convert text source-format target-format))
 
 (after!
   elfeed (elfeed-set-timeout 90)
@@ -3125,13 +3117,13 @@ If UNREAD-ONLY is non-nil, only show unread entries."
   "Return a list of full file paths for altered files in the current jj repo.
 Return an empty list if there are either no files, or if it's not a jj repo."
   (let ((root (cashpw/jj-root)))
-    (if (not root)
-        nil
-      (split-string
-       (shell-command-to-string
-        (format "cd %s && jj --no-pager diff --name-only | xargs -I{} readlink -f \"%s/{}\" | sort | uniq"
-                (shell-quote-argument root)
-                root))))))
+    (when root
+      (let ((default-directory root))
+        (sort
+         (delete-dups
+          (mapcar (lambda (rel) (file-truename (expand-file-name rel root)))
+                  (process-lines "jj" "--no-pager" "diff" "--name-only")))
+         #'string<)))))
 
 (defun cashpw/jj-open-altered-file (&optional filepath)
   "Open an altered file in the current jj repo.
@@ -3308,9 +3300,9 @@ TODO")))))
 ;; (eglot)
 
 (unless (cashpw/machine-p 'personal-phone)
-  (unless (executable-find "emacs-lsp-booster")
-    (cashpw/error "Cannot find 'emacs-lsp-booster' executable."))
-  (use-package! eglot-booster :after eglot :config (eglot-booster-mode)))
+  (if (executable-find "emacs-lsp-booster")
+      (use-package! eglot-booster :after eglot :config (eglot-booster-mode))
+    (display-warning 'doom "Cannot find 'emacs-lsp-booster' executable; skipping eglot-booster." :warning)))
 
 (defun cashpw/eglot-pause ()
   "Pause eglot; see `cashpw/eglot-unpause'."
@@ -3394,6 +3386,8 @@ TODO")))))
 (use-package elisp-autofmt
   :commands (elisp-autofmt-mode elisp-autofmt-buffer)
   :hook (emacs-lisp-mode . elisp-autofmt-mode))
+
+(add-to-list 'auto-mode-alist '("\\.org_archive$" . org-mode))
 
 (setq
  org-modules '(ol-doi

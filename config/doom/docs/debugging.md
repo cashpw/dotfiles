@@ -46,9 +46,9 @@ emacsclient --socket-name "$SOCK" --eval '(kill-emacs)'
 
 ## `use-package!` Deferral and Void-Function Errors
 
--   **Cause**: Doom's `use-package!` macro defers package loading by default. Calling a package function at top level before the package loads fails at startup.
--   **Failure**: Startup or eval raises `Symbol's function definition is void`.
--   **Rule**: Move post-load setup into `:config` or `(after! <pkg> ...)`, or add `:demand t` / `(require '<pkg>)` when immediate loading is required:
+-   **Cause**: `use-package-always-defer` is `nil` in this Doom setup, so bare `use-package!` blocks load eagerly at startup unless they specify `:defer`, `:after`, `:commands`, `:hook`, or `:mode`. Conversely, calling a function defined inside an `(after! <pkg> ...)` or `:after`-deferred block before `<pkg>` loads fails.
+-   **Failure**: Startup or interactive keybinding eval raises `Symbol's function definition is void`, or omitted deferral adds seconds to startup.
+-   **Rule**: Put top-level interactive entrypoints outside `(after! ...)` (using explicit `require` inside the command) and add `:commands`/`:hook`/`:mode`/`:after` deferral to non-critical packages:
 
 ```elisp
 (use-package! scheduled-alert

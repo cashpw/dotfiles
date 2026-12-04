@@ -197,8 +197,6 @@
 (unpin! org)
 (unpin! org-contrib)
 
-(add-to-list 'auto-mode-alist '("\\.org_archive$" . org-mode))
-
 (package! org-extras
   :recipe (:host github
            :repo "cashpw/org-extras"))

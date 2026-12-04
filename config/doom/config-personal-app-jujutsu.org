@@ -32,13 +32,13 @@
   "Return a list of full file paths for altered files in the current jj repo.
 Return an empty list if there are either no files, or if it's not a jj repo."
   (let ((root (cashpw/jj-root)))
-    (if (not root)
-        nil
-      (split-string
-       (shell-command-to-string
-        (format "cd %s && jj --no-pager diff --name-only | xargs -I{} readlink -f \"%s/{}\" | sort | uniq"
-                (shell-quote-argument root)
-                root))))))
+    (when root
+      (let ((default-directory root))
+        (sort
+         (delete-dups
+          (mapcar (lambda (rel) (file-truename (expand-file-name rel root)))
+                  (process-lines "jj" "--no-pager" "diff" "--name-only")))
+         #'string<)))))
 
 (defun cashpw/jj-open-altered-file (&optional filepath)
   "Open an altered file in the current jj repo.

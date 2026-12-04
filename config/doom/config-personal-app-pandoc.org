@@ -41,22 +41,14 @@ https://pandoc.org/
 
 (defun cashpw/pandoc-convert (text source-format target-format)
   "Convert TEXT from SOURCE-FORMAT to TARGET-FORMAT."
-  (cashpw/pandoc-cli
-   (s-lex-format "-f ${source-format} -t ${target-format} <<< \"${text}\"")))
+  (with-temp-buffer
+    (insert text)
+    (call-process-region (point-min) (point-max) "pandoc" t t nil
+                         "-f" source-format "-t" target-format)
+    (buffer-string)))
 
 (defun cashpw/pandoc-convert-via-file (text source-format target-format)
   "Convert TEXT from SOURCE-FORMAT to TARGET-FORMAT."
-  (let ((tmp-input-file-path
-         (format "/tmp/pandoc-tmp-input-%s" (format-time-string "%s")))
-        (tmp-output-file-path
-         (format "/tmp/pandoc-tmp-output-%s" (format-time-string "%s"))))
-    (with-temp-buffer text
-      (let ((coding-system-for-write 'utf-8))
-        (write-file tmp-input-file-path)))
-    (cashpw/pandoc-cli
-     (s-lex-format
-      "${tmp-input-file-path} -f ${source-format} -t ${target-format} -o ${tmp-output-file-path}"))
-    (with-current-buffer (find-file-noselect tmp-output-file-path)
-      (buffer-substring-no-properties (point-min) (point-max)))))
+  (cashpw/pandoc-convert text source-format target-format))
 #+end_src
 

@@ -155,8 +155,9 @@ Example: https://www.youtube.com/watch?v=xzseFskewlE"
 
 (defun cashpw/ytt-api-transcript (youtube-video-id)
   "Return transcript of YOUTUBE-VIDEO-ID."
-  (shell-command-to-string
-   (format "youtube_transcript_api --format text %s" youtube-video-id)))
+  (with-temp-buffer
+    (call-process "youtube_transcript_api" nil t nil "--format" "text" youtube-video-id)
+    (buffer-string)))
 
 (defun llm-prompts-prompt-extract-wisdom-yt (youtube-url)
   "Return prompt."

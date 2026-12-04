@@ -25,6 +25,6 @@ An opinionated [[https://github.com/magit/transient][Transient]]-based porcelain
 
 #+begin_src emacs-lisp :tangle config-personal.el :results none
 (use-package! casual
-  :bind (:map calc-mode-map ("C-o" . 'casual-main-menu)))
+  :bind (:map calc-mode-map ("C-o" . casual-calc-tmenu)))
 #+end_src
 

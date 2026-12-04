@@ -108,7 +108,8 @@ https://akrl.sdf.org/#orgc15a10d"
     ('personal-phone
      (file-directory-p cashpw/path--personal-phone-home-dir))
     ('personal
-     (file-directory-p cashpw/path--personal-home-dir))
+     (or (file-directory-p cashpw/path--personal-home-dir)
+         (file-directory-p "/Users/cashpw")))
     ('local-overlay
      (file-directory-p cashpw/path--emacs-local-dir))
     (_
