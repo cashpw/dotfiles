@@ -300,6 +300,7 @@
           (should (string-match-p "grammatical" dir))
           (should (string-match-p "\\[fn:N\\]" dir))
           (should (string-match-p "off-ramps" dir))
+          (should (string-match-p "brief asides, caveats, and definitions" dir))
           (should (string-match-p "#\\+begin_prompt" dir))
           (should (string-match-p "#\\+end_prompt" dir))
           (should (string-match-p "#\\+begin_quote" dir))
@@ -307,6 +308,7 @@
           (should (string-match-p "fabricate anecdotes" dir))
           (should (string-match-p "original thesis" dir))
           (should (string-match-p "sole cause" dir))
+          (should (string-match-p "active-task details" dir))
           (should (string-match-p "ONLY" dir))))
       ;; Outside notes dir -> nil.
       (with-temp-buffer
