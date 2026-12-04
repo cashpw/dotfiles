@@ -15,3 +15,9 @@ config/doom/\*doom:scratch\*
 # jj local repo/workspace state
 config/jj/repos/
 config/jj/workspaces/
+
+# systemd user enablement symlinks (host-specific)
+config/systemd/user/*.wants/
+
+# macOS
+.DS_Store

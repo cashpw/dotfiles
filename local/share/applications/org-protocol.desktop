@@ -1,7 +1,7 @@
 [Desktop Entry]
 Name=org-protocol
 Comment=Intercept calls from emacsclient to trigger custom actions
-Categories=Other;
+NoDisplay=true
 Keywords=org-protocol;
 Icon=emacs
 Type=Application

@@ -1,5 +1,6 @@
 [Unit]
 Description=Run low-battery-notifier service every minute
+ConditionPathExistsGlob=/sys/class/power_supply/BAT*
 
 [Timer]
 OnBootSec=1min

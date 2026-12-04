@@ -1,11 +1,14 @@
 [Unit]
 Description=rclone for cashbweaver-gdrive
-AssertPathIsDirectory=/mnt/cashbweaver-gdrive
-After=networking.service
+ConditionPathIsDirectory=/mnt/cashbweaver-gdrive
+ConditionPathExists=%h/.config/rclone/rclone.conf
+StartLimitIntervalSec=5m
+StartLimitBurst=5
 
 [Service]
 Type=simple
-ExecStart=rclone mount --config=/home/cashweaver/.config/rclone/rclone.conf cashbweaver-gdrive: /mnt/cashbweaver-gdrive --allow-other
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=/usr/bin/env rclone mount --config=%h/.config/rclone/rclone.conf cashbweaver-gdrive: /mnt/cashbweaver-gdrive --allow-other
 ExecStop=/bin/fusermount -u /mnt/cashbweaver-gdrive
 Restart=always
 RestartSec=10
