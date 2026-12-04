@@ -37,8 +37,8 @@ bindsym $mod+Shift+r restart
 
 # start a terminal
 bindsym $mod+Return exec kitty
-# start a work SSH terminal
-bindsym $mod+Shift+Return exec kitty kitty +kitten ssh cashweaver.c.googlers.com
+# start a work SSH terminal (set CLOUDTOP_HOST in local environment)
+bindsym $mod+Shift+Return exec sh -c 'kitty +kitten ssh "${CLOUDTOP_HOST:?CLOUDTOP_HOST not set}"'
 
 # kill focused window
 bindsym $mod+Shift+q kill

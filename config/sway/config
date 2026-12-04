@@ -432,7 +432,7 @@ assign [app_id="google-chrome"] workspace number 10
 bindsym $mod+Return exec $term
 
 # No persistence
-#bindsym $mod+Shift+Return exec $term ssh cashweaver.c.googlers.com
+#bindsym $mod+Shift+Return exec $term ssh "$CLOUDTOP_HOST"
 
 # Not working: cannot combine kitty with shpool
 #bindsym $mod+Shift+Return exec $term kitty +kitten ssh mycloudtop-shpool
@@ -440,10 +440,10 @@ bindsym $mod+Return exec $term
 # Work shpool binding lives in config.d/env-work.conf
 
 # Slow and cannot gcert
-#bindsym $mod+Shift+Return exec $term gmosh cashweaver.c.googlers.com
+#bindsym $mod+Shift+Return exec $term gmosh "$CLOUDTOP_HOST"
 
 # Tmux, which is much more than I want given I already work within a tiling window manager
-#bindsym $mod+Shift+Return exec $term -e tmx2 new-session -A -s work && ssh cashweaver.c.googlers.com
+#bindsym $mod+Shift+Return exec $term -e tmx2 new-session -A -s work && ssh "$CLOUDTOP_HOST"
 
 bindsym $mod+e exec emacsclient --eval "(emacs-everywhere)"
 

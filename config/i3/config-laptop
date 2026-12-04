@@ -37,7 +37,7 @@ bindsym $mod+Shift+r restart
 
 # start a terminal
 bindsym $mod+Return exec rxvt-unicode
-bindsym $mod+Shift+Return exec rxvt-unicode -e sh -c "gmosh cashweaver.c.googlers.com"
+bindsym $mod+Shift+Return exec rxvt-unicode -e sh -c 'gmosh "${CLOUDTOP_HOST:?CLOUDTOP_HOST not set}"'
 
 # kill focused window
 bindsym $mod+Shift+q kill
