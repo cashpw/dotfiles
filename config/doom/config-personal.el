@@ -10691,14 +10691,17 @@ Exclude project names listed in PROJECTS-TO-EXCLUDE."
 ;;  cashpw/gdrive-notes-dir-path)
 
 (defun cashpw/get-flattened-known-project-paths ()
-  "Return a list of all known project paths"
+  "Return a deduplicated list of canonical known project paths."
   (let* ((nested-paths
           (cl-loop for fn in cashpw/project-path-fns collect (funcall fn)))
          (paths
-          (mapcar
-           (lambda (path)
-             (cashpw/maybe-add-trailing-forward-slash path))
-           (flatten-tree nested-paths))))
+          (seq-uniq
+           (mapcar
+            (lambda (path)
+              (cashpw/maybe-add-trailing-forward-slash
+               (abbreviate-file-name path)))
+            (flatten-tree nested-paths))
+           #'string=)))
     paths))
 
 (defun cashpw/projectile-refresh-known-paths ()

@@ -2119,14 +2119,17 @@ Exclude project names listed in PROJECTS-TO-EXCLUDE."
 
 #+begin_src emacs-lisp :tangle config-personal.el :results none
 (defun cashpw/get-flattened-known-project-paths ()
-  "Return a list of all known project paths"
+  "Return a deduplicated list of canonical known project paths."
   (let* ((nested-paths
           (cl-loop for fn in cashpw/project-path-fns collect (funcall fn)))
          (paths
-          (mapcar
-           (lambda (path)
-             (cashpw/maybe-add-trailing-forward-slash path))
-           (flatten-tree nested-paths))))
+          (seq-uniq
+           (mapcar
+            (lambda (path)
+              (cashpw/maybe-add-trailing-forward-slash
+               (abbreviate-file-name path)))
+            (flatten-tree nested-paths))
+           #'string=)))
     paths))
 
 (defun cashpw/projectile-refresh-known-paths ()
@@ -2137,6 +2140,17 @@ Exclude project names listed in PROJECTS-TO-EXCLUDE."
 
 (unless (cashpw/machine-p 'local-overlay)
   (after! projectile (cashpw/projectile-refresh-known-paths)))
+#+end_src
+
+#+begin_src emacs-lisp :tangle tests.el :results none
+(ert-deftest cashpw/get-flattened-known-project-paths-test ()
+  "Verify known project paths are abbreviated, slash-terminated, and deduplicated."
+  (let ((cashpw/project-path-fns
+         (list (lambda () (list (expand-file-name "~/proj/notes")
+                                "~/proj/notes/"
+                                "/tmp/example-project")))))
+    (should (equal (cashpw/get-flattened-known-project-paths)
+                   '("~/proj/notes/" "/tmp/example-project/")))))
 #+end_src
 * Bucket
 

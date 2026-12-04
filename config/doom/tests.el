@@ -1256,3 +1256,12 @@ Defines the struct lazily at runtime so `tests.el' loads cleanly under
           (with-current-buffer (marker-buffer marker)
             (org-with-point-at marker
               (should (equal (org-get-tags) '("work" "2026w23"))))))))))
+
+(ert-deftest cashpw/get-flattened-known-project-paths-test ()
+  "Verify known project paths are abbreviated, slash-terminated, and deduplicated."
+  (let ((cashpw/project-path-fns
+         (list (lambda () (list (expand-file-name "~/proj/notes")
+                                "~/proj/notes/"
+                                "/tmp/example-project")))))
+    (should (equal (cashpw/get-flattened-known-project-paths)
+                   '("~/proj/notes/" "/tmp/example-project/")))))
