@@ -92,7 +92,7 @@
 - Put the bottom line up front: lead with the main claim grounded concretely rather than author-name lead-ins (put `[cite:@...]` inline after the claim).
 - Prefer connected prose, plain bullets, or a compact Org table for comparisons (never `- *Bold:*` bullet walls).
 - Vary sentence length (mix multi-clause arcs with crisp 2-6 word turns); keep contractions, single-clause parentheticals, semicolons, shorthand `(s)` plurals, and `'s` on singular nouns ending in `s` (\"Chris's car\"); use sentence-case headings and serial commas where clear.
-- Use `/italics/` for spoken stress and sparse `*bold*` only for assertion or contrast emphasis; keep `=code=` spans sparse in prose; write spaced ASCII `---` (or `--` for ranges) rather than raw Unicode em-dashes; keep rare earned `!` and candid failure sections (`* Didn't work`) intact.
+- Use `/italics/` for spoken stress and sparse `*bold*` only for assertion or contrast emphasis; keep `=code=` spans sparse in prose; keep spaced ASCII `---` rare (prefer commas, colons, semicolons, parentheses, or shorter sentences), use `--` for ranges, and never write raw Unicode em-dashes; keep rare earned `!` and candid failure sections (`* Didn't work`) intact.
 - Use and preserve bottom `[fn:N]` sidenotes as structural off-ramps for caveats and mechanics (never rewrite to inline `[fn::...]`), keeping core claims inline.
 - Wrap prompts addressed to non-human agents in `#+begin_prompt` ... `#+end_prompt`, reserving `#+begin_quote` for human quotes (attribution on the last line).
 - Preserve existing `[[id:...]]` links (worded so stripped private links stay grammatical), `[cite:@...]` citations, and exact uncertainty bounds (`as far as I can tell`, `in my opinion`).
