@@ -25,3 +25,5 @@ alias rgrep="rg"
 # Emacs recovery
 alias emacs-unstuck="pkill -USR2 '^emacs(-nox)?$'"
 
+# Systemd user TUI
+alias sysu='"$HOME/.scripts/utility/systemd_user_tui.sh"'

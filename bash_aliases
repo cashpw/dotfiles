@@ -20,6 +20,7 @@ alias v='nvim'
 
 # Convenience
 alias pn='bash ~/.scripts/sync/pull_push_notes.sh'
+alias sysu='"$HOME/.scripts/utility/systemd_user_tui.sh"'
 
 # Editor
 alias e='emacsclient -t -a ""'
