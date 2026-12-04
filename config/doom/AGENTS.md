@@ -39,7 +39,7 @@ emacsclient --socket-name "$SOCK" --eval '(progn (load (expand-file-name "~/proj
 -   **Selective 2-tier literate structure**: Group related configuration in conceptual `config-personal-*.org` modules included from `config-personal.org`. Split out a dedicated per-package `.org` file only when a package exceeds ~250-300 lines or owns a standalone workflow (for example `gptel`, `org-gcal`, `org-super-agenda`, `notmuch`, `elfeed`); avoid creating dozens of tiny per-package files.
 -   **Extract complex Elisp into `lisp/`**: Move non-trivial custom logic and helpers out of `.org` into standalone `lisp/cashpw-*.el` libraries with matching `lisp/cashpw-*-test.el` ERT suites (following `cashpw-blog.el` and `cashpw-agent-notes.el`), keeping `.org` files thin and declarative.
 -   **Keep `README.md` in sync**: Whenever adding, renaming, or splitting a module or `lisp/` file, update the bulleted file overview (`- <file>: short conceptual description`) in [README.md](README.md).
--   **Defer `use-package!` blocks by default**: `use-package-always-defer` is `nil` here, so add `:after`, `:commands`, `:hook`, `:mode`, or `:defer t` on every non-core package. Keep interactive `SPC` entrypoints at top level with explicit `require` inside the command so bindings never raise `void-function`.
+-   **Defer `use-package!` blocks where natural**: `use-package-always-defer` is `nil` here, so add `:after`, `:commands`, `:hook`, `:mode`, or `:defer t` on standalone non-core packages. Prioritize config fluency, legibility, and runtime performance over aggressive startup-time micro-optimizations (Emacs runs as a daemon), and keep interactive `SPC` entrypoints at top level with explicit `require` inside the command.
 
 ## Optional local overlay
 
