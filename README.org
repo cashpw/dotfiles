@@ -1,12 +1,37 @@
 #+title: Dotfiles
 
-My personal dotfiles, configurations, etc.
+Personal dotfiles, shell and desktop configurations, user systemd units, and literate Doom Emacs setup targeting Linux (Wayland/Sway) and macOS.
 
 * Install
 
-#+begin_src sh :results output
-git clone ...
-cd dotfiles
-git submodule update --init --recursive
-bash check_programs.sh
+#+begin_src sh
+git clone https://github.com/cashpw/dotfiles.git ~/proj/dotfiles
+cd ~/proj/dotfiles
+./install
+bash check_fonts.sh
+#+end_src
+
+=./install= initializes Dotbot and submodules, creates symlinks declared in =install.conf.yaml=, checks expected programs (=check_programs.sh=), and runs =scripts/config/setup_env.sh=.
+
+* Local Overlays
+
+Host-specific or work settings live outside this repository:
+
+- *Shell and environment overlay*: if =~/.config/dotfiles-local/setup_env.sh= exists and is executable, =scripts/config/setup_env.sh= runs it after linking personal defaults.
+- *Doom Emacs overlay*: =~/.config/doom-local/= (or =$DOOM_LOCAL_DIR=) may provide optional =init-local.el=, =packages-local.el=, =config-local.el=, and =lisp/= layered on top of =config/doom/config.org=.
+
+* Layout
+
+- =config/doom/=: Literate Doom Emacs configuration (=config.org=, =config-personal.org=, =lisp/= libraries, ERT tests). See =config/doom/README.md= and =config/doom/AGENTS.md=.
+- =config/systemd/=: Personal =systemd --user= units and timers. See =config/systemd/README.md= and =config/systemd/AGENTS.md=.
+- =config/sway/=, =config/kanshi/=, =config/i3status-rs/=, =config/rofi/=, =config/kitty/=: Linux Wayland desktop stack.
+- =zshrc=, =config/zsh/=, =bashrc=, =profile=: Primary zsh configuration and POSIX/Bash fallbacks.
+- =scripts/=: Utility, mail sync, desktop, blog export, and verification scripts.
+
+* Verification
+
+Run the local verification suite (submodules, shell syntax and =shellcheck=, Doom transclusion anchors, Lisp ERT tests, and desktop-entry validation):
+
+#+begin_src sh
+./scripts/check.sh
 #+end_src
