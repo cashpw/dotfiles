@@ -82,7 +82,7 @@ Returns plist with directory paths and known IDs."
      "\211PNG\r\n\032\n")
     ;; Public note alpha.org: duplicate/uppercase FILETAGS, malformed ROAM_REFS,
     ;; exported subheading ID, inherited :noexport: ID (no FC_ALGO), FC_ALGO ID,
-    ;; image via :DIR:, epigraph, nested quote2/quote3, verbatim+footnote.
+    ;; image via :DIR:, epigraph, nested quote2/quote3, prompt, verbatim+footnote.
     (cashpw-blog-test--write-file
      (expand-file-name "alpha.org" notes-dir)
      (concat
@@ -127,6 +127,11 @@ Returns plist with directory paths and known IDs."
       "#+end_quote3\n"
       "#+end_quote2\n"
       "#+end_quote\n\n"
+      "#+begin_prompt\n"
+      "Follow these rules:\n\n"
+      "1. First rule.\n"
+      "2. Second rule.\n"
+      "#+end_prompt\n\n"
       "#+attr_html: :class fullwidth\n"
       "#+caption: Demo picture\n"
       "[[file:pic.png]]\n\n"
@@ -315,7 +320,7 @@ Returns plist with directory paths and known IDs."
 ;;; 2. Derived `'cashpw-hugo' Backend Tests
 
 (ert-deftest cashpw-blog-test-derived-backend-features ()
-  "Verify sidenotes, epigraphs, quote2/3, fail-closed links, citations, tags, lastmod, and :DIR: images."
+  "Verify sidenotes, epigraphs, quote2/3, prompt blocks, fail-closed links, citations, tags, lastmod, and :DIR: images."
   (cashpw-blog-test--with-temp-dir root
     (let* ((fx (cashpw-blog-test--build-rich-fixture root))
            (notes-dir (plist-get fx :notes-dir))
@@ -367,6 +372,10 @@ Returns plist with directory paths and known IDs."
         (should (string-match-p "^> Level 1" alpha-md))
         (should (string-match-p "^> > Level 2" alpha-md))
         (should (string-match-p "^> > > Level 3" alpha-md))
+        ;; 4b. Prompt special block: falls through to `org-hugo-special-block' with numbered list intact.
+        (should (string-match-p
+                 "<div class=\"prompt\">\n\nFollow these rules:\n\n1\\.[ \t]+First rule\\.\n2\\.[ \t]+Second rule\\.\n\n</div>"
+                 alpha-md))
         ;; 5. Fail-closed links: public links resolve, private/unknown/roam/private-file redact.
         (should (string-match-p "\\[Beta\\]({{< relref \"beta\\.md\" >}})" alpha-md))
         (should (string-match-p "private Secret, unknown Missing, roam Roam Text, private file Priv File," alpha-md))

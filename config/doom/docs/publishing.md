@@ -34,6 +34,7 @@ Press `SPC m m b p` in the note buffer, then follow these conventions:
 -   **Images**: Place files in the note's `:DIR:` folder and link `[[file:image.png]]`, or link explicitly via `[[file:attachments/<prefix>/<uuid>/image.png]]`. Use `#+attr_html: :class fullwidth` and `#+caption:` above standalone images.
 -   **Epigraphs**: `#+begin_epigraph :author "Author" :cite Work :detail p.1` ... `#+end_epigraph`.
 -   **Nested blockquotes**: Org 10.0 cannot nest `#+begin_quote`; use `#+begin_quote2`..`#+begin_quote5`.
+-   **Prompts**: `#+begin_prompt` ... `#+end_prompt` for prompts addressed to non-human agents (distinct from `#+begin_quote`; exported as `<div class="prompt">` and styled in `hugo-tufte`).
 -   **Sidenotes and math**: Org footnotes (`[fn:1]`, `[fn::...]`) export as inline sidenotes. Math is explicit opt-in via `math: true` front matter.
 -   **Agent annotations and style rewrites**: Insert list-safe `# @agent:` comments (`SPC l a a`), jump across markers (`SPC l a l`), unwrap reviewed `# [agent-added]` blocks (`SPC l a k`), or rewrite a region to the writing style guide (`SPC l w`).
 -   **Pre-export check**: Check `SPC l a l` for unresolved `# @agent:` comments (the exporter strips them silently) before running `SPC m m b d` or `blog-export`. Confirm any unfinished `* TODO` heading carries `:noexport:` (or sits under a `:noexport:` ancestor) so blank draft headers do not leak into the published post.

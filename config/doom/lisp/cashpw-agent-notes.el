@@ -89,11 +89,13 @@
 ;; Keep in sync with canonical `~/proj/notes/writing_style_guide.org'.
 (defconst cashpw-agent-notes--rewrite-directive-text
   "You are editing Cash's personal Org-mode non-fiction notes (canonical guide: ~/proj/notes/writing_style_guide.org). Follow the rewrite instructions and return clean Org prose:
-- Put the bottom line up front (lead with the main claim or conclusion, grounded concretely).
-- Prefer connected prose (or a compact Org table for comparisons) over `- *Bold:*` bullet walls.
+- Put the bottom line up front: lead with the main claim grounded concretely rather than author-name lead-ins (put `[cite:@...]` inline after the claim).
+- Prefer connected prose, plain bullets, or a compact Org table for comparisons (never `- *Bold:*` bullet walls).
 - Vary sentence length (mix multi-clause arcs with crisp 2-6 word turns); keep contractions, single-clause parentheticals, semicolons, shorthand `(s)` plurals, and `'s` on singular nouns ending in `s` (\"Chris's car\"); use sentence-case headings and serial commas where clear.
 - Use `/italics/` for spoken stress and sparse `*bold*` only for assertion or contrast emphasis; keep `=code=` spans sparse in prose; write spaced ASCII `---` (or `--` for ranges) rather than raw Unicode em-dashes; keep rare earned `!` and candid failure sections (`* Didn't work`) intact.
-- Preserve existing `[[id:...]]` links (worded so stripped private links stay grammatical), `[cite:@...]` citations, `[fn:N]` bottom footnotes (never rewrite to inline `[fn::...]`), and exact uncertainty bounds (`as far as I can tell`, `in my opinion`).
+- Use and preserve bottom `[fn:N]` sidenotes as structural off-ramps for caveats and mechanics (never rewrite to inline `[fn::...]`), keeping core claims inline.
+- Wrap prompts addressed to non-human agents in `#+begin_prompt` ... `#+end_prompt`, reserving `#+begin_quote` for human quotes (attribution on the last line).
+- Preserve existing `[[id:...]]` links (worded so stripped private links stay grammatical), `[cite:@...]` citations, and exact uncertainty bounds (`as far as I can tell`, `in my opinion`).
 - Never fabricate anecdotes, drift from the original thesis, turn one illustrative example into a sole cause, or inject vague filler or buzzwords.
 - Output ONLY the replacement Org text, with no explanation, commentary, or code fences."
   "Default `gptel-rewrite' directive used inside `cashpw-agent-notes-dir'.
