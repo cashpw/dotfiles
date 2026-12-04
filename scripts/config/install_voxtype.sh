@@ -1,14 +1,30 @@
 #!/usr/bin/env bash
-set -e
+set -euo pipefail
 
-# Compatibility checks
+FORCE=0
+DOWNLOAD_MODELS="${VOXTYPE_DOWNLOAD_MODELS:-0}"
+for arg in "$@"; do
+    case "$arg" in
+        --force) FORCE=1 ;;
+        --with-models) DOWNLOAD_MODELS=1 ;;
+        *) echo "Usage: $0 [--force] [--with-models]" >&2; exit 2 ;;
+    esac
+done
+
+# Skip gracefully on non-Linux, non-x86_64, or headless hosts unless forced.
+OS=$(uname -s)
 ARCH=$(uname -m)
-if [ "$ARCH" != "x86_64" ]; then
-    echo "Error: Voxtype installation script currently only supports x86_64 automatically. (Detected: $ARCH)"
-    exit 1
+if [ "$OS" != "Linux" ] || [ "$ARCH" != "x86_64" ]; then
+    echo "Skipping Voxtype install (requires Linux x86_64; detected ${OS} ${ARCH})."
+    exit 0
 fi
 
-if ! grep -q avx2 /proc/cpuinfo; then
+if [ "$FORCE" -ne 1 ] && [ -z "${WAYLAND_DISPLAY:-}${DISPLAY:-}" ]; then
+    echo "Skipping Voxtype install on headless host (pass --force to override)."
+    exit 0
+fi
+
+if [ -r /proc/cpuinfo ] && ! grep -q avx2 /proc/cpuinfo; then
     echo "WARNING: CPU does not support AVX2. Voxtype binary may crash."
 fi
 
@@ -24,30 +40,32 @@ TARGET_BIN="$TARGET_DIR/voxtype"
 
 mkdir -p "$TARGET_DIR"
 
-if [ ! -f "$TARGET_BIN" ]; then
-    echo "Searching for latest Voxtype Linux AVX2 binary..."
-    DOWNLOAD_URL=$(curl -s https://api.github.com/repos/peteonrails/voxtype/releases | \
+if [ ! -f "$TARGET_BIN" ] || [ "$FORCE" -eq 1 ]; then
+    echo "Searching for latest stable Voxtype Linux AVX2 binary..."
+    DOWNLOAD_URL=$(curl -fsSL https://api.github.com/repos/peteonrails/voxtype/releases/latest | \
       grep -o 'https://github.com/peteonrails/voxtype/releases/download/[^"]*linux-x86_64-avx2' | \
-      head -n 1)
+      head -n 1 || true)
 
     if [ -z "$DOWNLOAD_URL" ]; then
-        echo "Failed to find a suitable release dynamically. Falling back to v0.7.5."
-        VERSION="0.7.5"
+        VERSION="1.3.2"
+        echo "Failed to find a suitable release dynamically. Falling back to v${VERSION}."
         DOWNLOAD_URL="https://github.com/peteonrails/voxtype/releases/download/v${VERSION}/voxtype-${VERSION}-linux-x86_64-avx2"
     fi
 
     echo "Downloading Voxtype from: $DOWNLOAD_URL"
-    curl -L -o "$TARGET_BIN" "$DOWNLOAD_URL"
+    curl -fsSL -o "$TARGET_BIN" "$DOWNLOAD_URL"
     chmod +x "$TARGET_BIN"
     echo "Voxtype installed to $TARGET_BIN"
 else
     echo "Voxtype is already installed."
 fi
 
-# Download models
-# Note: These commands might take some time and output progress.
-echo "Checking/Downloading VoxType models..."
-"$TARGET_BIN" setup --download --model medium.en --quiet --no-post-install
-"$TARGET_BIN" setup --download --model base.en --quiet --no-post-install
-"$TARGET_BIN" setup --quiet vad
-echo "VoxType models setup complete."
+if [ "$DOWNLOAD_MODELS" -eq 1 ]; then
+    echo "Checking/Downloading VoxType models..."
+    "$TARGET_BIN" setup --download --model medium.en --quiet --no-post-install
+    "$TARGET_BIN" setup --download --model base.en --quiet --no-post-install
+    "$TARGET_BIN" setup --quiet vad
+    echo "VoxType models setup complete."
+else
+    echo "Skipping ~1.6 GB Whisper model download (re-run with --with-models to fetch)."
+fi

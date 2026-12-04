@@ -2,12 +2,24 @@
     link:
       relink: true
 
-- clean: ['~']
+- clean: ['~', '~/.config', '~/.gemini']
+
+- shell:
+  - [git submodule update --init --recursive, Installing submodules.]
+  -
+    command: 'if [ -L ~/.config/ai ]; then rm ~/.config/ai; fi'
+    description: Replace legacy ~/.config/ai symlink with a directory.
+  -
+    command: 'if [ -L ~/.config/cosmos ]; then rm ~/.config/cosmos; fi'
+    description: Replace legacy ~/.config/cosmos symlink with a directory.
 
 - create:
   - ~/.scripts
   - ~/.config
+  - ~/.config/ai
+  - ~/.config/cosmos
   - ~/.gemini
+  - ~/.gemini/config
   - ~/.local/share/zotra-server
   - ~/.local/share/icons/google-material
 
@@ -15,12 +27,25 @@
     ~/.config/:
       glob: true
       path: config/*
+      exclude: [config/ai, config/cosmos, config/systemd]
+    ~/.config/systemd/user/:
+      glob: true
+      path: config/systemd/user/*.*
+      create: true
+      if: '[ "$(uname -s)" = "Linux" ]'
+    ~/.local/share/applications/:
+      glob: true
+      path: local/share/applications/*.desktop
+      create: true
+      if: '[ "$(uname -s)" = "Linux" ]'
     ~/.gemini/:
       glob: true
       path: gemini/*
-    ~/.var/:
-      glob: true
-      path: var/*
+      exclude: [gemini/GEMINI.md]
+    ~/.var/app/io.github.hrkfdn.ncspot/config/ncspot/config.toml:
+      path: config/ncspot/config.toml
+      create: true
+      if: '[ "$(uname -s)" = "Linux" ]'
     ~/.scripts/:
       glob: true
       path: scripts/*
@@ -32,7 +57,6 @@
       path: local/share/icons/google-material/*
     ~/.Xresources:
     ~/.Xresources.base:
-    ~/.xinitrc:
     ~/.profile:
     ~/.profile-personal:
     ~/.zshrc:
@@ -44,7 +68,6 @@
     ~/.notmuch-config:
 
 - shell:
-  - [git submodule update --init --recursive, Installing submodules.]
   -
     command: bash install_zotra.sh
     description: Installing zotra
@@ -59,6 +82,6 @@
     stdout: true
   -
     command: bash scripts/config/install_voxtype.sh
-    description: Installing Voxtype and models
+    description: Installing Voxtype (Linux desktop x86_64 only)
     stdout: true
 
