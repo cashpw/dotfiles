@@ -540,6 +540,7 @@ Invokes SUCCESS on success."
   (whisper-return-cursor-to-start nil))
 
 (use-package! writeroom-mode
+  :commands (writeroom-mode)
   :config
   (setq
    +zen-mixed-pitch-modes '()
@@ -2316,8 +2317,9 @@ Reference: https://lists.gnu.org/archive/html/emacs-devel/2018-02/msg00439.html"
 ;;       (evil-insert-state)))))
 
 (use-package! gnus-alias
+  :after message
+  :commands (gnus-alias-determine-identity gnus-alias-select-identity)
   :config
-  (autoload 'gnus-alias-determine-identity "gnus-alias" "" t)
   (gnus-alias-init))
 
 (after! gnus-alias
@@ -2347,11 +2349,13 @@ Reference: https://lists.gnu.org/archive/html/emacs-devel/2018-02/msg00439.html"
    gnus-alias-default-identity "cashbweaver@gmail"))
 
 (use-package! org-mime
+  :after (org message)
+  :commands (org-mime-htmlize org-mime-org-buffer-htmlize org-mime-org-subtree-htmlize)
   :custom
-  org-mime-export-options '(:with-latex dvipng
-                            :section-numbers nil
-                            :with-author nil
-                            :with-toc nil))
+  (org-mime-export-options '(:with-latex dvipng
+                             :section-numbers nil
+                             :with-author nil
+                             :with-toc nil)))
 
 (defun cashpw/notmuch--toggle-all-open ()
   "Toggle `cashpw/notmuch-all-open' between nil and t."
@@ -3102,7 +3106,8 @@ If UNREAD-ONLY is non-nil, only show unread entries."
 ;;   (setq
 ;;    rmh-elfeed-org-files `(,(concat cashpw/path--notes-dir "/elfeed.org"))))
 
-(use-package! gnuplot)
+(use-package! gnuplot
+  :commands (gnuplot-mode gnuplot-make-buffer))
 
 ;; (use-package! majutsu)
 
@@ -3233,6 +3238,7 @@ TODO")))))
      (evil-insert-state))))
 
 (use-package! speed-type
+  :commands (speed-type-text speed-type-region speed-type-buffer)
   :config
   (defun cashpw/speed-type-mode-hook ()
     "Hooks for monkeytype-mode."
@@ -3378,10 +3384,7 @@ TODO")))))
   (define-key global-map (kbd "M-E") #'embark-act))
 
 (use-package! aggressive-indent
-  :config
-  (add-hook
-   'emacs-lisp-mode-hook
-   #'aggressive-indent-mode))
+  :hook (emacs-lisp-mode . aggressive-indent-mode))
 
 (use-package elisp-autofmt
   :commands (elisp-autofmt-mode elisp-autofmt-buffer)
@@ -3404,7 +3407,8 @@ TODO")))))
 (use-package! org-extras
   :after org)
 
-(use-package! orgtbl-aggregate)
+(use-package! orgtbl-aggregate
+  :after org)
 
 (use-package! org-download
   :after org
@@ -3515,7 +3519,9 @@ TODO")))))
   ;; Enable the mode without calling `repeat-todo-mode-enable' because I have extra todo done state management customizations.
   (setq repeat-todo-mode t))
 
-(use-package! org-noter)
+(use-package! org-noter
+  :after org
+  :commands (org-noter))
 
 (use-package! run-on-todo-state-change
   :after org)
@@ -3532,7 +3538,9 @@ TODO")))))
 (use-package! org-tempo
   :after org)
 
-(use-package! org-tree-slide)
+(use-package! org-tree-slide
+  :after org
+  :commands (org-tree-slide-mode))
 
 (defun cashpw/org-insert-progress-cookie ()
   "Insert a progress cookie [/] at the end of the heading title and update it."
@@ -5874,7 +5882,9 @@ Optional:
     'before-save-hook
     :local #'cashpw/org-hugo-set-custom-front-matter)))
 
-(use-package! org-vcard)
+(use-package! org-vcard
+  :after org
+  :commands (org-vcard-export org-vcard-import))
 
 (use-package! ox-hugo
   :after ox
@@ -8806,9 +8816,12 @@ _CALENDAR-ID and _UPDATE-MODE are ignored."
   (setq
     org-habit-show-done-always-green t))
 
-(use-package! org-multi-clock)
+(use-package! org-multi-clock
+  :after org)
 
-(use-package! org-ql)
+(use-package! org-ql
+  :after org
+  :commands (org-ql-search org-ql-view org-ql-find))
 
 (use-package! summarize-agenda-time
   :after org
@@ -10580,11 +10593,14 @@ Not persisted; resets when reloading Emacs!")
    :desc "Quote (precise)" :n "Q" #'cashpw/org-noter-insert-selected-text-inside-note-content))
 
 (unless (cashpw/machine-p 'personal-phone)
-(use-package! pdf-tools
-  :config
-  (pdf-tools-install)))
+  (use-package! pdf-tools
+    :mode ("\\.pdf\\'" . pdf-view-mode)
+    :commands (pdf-view-mode pdf-tools-install)
+    :config
+    (pdf-tools-install :no-query)))
 
-(use-package! protobuf-mode)
+(use-package! protobuf-mode
+  :mode "\\.proto\\'")
 
 (use-package! toml)
 
@@ -10866,7 +10882,8 @@ Reference:https://stackoverflow.com/q/23622296"
     (switch-to-buffer (marker-buffer marker))
     (goto-char marker)))
 
-(use-package! font-lock-profiler)
+(use-package! font-lock-profiler
+  :commands (font-lock-profiler-buffer font-lock-profiler-region font-lock-profiler-start))
 
 (defun cashpw/org-set-dir-property-from-id ()
   "Set \"DIR\" property by the \"ID\" at point."

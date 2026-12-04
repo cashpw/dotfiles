@@ -85,7 +85,8 @@ Aggregating a table is creating a new table by computing sums, averages, and so 
 *** Config
 
 #+begin_src emacs-lisp :tangle config-personal.el :results none
-(use-package! orgtbl-aggregate)
+(use-package! orgtbl-aggregate
+  :after org)
 #+end_src
 
 ** =org-download=
@@ -286,7 +287,9 @@ I've customized org-noter to [[github:cashpw/org-noter/commit/e18a4314308d5dd211
 *** Config
 
 #+begin_src emacs-lisp :tangle config-personal.el :results none
-(use-package! org-noter)
+(use-package! org-noter
+  :after org
+  :commands (org-noter))
 #+end_src
 
 ** =run-on-todo-state-change=
@@ -416,7 +419,9 @@ Provide support for multi-character =org-mode= structure template shortcuts (e.g
 *** Config
 
 #+begin_src emacs-lisp :tangle config-personal.el :results none
-(use-package! org-tree-slide)
+(use-package! org-tree-slide
+  :after org
+  :commands (org-tree-slide-mode))
 #+end_src
 
 ** =quickroam=

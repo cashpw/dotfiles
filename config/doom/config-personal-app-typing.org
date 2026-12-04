@@ -17,6 +17,7 @@
 
 #+begin_src emacs-lisp :tangle config-personal.el :results none
 (use-package! speed-type
+  :commands (speed-type-text speed-type-region speed-type-buffer)
   :config
   (defun cashpw/speed-type-mode-hook ()
     "Hooks for monkeytype-mode."

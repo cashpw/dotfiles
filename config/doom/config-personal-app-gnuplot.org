@@ -21,6 +21,7 @@ This package adds =XOAuth2= authentication capabilities to =auth-source=.
 * Config
 
 #+begin_src emacs-lisp :tangle config-personal.el :results none
-(use-package! gnuplot)
+(use-package! gnuplot
+  :commands (gnuplot-mode gnuplot-make-buffer))
 #+end_src
 

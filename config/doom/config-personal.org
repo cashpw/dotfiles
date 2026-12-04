@@ -1003,6 +1003,7 @@ How long does each model take to transcribe "I'm saying this at <HH:MM> and <SS>
 
 #+begin_src emacs-lisp :tangle config-personal.el :results none
 (use-package! writeroom-mode
+  :commands (writeroom-mode)
   :config
   (setq
    +zen-mixed-pitch-modes '()
@@ -2662,7 +2663,8 @@ Adapted from `org-agenda-entry-text-show-here', relies upon
 #+end_src
 
 #+begin_src emacs-lisp :tangle config-personal.el :results none
-(use-package! font-lock-profiler)
+(use-package! font-lock-profiler
+  :commands (font-lock-profiler-buffer font-lock-profiler-region font-lock-profiler-start))
 #+end_src
 
 ** Set DIR

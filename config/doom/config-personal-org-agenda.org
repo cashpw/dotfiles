@@ -3426,7 +3426,8 @@ https://gitlab.com/OlMon/org-multi-clock
 *** Config
 
 #+begin_src emacs-lisp :tangle config-personal.el :results none
-(use-package! org-multi-clock)
+(use-package! org-multi-clock
+  :after org)
 #+end_src
 
 ** =org-ql=
@@ -3448,7 +3449,9 @@ I spent a few hours on [2024-05-26 Sun] experimenting with =org-ql= with the goa
 *** Config
 
 #+begin_src emacs-lisp :tangle config-personal.el :results none
-(use-package! org-ql)
+(use-package! org-ql
+  :after org
+  :commands (org-ql-search org-ql-view org-ql-find))
 #+end_src
 
 ** =org-super-agenda=

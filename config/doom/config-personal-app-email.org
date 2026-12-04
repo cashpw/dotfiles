@@ -18,8 +18,9 @@
 
 #+begin_src emacs-lisp :tangle config-personal.el :results none
 (use-package! gnus-alias
+  :after message
+  :commands (gnus-alias-determine-identity gnus-alias-select-identity)
   :config
-  (autoload 'gnus-alias-determine-identity "gnus-alias" "" t)
   (gnus-alias-init))
 #+end_src
 
@@ -73,11 +74,13 @@ This approximates a WYSiWYG HTML mail editor from within Emacs, and can be usefu
 
 #+begin_src emacs-lisp :tangle config-personal.el :results none
 (use-package! org-mime
+  :after (org message)
+  :commands (org-mime-htmlize org-mime-org-buffer-htmlize org-mime-org-subtree-htmlize)
   :custom
-  org-mime-export-options '(:with-latex dvipng
-                            :section-numbers nil
-                            :with-author nil
-                            :with-toc nil))
+  (org-mime-export-options '(:with-latex dvipng
+                             :section-numbers nil
+                             :with-author nil
+                             :with-toc nil)))
 #+end_src
 
 ** =notmuch=

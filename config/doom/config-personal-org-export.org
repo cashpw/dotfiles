@@ -248,7 +248,9 @@ https://github.com/flexibeast/org-vcard#table-of-contents
 *** Config
 
 #+begin_src emacs-lisp :tangle config-personal.el :results none
-(use-package! org-vcard)
+(use-package! org-vcard
+  :after org
+  :commands (org-vcard-export org-vcard-import))
 #+end_src
 
 ** =ox-hugo=

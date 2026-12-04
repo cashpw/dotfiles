@@ -24,6 +24,7 @@ This package adds =XOAuth2= authentication capabilities to =auth-source=.
 *** Config
 
 #+begin_src emacs-lisp :tangle config-personal.el :results none
-(use-package! protobuf-mode)
+(use-package! protobuf-mode
+  :mode "\\.proto\\'")
 #+end_src
 

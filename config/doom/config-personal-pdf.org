@@ -16,7 +16,9 @@
 
 #+begin_src emacs-lisp :tangle config-personal.el :results none
 (unless (cashpw/machine-p 'personal-phone)
-(use-package! pdf-tools
-  :config
-  (pdf-tools-install)))
+  (use-package! pdf-tools
+    :mode ("\\.pdf\\'" . pdf-view-mode)
+    :commands (pdf-view-mode pdf-tools-install)
+    :config
+    (pdf-tools-install :no-query)))
 #+end_src
