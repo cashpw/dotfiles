@@ -1242,15 +1242,24 @@ Doom Emacs provides =alert=.
    :desc "majutsu" :n "j" #'majutsu)
   (:prefix
    ("l")
+   ;; Note: "j" is intentionally left unbound here for optional local overlays.
    :desc "Send (C-u: no prompt)"
    :n
    "l"
    #'cashpw/gptel-send
+   :desc "Chat buffer"
+   :n
+   "g"
+   #'gptel
+   :desc "Preset"
+   :n
+   "P"
+   #'gptel-preset
    :desc "Rewrite"
    :n
    "w"
    #'gptel-rewrite
-   :desc "Model"
+   :desc "Backend:model (C-u: local)"
    :n
    "m"
    #'cashpw/gptel-set-model

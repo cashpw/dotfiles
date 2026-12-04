@@ -14,19 +14,13 @@
   "Return list of all notes files.
 
 Don't call directly. Use `cashpw/org-agenda-files'."
-  (let* ((org-roam-directory cashpw/path--notes-dir)
-         (org-roam-db-location (expand-file-name "org-roam.db"
-                                                 org-roam-directory)))
-    (org-roam-list-files)))
+  (cashpw/org-files-in-directory cashpw/path--notes-dir 'recursive))
 
 (defun cashpw/org-agenda-files--journal-this-year ()
   "Return list of journal agenda files.
 
 Don't call directly. Use `cashpw/org-agenda-files'."
-  (let* ((org-roam-directory cashpw/path--notes-dir)
-         (org-roam-db-location (expand-file-name "org-roam.db"
-                                                 org-roam-directory))
-         (yyyy (format-time-string "%Y" (current-time))))
+  (let ((yyyy (format-time-string "%Y" (current-time))))
     (--filter
      (string-match-p yyyy it)
      (cashpw/notes-files-with-tag "journal"))))
@@ -35,10 +29,7 @@ Don't call directly. Use `cashpw/org-agenda-files'."
   "Return list of journal agenda files.
 
 Don't call directly. Use `cashpw/org-agenda-files'."
-  (let* ((org-roam-directory cashpw/path--notes-dir)
-         (org-roam-db-location (expand-file-name "org-roam.db"
-                                                 org-roam-directory))
-         (yyyy (format-time-string "%Y" (current-time))))
+  (let ((yyyy (format-time-string "%Y" (current-time))))
     (--filter
      (string-match-p yyyy it)
      (cashpw/notes-files-with-tags "journal" "hastodo"))))
@@ -777,25 +768,23 @@ PREDICATE is called with no arguments at the beginning of each line."
       (should (equal type 'alltodo))
       ;; 2. Header is correct
       (should (equal (cadr (assoc 'org-agenda-overriding-header opts)) "Week Planner & Backlog Board"))
-      ;; 3. Groups structure matches spec (indices shifted by 1 due to prepended PROJ discard group)
-      (should (plist-get (nth 0 groups) :discard))
-      (should (equal (plist-get (nth 1 groups) :name) "This Week"))
-      (should (equal (funcall eval-val (plist-get (nth 1 groups) :tag)) "2026w22"))
-      
-      (should (equal (plist-get (nth 2 groups) :name) "Next Week"))
-      (should (equal (funcall eval-val (plist-get (nth 2 groups) :tag)) "2026w23"))
-      
-      (should (equal (plist-get (nth 3 groups) :name) "Future Weeks"))
-      (should (equal (plist-get (nth 3 groups) :pred) 'cashpw/org-agenda-item-future-week-p))
-      
-      (should (equal (plist-get (nth 4 groups) :name) "Unassigned Backlog"))
-      (should (equal (plist-get (nth 4 groups) :and)
-                      '(:todo t
-                        :not (:scheduled t)
-                        :not (:deadline t)
-                        :not (:tag "unscheduled")
-                        :not (:pred cashpw/org-agenda-item-has-week-tag-p))))
-      
+      ;; 3. Groups structure matches spec
+      (should (equal (plist-get (nth 0 groups) :name) "This Week"))
+      (should (equal (funcall eval-val (plist-get (nth 0 groups) :tag)) "2026w22"))
+
+      (should (equal (plist-get (nth 1 groups) :name) "Next Week"))
+      (should (equal (funcall eval-val (plist-get (nth 1 groups) :tag)) "2026w23"))
+
+      (should (equal (plist-get (nth 2 groups) :name) "Future Weeks"))
+      (should (equal (plist-get (nth 2 groups) :pred) 'cashpw/org-agenda-item-future-week-p))
+
+      (should (plist-get (nth 3 groups) :discard))
+      (should (equal (plist-get (plist-get (nth 3 groups) :discard) :todo) "PROJ"))
+
+      (should (equal (plist-get (nth 4 groups) :name) "Backlog"))
+      (should (plist-get (nth 4 groups) :auto-map))
+      (should (equal (plist-get (nth 4 groups) :transformer) 'cashpw/org-super-agenda--simplify-map))
+
       (should (plist-get (nth 5 groups) :discard)))))
 
 (ert-deftest cashpw/org-agenda-display-planned-capacity-header-weekly-test ()

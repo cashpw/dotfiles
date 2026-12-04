@@ -527,6 +527,13 @@ Don't close pop-up windows on escape because I end up closing more popup windows
 
 * Overrides
 
+Ensure =org-latex-preview= is loaded when =org-compat= loads so =org-latex-preview-appearance-options= (aliased by =org-format-latex-options= in Org 10.0) is bound before Doom's =+org-init-appearance-h= runs on =org-load-hook=.
+
+#+begin_src emacs-lisp :tangle config-personal.el :results none
+(with-eval-after-load 'org-compat
+  (require 'org-latex-preview nil t))
+#+end_src
+
 Fix [[github:doomemacs/doomemacs/issues/8381][#8381]].
 
 #+begin_src emacs-lisp :tangle config-personal.el :results none

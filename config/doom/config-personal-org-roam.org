@@ -80,43 +80,6 @@ Override =org-roam-db-sync= to insert a =message= call to aid in understanding w
      (add-hook! 'before-save-hook :local #'cashpw/org-roam-before-save))))
 #+end_src
 
-#+begin_src emacs-lisp
-(defun org-roam-db-sync (&optional force)
-  "Synchronize the cache state with the current Org files on-disk.
-If FORCE, force a rebuild of the cache from scratch."
-  (interactive "P")
-  (org-roam-db--close) ;; Force a reconnect
-  (when force (delete-file org-roam-db-location))
-  (org-roam-db) ;; To initialize the database, no-op if already initialized
-  (org-roam-require '(org-ref oc))
-  (let* ((gc-cons-threshold org-roam-db-gc-threshold)
-         (org-agenda-files nil)
-         (org-roam-files (org-roam-list-files))
-         (current-files (org-roam-db--get-current-files))
-         (modified-files nil))
-    (dolist (file org-roam-files)
-      (let ((contents-hash (org-roam-db--file-hash file)))
-        (unless (string= (gethash file current-files)
-                         contents-hash)
-          (push file modified-files)))
-      (remhash file current-files))
-    (emacsql-with-transaction (org-roam-db)
-      (org-roam-dolist-with-progress (file (hash-table-keys current-files))
-          "Clearing removed files..."
-        (org-roam-db-clear-file file))
-      (org-roam-dolist-with-progress (file modified-files)
-          "Processing modified files..."
-        (condition-case err
-            (org-roam-db-update-file file 'no-require)
-          (error
-           (org-roam-db-clear-file file)
-           (lwarn 'org-roam :error "Failed to process %s with error %s, skipping..."
-                  file (error-message-string err))))))))
-#+end_src
-
-#+RESULTS:
-: org-roam-db-sync
-
 **** Capture templates
 :PROPERTIES:
 :ID:       268230cd-01a4-4726-a9df-265e25839a11
@@ -1591,6 +1554,11 @@ A cache of metadata about the structure of all your Org files – headings, link
 *** Config
 
 #+begin_src emacs-lisp :tangle config-personal.el :results none
+(defun cashpw/org-agenda-files--refresh-from-org-mem (&rest _)
+  "Refresh `org-agenda-files' after `org-mem' finishes a scan."
+  (when (fboundp 'cashpw/org-agenda-files--update)
+    (cashpw/org-agenda-files--update)))
+
 (use-package!
     org-mem
   :custom
@@ -1598,6 +1566,10 @@ A cache of metadata about the structure of all your Org files – headings, link
   (org-mem-do-sync-with-org-id t)
   (org-mem-seek-link-types '("http" "https" "id" "file" "attachment"))
   :config
+  (add-hook 'org-mem-post-full-scan-functions
+            #'cashpw/org-agenda-files--refresh-from-org-mem)
+  (add-hook 'org-mem-post-targeted-scan-functions
+            #'cashpw/org-agenda-files--refresh-from-org-mem)
   (org-mem-updater-mode))
 #+end_src
 
@@ -1782,114 +1754,123 @@ TODO: move to org-mode section"
     (org-roam-ref-add citation)))
 #+end_src
 
-*** Export
-#+begin_src emacs-lisp :tangle config-personal.el :results none
-(defun cashpw/org-hugo--remove-empty-bibliography-from-export (export-file-path)
-  "Delete bibliography in EXPORT-FILE-PATH if there are no citations.
-
-The relevant markdown looks like either:
-
-## Bibliography {#bibliography}
-
-<style>.csl-entry{text-indent: -1.5em; margin-left: 1.5em;}</style><div class=\"csl-bib-body\">
-  <div class=\"csl-entry\">...</div>
-</div>
-
-or:
-
-## Bibliography {#bibliography}
-
-<style>.csl-entry{text-indent: -1.5em; margin-left: 1.5em;}</style><div class=\"csl-bib-body\">
-</div>"
-  (with-current-buffer (find-file-noselect export-file-path)
-    (when (save-excursion
-            (goto-char (point-min))
-            (search-forward "csl-entry" nil t))
-      (save-excursion
-        (goto-char (point-min))
-        (search-forward "## Bibliography" nil t)
-        ;; # Bibliography
-        (delete-line)
-        ;;
-        (delete-line)
-        ;; <style>...
-        (delete-line)
-        ;; </div>
-        (delete-line)
-        (save-buffer)))))
-
-(defun cashpw/org-hugo-export-wim-to-md ()
-  "Function for `after-save-hook' to run `org-hugo-export-wim-to-md'.
-
-The exporting happens only when Org Capture is not in progress."
-  (interactive)
-  (when (and (not (eq real-this-command
-                      'org-capture-finalize))
-             (not (member (buffer-file-name)
-                          cashpw/org-roam--file-path-exceptions-to-export-after-save)))
-    (save-excursion
-      (let* ((org-id-extra-files (org-roam-list-files))
-             (export-file-path (org-hugo-export-wim-to-md)))
-        (cashpw/org-hugo--remove-empty-bibliography-from-export export-file-path)
-        ;; (when cashpw/org-hugo-replace-front-matter-with-title
-        ;;   (with-current-buffer (find-file-noselect
-        ;;                         export-file-path)
-        ;;     (cashpw/replace-toml-front-matter-with-md-heading)
-        ;;     (save-buffer)))
-        ))))
-#+end_src
-
 *** Files by tag
 
 #+begin_src emacs-lisp :tangle config-personal.el :results none
+(defun cashpw/org-mem--indexed-org-files (directory &optional recursive)
+  "Return indexed `.org' files in DIRECTORY from `org-mem', or nil.
+Each element is a cons cell (PATH . TRUENAME) where PATH is expanded
+under DIRECTORY and TRUENAME is the key in `org-mem'.
+When RECURSIVE is nil, return only top-level `*.org' files in DIRECTORY.
+Archive files (`*.org_archive' or `*_archive.org') are excluded.
+Return nil if `org-mem' is unavailable or has no indexed files for DIRECTORY."
+  (when (and (stringp directory)
+             (file-directory-p directory)
+             (fboundp 'org-mem-all-file-truenames)
+             (fboundp 'org-mem-entries-in-file))
+    (let* ((dir-expanded (file-name-as-directory (expand-file-name directory)))
+           (dir-true (file-name-as-directory (file-truename directory)))
+           (matches nil))
+      (dolist (truename (org-mem-all-file-truenames))
+        (when (and (string-suffix-p ".org" truename)
+                   (not (string-match-p "_archive\\(\\.org\\)?\\'" truename))
+                   (if recursive
+                       (string-prefix-p dir-true truename)
+                     (string-equal (file-name-directory truename) dir-true)))
+          (let ((rel (file-relative-name truename dir-true)))
+            (push (cons (expand-file-name rel dir-expanded) truename)
+                  matches))))
+      (nreverse matches))))
+
+(defun cashpw/org-mem--file-filetags (file)
+  "Return file-level tags for FILE from `org-mem', or nil."
+  (when-let* ((entry (car (org-mem-entries-in-file file)))
+              (_ (= 0 (org-mem-entry-level entry))))
+    (org-mem-entry-tags-local entry)))
+
+(defun cashpw/org-files-in-directory (directory &optional recursive)
+  "Return `.org' files in DIRECTORY using `org-mem' when populated.
+When RECURSIVE is non-nil, include subdirectories (excluding hidden and
+underscore-prefixed directories). Fall back to filesystem listing when
+`org-mem' has not indexed DIRECTORY yet."
+  (if-let ((indexed (cashpw/org-mem--indexed-org-files directory recursive)))
+      (mapcar #'car indexed)
+    (when (file-directory-p directory)
+      (if recursive
+          (seq-remove
+           (lambda (file) (string-match-p "_archive\\(\\.org\\)?\\'" file))
+           (directory-files-recursively
+            directory
+            "\\.org\\'"
+            nil
+            (lambda (subdir)
+              (let ((name (file-name-nondirectory (directory-file-name subdir))))
+                (not (or (string-prefix-p "." name)
+                         (string-prefix-p "_" name)))))))
+        (seq-remove
+         (lambda (file) (string-match-p "_archive\\(\\.org\\)?\\'" file))
+         (directory-files directory t "\\.org\\'"))))))
+
 (defun cashpw/org-get-filetags (&optional file-path)
   "Return filetags in FILE-PATH."
   (when-let ((file-path (or file-path (buffer-file-name))))
-    (let ((filetag-string
-           (shell-command-to-string
-            (concat
-             (format "rg '^#\\+filetags:' %s" file-path)
-             "| sed 's/.*#+filetags: \\(.*\\)/\\1/'"))))
-      (s-split ":" filetag-string 'omit-nulls))))
+    (if (and (fboundp 'org-mem-file-known-p)
+             (fboundp 'org-mem-entries-in-file)
+             (org-mem-file-known-p file-path))
+        (cashpw/org-mem--file-filetags file-path)
+      (let ((filetag-string
+             (string-trim
+              (shell-command-to-string
+               (concat
+                (format "rg '^#\\+filetags:' %s" (shell-quote-argument file-path))
+                "| sed 's/.*#+filetags: \\(.*\\)/\\1/'")))))
+        (split-string filetag-string ":" t)))))
 
 (defun cashpw/org-files-and-filetags (directory)
   "Return list of org files in DIRECTORY and their filetags."
-  (let ((grep-result
-         ;; Outputs <filepath> <tags>
-         ;; For example: /tmp/foo.org :cats:
-         (shell-command-to-string
-          (concat
-           (format "rg --max-count=1 '^#\\+filetags:' %s/*.org"
-                   (directory-file-name directory))
-           " | sed 's/\\(.*\\):#+filetags: \\(.*\\)/\\1 \\2/'"))))
-    (--map
-     (cl-destructuring-bind
-         (file filetags)
-         (s-split " " it 'omit-nulls)
-       (cons file (s-split ":" filetags 'omit-nulls)))
-     (s-split "\n" grep-result 'omit-nulls))))
+  (if-let ((indexed (cashpw/org-mem--indexed-org-files directory)))
+      (cl-loop for (path . truename) in indexed
+               for tags = (cashpw/org-mem--file-filetags truename)
+               when tags
+               collect (cons path tags))
+    (when (and (file-directory-p directory)
+               (directory-files directory nil "\\.org\\'"))
+      (let ((grep-result
+             ;; Outputs <filepath>\t<tags>
+             ;; For example: /tmp/foo.org\t:cats:
+             (shell-command-to-string
+              (format "rg --with-filename --max-count=1 --max-depth=1 -g '*.org' '^#\\+filetags:' %s | sed 's/\\(.*\\):#+filetags: \\(.*\\)/\\1\t\\2/'"
+                      (shell-quote-argument (directory-file-name directory))))))
+        (cl-loop for line in (split-string grep-result "\n" t)
+                 for parts = (split-string line "\t" t)
+                 when (= (length parts) 2)
+                 collect (cons (car parts)
+                               (split-string (string-trim (cadr parts)) ":" t)))))))
 
 (defun cashpw/org-files-and-filetags-with-tag (tag directory)
   "Return list of org files tagged with TAG in DIRECTORY and their filetags.
 Gracefully returns nil if no org files are found."
-  ;; 1. Guard clause: Only execute if directory exists and contains .org files
-  (when (and (file-directory-p directory)
-             (directory-files directory nil "\\.org\\'"))
-    (let ((grep-result
-           ;; Outputs <filepath>\t<tags>
-           ;; For example: /tmp/foo.org:cats:
-           (shell-command-to-string
-            (format "rg --max-count=1 --max-depth=1 -g '*.org' '^#\\+filetags:.*:%s:' %s | sed 's/\\(.*\\):#+filetags: \\(.*\\)/\\1\t\\2/'"
-                    tag
-                    ;; 2. Secure the directory path against shell injection and spaces
-                    (shell-quote-argument (directory-file-name directory))))))
-      (--map
-       (cl-destructuring-bind
-           (file filetags)
-           ;; 3. Split by literal tab instead of space to handle filenames containing spaces
-           (s-split "\t" it 'omit-nulls)
-         (cons file (s-split ":" filetags 'omit-nulls)))
-       (s-split "\n" grep-result 'omit-nulls)))))
+  (if-let ((indexed (cashpw/org-mem--indexed-org-files directory)))
+      (cl-loop for (path . truename) in indexed
+               for tags = (cashpw/org-mem--file-filetags truename)
+               when (member tag tags)
+               collect (cons path tags))
+    ;; Cold-start or unwatched directory fallback: query disk via rg.
+    (when (and (file-directory-p directory)
+               (directory-files directory nil "\\.org\\'"))
+      (let ((grep-result
+             ;; Outputs <filepath>\t<tags>
+             ;; For example: /tmp/foo.org\t:cats:
+             (shell-command-to-string
+              (format "rg --with-filename --max-count=1 --max-depth=1 -g '*.org' '^#\\+filetags:.*:%s:' %s | sed 's/\\(.*\\):#+filetags: \\(.*\\)/\\1\t\\2/'"
+                      tag
+                      ;; Secure the directory path against shell injection and spaces
+                      (shell-quote-argument (directory-file-name directory))))))
+        (cl-loop for line in (split-string grep-result "\n" t)
+                 for parts = (split-string line "\t" t)
+                 when (= (length parts) 2)
+                 collect (cons (car parts)
+                               (split-string (string-trim (cadr parts)) ":" t)))))))
 
 (defun cashpw/org-files-with-tag (tag directory)
   "Return list of org files in DIRECTORY tagged (filetag) with TAG."
@@ -2042,12 +2023,6 @@ because it's slow."
         (when (or (seq-difference tags original-tags)
                   (seq-difference original-tags tags))
           (apply #'vulpea-buffer-tags-set tags))))))
-
-(defun vulpea-buffer-p ()
-  "Return non-nil if the currently visited buffer is a note."
-  (and buffer-file-name
-       (string-prefix-p (expand-file-name (file-name-as-directory org-roam-directory))
-                        (file-name-directory buffer-file-name))))
 #+end_src
 *** Private note mode
 
@@ -2088,23 +2063,6 @@ because it's slow."
          'line-number
          :foreground "#FFFFFF"
          :background cashpw/notes-background-color--public)))
-
-(defun cashpw/notes-public-p (&optional file-path-or-buffer)
-  "Return non-nil if FILE-PATH-OR-BUFFER has a \"public\" filetag.
-TODO"
-  (with-current-buffer (or (and (stringp file-path-or-buffer)
-                                (find-file-noselect file-path-or-buffer))
-                           (and (bufferp file-path-or-buffer)
-                                file-path-or-buffer)
-                           (current-buffer))
-    (and (derived-mode-p 'org-mode)
-         (buffer-file-name)
-         (f-child-of-p (buffer-file-name) cashpw/path--notes-dir)
-         (member
-          "public"
-          (save-excursion
-            (goto-char (point-min))
-            (org-node-get-tags-here))))))
 
 (defun cashpw/buffers-with-minor-mode (mode)
   "Return a list of buffers where minor mode MODE is active."
@@ -2167,15 +2125,6 @@ TODO"
 #+end_src
 
 #+begin_src emacs-lisp :tangle config-personal.el :results none
-(defun cashpw/get-org-id-links ()
-  "Return a list of all 'id' link paths in the current buffer."
-  (let ((matches '()))
-    (save-excursion
-      (goto-char (point-min))
-      (while (re-search-forward "\\[\\[id:\\([^]\\[]+\\)" nil t)
-        (push (match-string-no-properties 1) matches)))
-    (nreverse matches)))
-
 (defun cashpw/notes--public-font-lock-keyword (id)
   "Return font-lock-keyword for ID."
   `(,(format "\\[\\[id:%s\\]\\[[^]]*\\]\\]" id) 0 'cashpw/notes-public-face t))

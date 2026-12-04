@@ -733,15 +733,24 @@ Invokes SUCCESS on success."
    :desc "majutsu" :n "j" #'majutsu)
   (:prefix
    ("l")
+   ;; Note: "j" is intentionally left unbound here for optional local overlays.
    :desc "Send (C-u: no prompt)"
    :n
    "l"
    #'cashpw/gptel-send
+   :desc "Chat buffer"
+   :n
+   "g"
+   #'gptel
+   :desc "Preset"
+   :n
+   "P"
+   #'gptel-preset
    :desc "Rewrite"
    :n
    "w"
    #'gptel-rewrite
-   :desc "Model"
+   :desc "Backend:model (C-u: local)"
    :n
    "m"
    #'cashpw/gptel-set-model
@@ -1449,11 +1458,238 @@ Skip obvious trivia already implied by my prompt, and wait for my answers before
   :group 'cashpw
   :type 'string)
 
+(defcustom cashpw/gptel-skip-auto-prompt-backend-types nil
+  "Backend struct types that manage their own base instructions and skip `llm-prompts-select-prompt'."
+  :group 'cashpw
+  :type '(repeat symbol))
+
+(defun cashpw/gptel--preset-backend (preset &optional visited)
+  "Resolve `:backend' from gptel PRESET (following `:parents'), or nil.
+VISITED guards against cyclic `:parents' declarations."
+  (when (and preset (not (memq preset visited)))
+    (when-let* ((spec (and (fboundp 'gptel-get-preset)
+                           (gptel-get-preset preset))))
+      (let* ((seen (cons preset visited))
+             (raw (plist-get spec :backend))
+             (backend (cond
+                       ((stringp raw)
+                        (and (fboundp 'gptel-get-backend)
+                             (gptel-get-backend raw)))
+                       ((and raw (not (consp raw))) raw))))
+        (or backend
+            (let ((parent-backend nil))
+              (dolist (parent (ensure-list (plist-get spec :parents)))
+                (when-let* ((resolved (cashpw/gptel--preset-backend parent seen)))
+                  (setq parent-backend resolved)))
+              parent-backend))))))
+
+(defun cashpw/gptel--inline-preset-backend ()
+  "Return backend from any `@preset' token in the pending user prompt, or nil."
+  (when (and (bound-and-true-p gptel--known-presets)
+             (fboundp 'gptel-get-preset))
+    (require 'text-property-search nil t)
+    (save-excursion
+      (let* ((limit (if (use-region-p) (region-end) (point)))
+             (topic-start
+              (and (derived-mode-p 'org-mode)
+                   (fboundp 'gptel-org--get-topic-start)
+                   (gptel-org--get-topic-start)))
+             (start (if (use-region-p)
+                        (region-beginning)
+                      (max (or topic-start (point-min))
+                           (if-let* (((fboundp 'text-property-search-backward))
+                                     (match (text-property-search-backward 'gptel nil nil)))
+                               (prop-match-end match)
+                             (point-min)))))
+             (found nil))
+        (goto-char start)
+        (while (re-search-forward "@\\([^[:space:]]+\\)\\_>" limit t)
+          (when (or (= (match-beginning 0) start)
+                    (memq (char-syntax (char-before (match-beginning 0))) '(32 62)))
+            (let* ((name (match-string-no-properties 1))
+                   (sym (or (and (gptel-get-preset (intern-soft name))
+                                 (intern-soft name))
+                            (and (gptel-get-preset name) name))))
+              (when-let* ((backend (cashpw/gptel--preset-backend sym)))
+                (setq found backend)))))
+        found))))
+
+(defun cashpw/gptel--effective-backend ()
+  "Return the `gptel-backend' that will handle a request at point.
+Resolves Org `GPTEL_PRESET' and `GPTEL_BACKEND' properties (when in
+`org-mode') and inline `@preset' tokens, falling back to `gptel-backend'."
+  (let ((backend (bound-and-true-p gptel-backend)))
+    (when (and (derived-mode-p 'org-mode)
+               (require 'gptel-org nil t)
+               (fboundp 'gptel-org--entry-properties))
+      (pcase-let ((`(,presets ,_sys ,org-backend . ,_)
+                   (gptel-org--entry-properties)))
+        (dolist (preset presets)
+          (when-let* ((preset-backend (cashpw/gptel--preset-backend preset)))
+            (setq backend preset-backend)))
+        (when org-backend
+          (setq backend org-backend))))
+    (or (cashpw/gptel--inline-preset-backend) backend)))
+
+(defun cashpw/gptel-skip-auto-prompt-p (&optional backend)
+  "Return non-nil when BACKEND (default effective backend) skips auto-prompting.
+Checks whether BACKEND matches any struct type in
+`cashpw/gptel-skip-auto-prompt-backend-types'."
+  (when-let* ((target (or backend (cashpw/gptel--effective-backend))))
+    (cl-some (lambda (type)
+               (or (eq (type-of target) type)
+                   (and (cl-find-class type)
+                        (cl-typep target type))))
+             cashpw/gptel-skip-auto-prompt-backend-types)))
+
+(defun cashpw/gptel-send (&optional prompt)
+  "Invoke `gptel-send' with PROMPT, skipping auto-prompt on self-managed backends.
+With interactive prefix arg, send with an empty system prompt instead of
+running `llm-prompts-select-prompt'.  When the effective backend matches
+`cashpw/gptel-skip-auto-prompt-backend-types', skip `llm-prompts-select-prompt'
+and leave `gptel-system-prompt' unchanged unless an explicit PROMPT is given."
+  (interactive
+   (progn
+     (require 'gptel)
+     (list (cond
+            (current-prefix-arg "")
+            ((cashpw/gptel-skip-auto-prompt-p) :preserve)
+            (t (llm-prompts-select-prompt))))))
+  (require 'gptel)
+  (let ((current-prefix-arg nil))
+    (if (or (eq prompt :preserve)
+            (and (null prompt) (cashpw/gptel-skip-auto-prompt-p)))
+        (gptel-send)
+      (let ((gptel-system-prompt (or prompt (llm-prompts-select-prompt))))
+        (gptel-send)))))
+
+(defun cashpw/gptel-strip-rewrite-fences (beg end)
+  "Strip a lone outer Markdown code fence between BEG and END in `prog-mode'.
+Intended for `gptel-post-rewrite-functions'.  Does nothing outside
+`prog-mode' so Org `#+begin_src' blocks and prose buffers stay intact."
+  (when (and (derived-mode-p 'prog-mode) (< beg end))
+    (save-excursion
+      (save-restriction
+        (narrow-to-region beg end)
+        (let ((has-trailing-nl (eq (char-before (point-max)) ?\n)))
+          (goto-char (point-min))
+          (skip-chars-forward "\r\n")
+          (while (and (not (eobp)) (looking-at "[ \t]*\r?\n"))
+            (forward-line 1))
+          (when (looking-at "[ \t]*\\(`\\{3,\\}\\)[^`\r\n]*\r?\n")
+            (let ((fence (match-string-no-properties 1))
+                  (body-beg (match-end 0)))
+              (goto-char (point-max))
+              (skip-chars-backward " \t\r\n")
+              (let ((close-eol (point)))
+                (beginning-of-line)
+                (let ((close-bol (point))
+                      (close-re (concat "\\`[ \t]*" (regexp-quote fence) "[ \t]*\\'")))
+                  (when (and (>= close-bol body-beg)
+                             (string-match-p
+                              close-re
+                              (buffer-substring-no-properties close-bol close-eol)))
+                    ;; Keep multi-block responses untouched when an inner fence exists.
+                    (goto-char body-beg)
+                    (unless (re-search-forward
+                             (concat "^[ \t]*" (regexp-quote fence) "[ \t]*$")
+                             close-bol t)
+                      (let* ((body-end
+                              (cond
+                               ((= body-beg close-bol) body-beg)
+                               (has-trailing-nl close-bol)
+                               ((eq (char-before close-bol) ?\n)
+                                (if (and (> (- close-bol 2) body-beg)
+                                         (eq (char-before (1- close-bol)) ?\r))
+                                    (- close-bol 2)
+                                  (1- close-bol)))
+                               (t close-bol)))
+                             (body (buffer-substring-no-properties body-beg body-end)))
+                        (delete-region (point-min) (point-max))
+                        (insert body)))))))))))))
+
+(defun cashpw/gptel-quick-no-max-tokens (orig-fn &rest args)
+  "Run `gptel-quick' without its small `gptel-max-tokens' cap.
+Thinking models count internal reasoning tokens against `maxOutputTokens',
+so upstream's ~95-token cap truncates short summaries."
+  (let ((orig-request (symbol-function 'gptel-request)))
+    (cl-letf (((symbol-function 'gptel-request)
+               (lambda (&rest req-args)
+                 (let ((gptel-max-tokens nil))
+                   (apply orig-request req-args)))))
+      (apply orig-fn args))))
+
+(defun cashpw/gptel-quick-buffer ()
+  "Summarize the entire current buffer via `gptel-quick'."
+  (interactive)
+  (require 'gptel-quick)
+  (gptel-quick (buffer-substring-no-properties (point-min) (point-max))))
+
+(defun cashpw/gptel--model-candidates ()
+  "Return list of `(\"Backend:model\" BACKEND MODEL)' across `gptel--known-backends'."
+  (cl-loop
+   for (name . backend) in gptel--known-backends
+   nconc (cl-loop for model in (gptel-backend-models backend)
+                  collect (list (concat name ":" (gptel--model-name model))
+                                backend model))))
+
+(defun cashpw/gptel-set-model (backend model &optional local-p)
+  "Atomically set `gptel-backend' to BACKEND and `gptel-model' to MODEL.
+By default updates global defaults and clears buffer-local overrides in the
+current buffer.  With prefix argument LOCAL-P, sets both buffer-locally."
+  (interactive
+   (progn
+     (require 'gptel)
+     (let* ((models-alist (cashpw/gptel--model-candidates))
+            (_ (unless models-alist
+                 (user-error "No gptel backends or models registered")))
+            (current (when (and gptel-backend gptel-model)
+                       (concat (gptel-backend-name gptel-backend) ":"
+                               (gptel--model-name gptel-model))))
+            (completion-extra-properties
+             `(:group-function
+               ,(lambda (cand transform)
+                  (if transform
+                      cand
+                    (when-let* ((entry (assoc cand models-alist)))
+                      (gptel-backend-name (nth 1 entry)))))
+               :annotation-function
+               ,(lambda (cand)
+                  (when-let* ((model (nth 2 (assoc cand models-alist)))
+                              ((symbolp model))
+                              (desc (get model :description)))
+                    (concat (propertize " " 'display '(space :align-to 40))
+                            (truncate-string-to-width desc 70 nil nil t))))))
+            (choice (completing-read
+                     (format "Select %s backend:model (currently %s): "
+                             (if current-prefix-arg "buffer-local" "default")
+                             (or current "none"))
+                     models-alist nil t nil nil current))
+            (selected (cdr (assoc choice models-alist))))
+       (list (car selected) (cadr selected) current-prefix-arg))))
+  (require 'gptel)
+  (if local-p
+      (setq-local gptel-backend backend
+                  gptel-model model)
+    (kill-local-variable 'gptel-backend)
+    (kill-local-variable 'gptel-model)
+    (setq-default gptel-backend backend
+                  gptel-model model))
+  (when (bound-and-true-p gptel-mode)
+    (run-hooks 'gptel-refresh-buffer-hook)
+    (force-mode-line-update))
+  (message "gptel (%s): %s:%s"
+           (if local-p "buffer-local" "default")
+           (gptel-backend-name backend)
+           (gptel--model-name model)))
+
 (use-package!
  gptel
  :custom
  (gptel-default-mode 'org-mode)
  (gptel-track-media t)
+ (gptel-include-reasoning 'ignore)
+ (gptel-org-branching-context nil)
 
  :config
  (setq-default
@@ -1470,17 +1706,19 @@ Skip obvious trivia already implied by my prompt, and wait for my answers before
       nil (cashpw/machine-p 'personal-phone)))
    :stream t)
   gptel-model cashpw/llm-model-small
-  gptel-tools '()
-  ;; (list
-  ;;              (gptel-make-tool
-  ;;                    :name "cashpw_log"
-  ;;                    :description "Custom logging fucntion."
-  ;;                    :function (lambda (text)
-  ;;                                (cashpw/log text))
-  ;;                    :args '((:name "text"
-  ;;                             :type string
-  ;;                             :description "The text to log."))))
-  )
+  gptel-tools '())
+
+ (gptel-make-preset 'gemini-fast
+   :description "Fast direct Gemini Flash (no tools)"
+   :backend "Gemini"
+   :model 'gemini-flash-latest
+   :tools nil)
+
+ (gptel-make-preset 'gemini-pro
+   :description "Direct Gemini Pro (no tools)"
+   :backend "Gemini"
+   :model 'gemini-pro-latest
+   :tools nil)
 
  (defun gptel-mode-line--indicator (mode)
    "Return indicator string for MODE."
@@ -1518,16 +1756,7 @@ Skip obvious trivia already implied by my prompt, and wait for my answers before
    "Add glob of files matched by PATTERN."
    (interactive "sPattern: ")
    (dolist (file (f-glob pattern))
-     (gptel-context-add-file file)))
-
- (defun cashpw/gptel-send (prompt)
-   "Invoke `gptel-send' with specific PROMPT.
-With interactive prefix arg, send with an empty system prompt instead of
-running `llm-prompts-select-prompt'."
-   (interactive (list (if current-prefix-arg "" (llm-prompts-select-prompt))))
-   (let ((current-prefix-arg nil)
-         (gptel-system-prompt prompt))
-     (gptel-send))))
+     (gptel-context-add-file file))))
 
 (use-package!
  gptel-quick
@@ -1536,64 +1765,16 @@ running `llm-prompts-select-prompt'."
  (setq
   gptel-quick-system-message
   (lambda (count) (format llm-prompts-prompt--summarize-short count))
-  gptel-quick-backend gptel-backend
   ;; gptel-quick-display nil
   gptel-quick-display 'posframe
   gptel-quick-timeout 60
-  gptel-quick-word-count 35
-  gptel-quick-model 'gemini-flash-latest)
-
- (defun cashpw/gptel-quick-buffer ()
-   (gptel-quick (buffer-substring-no-properties (point-min) (point-max))))
-
- (defun gptel-quick (query-text &optional count)
-   "Explain or summarize region or thing at point with an LLM.
-
-QUERY-TEXT is the text being explained.  COUNT is the approximate
-word count of the response."
-   (interactive (list
-                 (cond
-                  ((use-region-p)
-                   (buffer-substring-no-properties
-                    (region-beginning) (region-end)))
-                  ((and (derived-mode-p 'pdf-view-mode)
-                        (pdf-view-active-region-p))
-                   (mapconcat #'identity (pdf-view-active-region-text) "\n\n"))
-                  (t
-                   (thing-at-point 'sexp)))
-                 current-prefix-arg))
-
-   (when (xor gptel-quick-backend gptel-quick-model)
-     (error
-      "gptel-quick-backend and gptel-quick-model must be both set or unset"))
-
-   (let* ((count (or count gptel-quick-word-count))
-          ;; (gptel-max-tokens (floor (+ (sqrt (length query-text))
-          ;;                             (* count 2.5))))
-          (gptel-use-curl)
-          (gptel-use-context (and gptel-quick-use-context 'system))
-          (gptel-backend (or gptel-quick-backend gptel-backend))
-          (gptel-model (or gptel-quick-model gptel-model)))
-     (gptel-request
-      query-text
-      :system (funcall gptel-quick-system-message count)
-      :context
-      (list
-       query-text count
-       (posn-at-point (and (use-region-p) (region-beginning))))
-      :callback #'gptel-quick--callback-posframe))))
-
-(defun cashpw/gptel-set-model (model)
-  "Set `gptel-model' to MODEL."
-  (interactive (list
-                (cdr
-                 (assoc
-                  (completing-read (format "Select model (currently %s): "
-                                           gptel-model)
-                                   cashpw/llm-models
-                                   nil t)
-                  cashpw/llm-models))))
-  (setq gptel-model model))
+  gptel-quick-word-count 35)
+ (if-let* ((gemini (gptel-get-backend "Gemini")))
+     (setq gptel-quick-backend gemini
+           gptel-quick-model 'gemini-flash-latest)
+   (setq gptel-quick-backend nil
+         gptel-quick-model nil))
+ (advice-add 'gptel-quick :around #'cashpw/gptel-quick-no-max-tokens))
 
 (defun cashpw/gptel-abort ()
   "Abort any active `gptel' request in current buffer, falling back to `gptel-curl'."
@@ -1622,6 +1803,7 @@ word count of the response."
 
 (after! gptel
   (add-hook 'gptel-rewrite-directives-hook #'cashpw-agent-notes-rewrite-directive)
+  (add-hook 'gptel-post-rewrite-functions #'cashpw/gptel-strip-rewrite-fences)
   (cl-defmethod gptel--request-data :around ((backend gptel-gemini) prompts)
     "Add search ability ONLY if no other tools are active to avoid API errors."
     (let* ((data (cl-call-next-method)))

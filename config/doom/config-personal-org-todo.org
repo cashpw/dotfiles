@@ -14,7 +14,6 @@ I use a numeric scale for priorities rather than the default alphabetic.
 
 #+begin_src emacs-lisp :tangle config-personal.el :results none
 (after! org
-  :config
   (setq
    org-priority-highest 0
    org-priority-default 2
@@ -24,14 +23,15 @@ I use a numeric scale for priorities rather than the default alphabetic.
 ** Schedule and deadline
 
 #+begin_src emacs-lisp :tangle config-personal.el :results none
-(defun cashpw/org-schedule-remove-unscheduled (arg _)
-  "Remove the \"unscheduled\" tag from scheduled headings unless ARG is (4), ignoring _."
+(defun cashpw/org-schedule-remove-unscheduled (arg &optional _time)
+  "Remove the \"unscheduled\" tag unless ARG is (4)."
   ;; Do not message if the intent was to *remove* the schedule.
   (unless (equal arg '(4))
     (save-excursion
       (org-back-to-heading t)
       (when (org-get-scheduled-time (point))
-        (org-set-tags (seq-difference (org-get-tags nil 'local) '("unscheduled")))))))
+        (org-set-tags
+         (remove "unscheduled" (org-get-tags nil 'local)))))))
 
 (advice-add 'org-schedule :after #'cashpw/org-schedule-remove-unscheduled)
 #+end_src
@@ -40,7 +40,6 @@ I use a numeric scale for priorities rather than the default alphabetic.
 
 #+begin_src emacs-lisp :tangle config-personal.el :results none
 (after! org
-  :config
   (setq
    org-todo-keywords '((sequence
                         ;; A task that needs doing & is ready to do
@@ -64,7 +63,8 @@ I use a numeric scale for priorities rather than the default alphabetic.
                         "MOVE(m)"
                         ;; Task was rescheduled
                         "RESCHEDULE(_)"
-                        ;; Task was cancelled, aborted, or is no longer applicable
+                        ;; Task was cancelled, aborted, or is no longer
+                        ;; applicable
                         "KILL(k)")
                        (sequence
                         ;; A task that needs doing
@@ -90,12 +90,9 @@ I use a numeric scale for priorities rather than the default alphabetic.
 
 #+begin_src emacs-lisp :tangle config-personal.el :results none
 (defun cashpw/org--on-state-change-to-inprogress ()
-  "Things to do when I mark a headline as inprogress."
-  (when (not (cashpw/org-categorized-p))
-    (org-set-property "CATEGORY" (org-read-property-value "CATEGORY")))
-  ;; Commented out because this is handed by the specific run-on-todo-... functions
-  ;; (org-clock-in)
-  )
+  "Set the CATEGORY property if the current headline is uncategorized."
+  (unless (cashpw/org-categorized-p)
+    (org-set-property "CATEGORY" (org-read-property-value "CATEGORY"))))
 (defun run-on-todo-state-change--INPROGRESS ()
   "Handle inprogress behavior."
   (cashpw/org--on-state-change-to-inprogress)
@@ -147,19 +144,18 @@ Record the current time when marking a heading as done.
 
 #+begin_src emacs-lisp :tangle config-personal.el :results none
 (after! org
-  :config
   (setq
    org-log-done 'time))
 #+end_src
 
-There are three types of actions which can occur when I mark a =TODO= item as done. They have a precedence and I've listed them in that order.
+There are four types of actions which can occur when I mark a =TODO= item as done. They have a precedence and I've listed them in that order.
 
 1. =noop=: The item remains (1) in the same file and (2) as a =TODO=.
 2. =keep=: The item remains in the same file and the =TODO= state changes to, e.g., =DONE=.
 3. =delete=: Delete the item.
 4. =archive= (default action): Archive the item.
 
-The return value of hooks determine the action we take. All =noop= hooks must return nil before we consider cutting the entry. Likewise, all =cut= hooks must return nil before we archive the entry.
+=cashpw/org-mode-on-done--execute-action= evaluates =cashpw/org-mode-on-done--noop-p=, =cashpw/org-mode-on-done--keep-p=, and =cashpw/org-mode-on-done--delete-p= in precedence order before defaulting to archiving.
 
 #+begin_src emacs-lisp :tangle config-personal.el :results none
 (defgroup cashpw/org-mode-on-done nil
@@ -169,9 +165,9 @@ The return value of hooks determine the action we take. All =noop= hooks must re
 
 #+begin_src emacs-lisp :tangle config-personal.el :results none
 (defun run-on-todo-state-change--DONE ()
-  "Handle non-destructive state changes for DONE."
+  "Clock out, complete linked Asana task, and reschedule repeater for DONE."
   (org-clock-out-if-current)
-  (when-let (asana-id (org-entry-get nil "ASANA_ID"))
+  (when-let* ((asana-id (org-entry-get nil "ASANA_ID")))
     (asana-task-complete (string-trim-left asana-id ".+-")))
   (repeat-todo--reschedule (point)))
 #+end_src
@@ -185,22 +181,22 @@ The return value of hooks determine the action we take. All =noop= hooks must re
   :type 'string)
 
 (defcustom cashpw/org-mode-on-done--property--noop "noop"
-  "No-op."
+  "Property value of `cashpw/org-mode-on-done--property-name' to noop on DONE."
   :group 'cashpw/org-mode-on-done
   :type 'string)
 
 (defcustom cashpw/org-mode-on-done--property--keep "keep"
-  "Keep"
+  "Property value of `cashpw/org-mode-on-done--property-name' to keep on DONE."
   :group 'cashpw/org-mode-on-done
   :type 'string)
 
 (defcustom cashpw/org-mode-on-done--property--delete "delete"
-  "Delete."
+  "Value of `cashpw/org-mode-on-done--property-name' to delete on DONE."
   :group 'cashpw/org-mode-on-done
   :type 'string)
 
 (defun cashpw/org-mode-on-done--property-value-equals-p (expected-value)
-  "Return non-nil if the heading's `cashpw/org-mode-on-done--property-name' is EXPECTED-VALUE."
+  "Return non-nil if the on-done property at point equals EXPECTED-VALUE."
   (let ((actual-value (org-entry-get
                        (point)
                        cashpw/org-mode-on-done--property-name
@@ -220,17 +216,14 @@ The return value of hooks determine the action we take. All =noop= hooks must re
 
 (defun cashpw/org-mode-on-done--noop-filetag-p ()
   "Return non-nil if current file has a no-op filetag."
-  (>
-   (length
-    (-intersection
-     cashpw/org-mode-on-done--noop-filetags
-     (org-extras-get-inbuffer-option "filetags")))
-   0))
+  (-intersection
+   cashpw/org-mode-on-done--noop-filetags
+   (org-extras-get-inbuffer-option "filetags")))
 
 (defun cashpw/org-mode-on-done--noop-p ()
   "Return non-nil if we should noop the current entry."
-  (or (org-get-repeat)
-      (cashpw/org-mode-on-done--property-value-equals-p cashpw/org-mode-on-done--property--noop)
+  (or (cashpw/org-mode-on-done--property-value-equals-p
+       cashpw/org-mode-on-done--property--noop)
       (cashpw/org-mode-on-done--noop-filetag-p)))
 
 (defun cashpw/org-mode-on-done--noop ()
@@ -242,10 +235,9 @@ The return value of hooks determine the action we take. All =noop= hooks must re
 
 #+begin_src emacs-lisp :tangle config-personal.el :results none
 (defcustom cashpw/org-mode-on-done--keep-file-paths
-  (append
-   `(,(s-lex-format "${cashpw/path--notes-dir}/journal-2024.org")
-     ,(s-lex-format "${cashpw/path--notes-dir}/retrospective-2024.org")))
-  "TODOs in these files will be keep by default."
+  (list (s-lex-format "${cashpw/path--notes-dir}/journal-2024.org")
+        (s-lex-format "${cashpw/path--notes-dir}/retrospective-2024.org"))
+  "File paths in which completed TODOs are kept by default."
   :group 'cashpw/org-mode-on-done
   :type '(repeat string))
 
@@ -255,23 +247,21 @@ The return value of hooks determine the action we take. All =noop= hooks must re
           cashpw/org-mode-on-done--keep-file-paths))
 
 (defcustom cashpw/org-mode-on-done--keep-filetags
-  '("keep_on_done")
+  '("keep_on_done" "journal" "person" "pet" "decision" "project")
   "Filetags for which we should keep on done."
   :group 'cashpw/org-mode-on-done
   :type '(repeat string))
 
 (defun cashpw/org-mode-on-done--keep-filetag-p ()
   "Return non-nil if current file has a keep filetag."
-  (>
-   (length
-    (-intersection
-     cashpw/org-mode-on-done--keep-filetags
-     (org-extras-get-inbuffer-option "filetags")))
-   0))
+  (-intersection
+   cashpw/org-mode-on-done--keep-filetags
+   (org-extras-get-inbuffer-option "filetags")))
 
 (defun cashpw/org-mode-on-done--keep-p ()
   "Return non-nil if we should keep the current entry."
-  (or (cashpw/org-mode-on-done--property-value-equals-p cashpw/org-mode-on-done--property--keep)
+  (or (cashpw/org-mode-on-done--property-value-equals-p
+       cashpw/org-mode-on-done--property--keep)
       (cashpw/org-mode-on-done--keep-filetag-p)
       (cashpw/org-mode-on-done--keep-file-p)))
 
@@ -291,15 +281,15 @@ The return value of hooks determine the action we take. All =noop= hooks must re
 
 (defun cashpw/org-mode-on-done--delete-filetag-p ()
   "Return non-nil if current file has a delete filetag."
-  (> (length
-      (-intersection
-       cashpw/org-mode-on-done--delete-filetags
-       (org-extras-get-inbuffer-option "filetags")))
-     0))
+  (-intersection
+   cashpw/org-mode-on-done--delete-filetags
+   (org-extras-get-inbuffer-option "filetags")))
 
 (defun cashpw/org-mode-on-done--delete-p ()
   "Return non-nil if we should delete the current entry."
-  (cashpw/org-mode-on-done--delete-filetag-p))
+  (or (cashpw/org-mode-on-done--property-value-equals-p
+       cashpw/org-mode-on-done--property--delete)
+      (cashpw/org-mode-on-done--delete-filetag-p)))
 
 (defun cashpw/org-mode-on-done--delete ()
   "Handle delete decision."
@@ -310,7 +300,6 @@ The return value of hooks determine the action we take. All =noop= hooks must re
 
 #+begin_src emacs-lisp :tangle config-personal.el :results none
 (after! org
-  :config
   (add-hook! 'org-after-todo-state-change-hook
              ;; run-on-todo-state-change must be first
              #'run-on-todo-state-change))
@@ -319,91 +308,744 @@ The return value of hooks determine the action we take. All =noop= hooks must re
 ** Post-TODO Synchronous Actions
 
 #+begin_src emacs-lisp :tangle config-personal.el :results none
-(defvar cashpw/org-in-agenda-todo nil
+(defvar cashpw/org-mode-on-done--in-agenda-todo nil
   "Dynamically bound to non-nil when executing inside `org-agenda-todo'.")
 
 (defun cashpw/org-mode-on-done--execute-action (&optional from-agenda)
-  "Execute archive, delete, keep, or noop action on the heading at point.
+  "Cut KILL subtrees or execute the configured on-done action for DONE headings.
 If FROM-AGENDA is non-nil, remove matching entries from the agenda view."
   (let ((state (org-get-todo-state)))
     (cond
      ((equal state "KILL")
-      (when from-agenda
+      (when (and from-agenda
+                 (buffer-live-p
+                  (get-buffer (bound-and-true-p org-agenda-buffer-name))))
         (org-remove-subtree-entries-from-agenda))
       (org-back-to-heading t)
       (org-cut-subtree))
      ((equal state "DONE")
       (cond
        ((cashpw/org-mode-on-done--noop-p)
-        (cashpw/org-mode-on-done--noop))
+        (cashpw/org-mode-on-done--noop)
+        (when from-agenda
+          (let ((agenda-buf
+                 (get-buffer (bound-and-true-p org-agenda-buffer-name))))
+            (when (and agenda-buf (buffer-live-p agenda-buf))
+              (org-back-to-heading t)
+              (let ((newhead (org-get-heading))
+                    (hdmarker (point-marker)))
+                (with-current-buffer agenda-buf
+                  (org-agenda-change-all-lines newhead hdmarker 'fixface)))))))
        ((cashpw/org-mode-on-done--keep-p)
         (cashpw/org-mode-on-done--keep))
        ((cashpw/org-mode-on-done--delete-p)
-        (when from-agenda
+        (when (and from-agenda
+                   (buffer-live-p
+                    (get-buffer (bound-and-true-p org-agenda-buffer-name))))
           (org-remove-subtree-entries-from-agenda))
         (org-back-to-heading t)
-        (org-cut-subtree))
+        (cashpw/org-mode-on-done--delete))
        (t
-        (when from-agenda
+        (when (and from-agenda
+                   (buffer-live-p
+                    (get-buffer (bound-and-true-p org-agenda-buffer-name))))
           (org-remove-subtree-entries-from-agenda))
         (org-back-to-heading t)
         (let ((org-archive-from-agenda from-agenda))
           (org-archive-subtree-default))))))))
 
-(defun cashpw/org-handle-post-todo-direct ()
+(defun cashpw/org-todo--dispatch-post-action (marker &optional from-agenda
+                                                     agenda-bufname)
+  "Dispatch post-todo actions for heading at MARKER.
+If FROM-AGENDA is non-nil, coordinate with agenda using AGENDA-BUFNAME."
+  (when-let* ((buf (and (markerp marker) (marker-buffer marker)))
+              ((buffer-live-p buf))
+              (pos (marker-position marker)))
+    (with-current-buffer buf
+      (org-with-wide-buffer
+        (goto-char marker)
+        (when (and (bound-and-true-p org-log-setup)
+                   (not (eq org-log-note-how 'note)))
+          (org-add-log-note))
+        (let ((state (org-get-todo-state)))
+          (when (or (equal state "DONE") (equal state "KILL"))
+            (if (and (bound-and-true-p org-log-setup)
+                     (eq org-log-note-how 'note))
+                (let* ((target-marker (copy-marker marker))
+                       (agenda-buf (or agenda-bufname
+                                       (bound-and-true-p
+                                        org-agenda-buffer-name)))
+                       (cleanup-fn nil)
+                       (deferred-fn nil)
+                       (note-stored-fn nil)
+                       (setup-fn nil))
+                  (setq cleanup-fn
+                        (lambda ()
+                          (remove-hook 'post-command-hook cleanup-fn)
+                          (remove-hook 'org-log-buffer-setup-hook setup-fn)
+                          (remove-hook 'org-after-note-stored-hook
+                                       note-stored-fn)
+                          (when (markerp target-marker)
+                            (set-marker target-marker nil))))
+                  (setq deferred-fn
+                        (lambda ()
+                          (remove-hook 'post-command-hook deferred-fn)
+                          (when-let* ((b (and (markerp target-marker)
+                                              (marker-buffer target-marker)))
+                                      ((buffer-live-p b))
+                                      (p (marker-position target-marker)))
+                            (with-current-buffer b
+                              (org-with-wide-buffer
+                                (goto-char target-marker)
+                                (let ((org-agenda-buffer-name agenda-buf))
+                                  (cashpw/org-mode-on-done--execute-action
+                                   from-agenda))))
+                            (set-marker target-marker nil))))
+                  (setq setup-fn
+                        (lambda ()
+                          (remove-hook 'org-log-buffer-setup-hook setup-fn)
+                          (let ((orig-finish org-finish-function))
+                            (setq-local
+                             org-finish-function
+                             (lambda ()
+                               (unwind-protect
+                                   (funcall orig-finish)
+                                 (when org-note-abort
+                                   (funcall cleanup-fn)))))
+                            (add-hook 'kill-buffer-hook
+                                      (lambda ()
+                                        (if org-note-abort
+                                            (funcall cleanup-fn)
+                                          (add-hook 'post-command-hook
+                                                    cleanup-fn)))
+                                      nil t))))
+                  (setq note-stored-fn
+                        (lambda ()
+                          (remove-hook 'post-command-hook cleanup-fn)
+                          (remove-hook 'org-log-buffer-setup-hook setup-fn)
+                          (remove-hook 'org-after-note-stored-hook
+                                       note-stored-fn)
+                          (add-hook 'post-command-hook deferred-fn)))
+                  (add-hook 'org-log-buffer-setup-hook setup-fn)
+                  (add-hook 'org-after-note-stored-hook note-stored-fn))
+              (let ((org-agenda-buffer-name
+                     (or agenda-bufname
+                         (bound-and-true-p org-agenda-buffer-name))))
+                (cashpw/org-mode-on-done--execute-action from-agenda)))))))))
+
+(defun cashpw/org-mode-on-done--handle-post-todo-direct ()
   "Handle post-todo action for direct buffer calls to `org-todo'."
-  (when (and (bound-and-true-p org-log-setup)
-             (not (eq org-log-note-how 'note)))
-    (org-add-log-note))
-  (let ((state (org-get-todo-state)))
-    (when (or (equal state "DONE") (equal state "KILL"))
-      (if (and (bound-and-true-p org-log-setup)
-               (eq org-log-note-how 'note))
-          (letrec ((note-stored-fn
-                    (lambda ()
-                      (remove-hook 'org-after-note-stored-hook note-stored-fn)
-                      (cashpw/org-mode-on-done--execute-action nil))))
-            (add-hook 'org-after-note-stored-hook note-stored-fn))
-        (cashpw/org-mode-on-done--execute-action nil)))))
+  (cashpw/org-todo--dispatch-post-action (point-marker) nil))
 
 (defun cashpw/org-todo--post-action-advice (orig-fun &rest args)
-  "Advise `org-todo' to safely execute post-done actions outside `org-todo'."
+  "Advise `org-todo' to safely execute post-done actions outside `org-todo'.
+Execute ORIG-FUN with ARGS and dispatch post-todo actions when appropriate."
   (let ((res (apply orig-fun args)))
-    (unless cashpw/org-in-agenda-todo
-      (cashpw/org-handle-post-todo-direct))
+    (when (and (not cashpw/org-mode-on-done--in-agenda-todo)
+               org-after-todo-state-change-hook)
+      (let ((cashpw/org-mode-on-done--in-agenda-todo t))
+        (cashpw/org-mode-on-done--handle-post-todo-direct)))
     res))
 (advice-add 'org-todo :around #'cashpw/org-todo--post-action-advice)
 
 (defun cashpw/org-agenda-todo--post-action-advice (orig-fun &rest args)
-  "Advise `org-agenda-todo' to coordinate agenda updates with post-done actions."
-  (let* ((cashpw/org-in-agenda-todo t)
-         (agenda-bufname (buffer-name (or (get-buffer (bound-and-true-p org-agenda-buffer-name))
-                                          (current-buffer))))
-         (marker (org-get-at-bol 'org-marker))
-         (buffer (and marker (marker-buffer marker)))
-         (pos (and marker (marker-position marker))))
-    (apply orig-fun args)
-    (when (and buffer (buffer-live-p buffer) pos)
-      (with-current-buffer buffer
-        (org-with-wide-buffer
-         (goto-char pos)
-         (when (and (bound-and-true-p org-log-setup)
-                    (not (eq org-log-note-how 'note)))
-           (org-add-log-note))
-         (let ((state (org-get-todo-state)))
-           (when (or (equal state "DONE") (equal state "KILL"))
-             (let ((org-agenda-buffer-name agenda-bufname))
-               (if (and (bound-and-true-p org-log-setup)
-                        (eq org-log-note-how 'note))
-                   (letrec ((agenda-note-fn
-                             (lambda ()
-                               (remove-hook 'org-after-note-stored-hook agenda-note-fn)
-                               (with-current-buffer (marker-buffer marker)
-                                 (org-with-wide-buffer
-                                  (goto-char (marker-position marker))
-                                  (let ((org-agenda-buffer-name agenda-bufname))
-                                    (cashpw/org-mode-on-done--execute-action t)))))))
-                     (add-hook 'org-after-note-stored-hook agenda-note-fn))
-                 (cashpw/org-mode-on-done--execute-action t))))))))))
-(advice-add 'org-agenda-todo :around #'cashpw/org-agenda-todo--post-action-advice)
+  "Advise `org-agenda-todo' to coordinate updates with post-done actions.
+Execute ORIG-FUN with ARGS and dispatch post-todo actions for the item."
+  (if (and (called-interactively-p 'any)
+           (bound-and-true-p org-agenda-loop-over-headlines-in-active-region)
+           (org-region-active-p))
+      (apply orig-fun args)
+    (let* ((cashpw/org-mode-on-done--in-agenda-todo t)
+           (agenda-bufname
+            (buffer-name (or (get-buffer (bound-and-true-p
+                                          org-agenda-buffer-name))
+                             (current-buffer))))
+           (marker (org-get-at-bol 'org-marker))
+           (res (apply orig-fun args)))
+      (when (and marker (markerp marker))
+        (cashpw/org-todo--dispatch-post-action marker t agenda-bufname))
+      res)))
+(advice-add 'org-agenda-todo :around
+            #'cashpw/org-agenda-todo--post-action-advice)
+#+end_src
+
+#+begin_src emacs-lisp :tangle tests.el
+;;; Org TODO Management Tests
+
+(ert-deftest
+    cashpw/org-todo-done-archives-without-polluting-preceding-heading-test ()
+  "Test marking task DONE archives without mutating preceding headline."
+  (let* ((temp-file (make-temp-file "test-todo-done-" nil ".org"))
+         (archive-file (concat temp-file "_archive")))
+    (unwind-protect
+        (with-current-buffer (find-file-noselect temp-file)
+          (org-mode)
+          (insert
+           (concat
+            "* TODO [#2] Repeater Task Above\n"
+            "SCHEDULED: <2026-10-19 Mon ++1w>\n"
+            ":PROPERTIES:\n"
+            ":EFFORT:   5m\n"
+            ":LAST_REPEAT: [2026-10-14 Wed 07:00]\n"
+            ":END:\n"
+            ":LOGBOOK:\n"
+            "- State \"RESCHEDULE\" from \"TODO\"       "
+            "[2026-10-14 Wed 07:00]\n"
+            ":END:\n"
+            "* TODO Target Task Below\n"
+            "SCHEDULED: <2026-10-14 Wed>\n"
+            ":PROPERTIES:\n"
+            ":Created: [2026-10-02 Fri 12:10]\n"
+            ":END:\n"))
+          (save-buffer)
+          (goto-char (point-max))
+          (re-search-backward "Target Task Below")
+          (let ((this-command 'org-todo))
+            (org-todo "DONE"))
+          ;; Verify target task was archived
+          (goto-char (point-min))
+          (should-not (re-search-forward "Target Task Below" nil t))
+          (should (file-exists-p archive-file))
+          (with-current-buffer (find-file-noselect archive-file)
+            (goto-char (point-min))
+            (should (re-search-forward "Target Task Below" nil t))
+            (should (equal (org-get-todo-state) "DONE"))
+            (should (equal (org-entry-get (point) "ARCHIVE_TODO") "DONE")))
+          ;; Verify preceding repeating task is 100% untouched
+          (goto-char (point-min))
+          (re-search-forward "Repeater Task Above")
+          (should (equal (org-entry-get (point) "SCHEDULED")
+                         "<2026-10-19 Mon ++1w>"))
+          (should (equal (org-entry-get (point) "LAST_REPEAT")
+                         "[2026-10-14 Wed 07:00]"))
+          (should-not (string-match-p "State \"DONE\"" (buffer-string))))
+      (dolist (f (list archive-file temp-file))
+        (when-let* ((buf (get-file-buffer f)))
+          (with-current-buffer buf (set-buffer-modified-p nil))
+          (kill-buffer buf))
+        (when (file-exists-p f) (delete-file f))))))
+
+(ert-deftest
+    cashpw/org-todo-done-repeater-advances-and-does-not-archive-test ()
+  "Test marking repeater task DONE advances schedule and does not archive."
+  (let* ((temp-file (make-temp-file "test-todo-repeater-" nil ".org"))
+         (archive-file (concat temp-file "_archive")))
+    (unwind-protect
+        (cl-letf (((symbol-function 'current-time)
+                   (lambda () (encode-time 0 0 10 14 10 2026)))
+                  ((symbol-function 'org-today)
+                   (lambda () (time-to-days (encode-time 0 0 10 14 10 2026)))))
+          (with-current-buffer (find-file-noselect temp-file)
+            (org-mode)
+            (insert
+             (concat
+              "* TODO [#2] Repeater Task\n"
+              "SCHEDULED: <2026-10-19 Mon ++1w>\n"
+              ":PROPERTIES:\n"
+              ":EFFORT:   5m\n"
+              ":LAST_REPEAT: [2026-10-14 Wed 07:00]\n"
+              ":END:\n"))
+            (save-buffer)
+            (goto-char (point-min))
+            (re-search-forward "Repeater Task")
+            (let ((this-command 'org-todo))
+              (org-todo "DONE"))
+            ;; Verify task is still in buffer with state reset to TODO
+            (goto-char (point-min))
+            (should (re-search-forward "Repeater Task" nil t))
+            (should (equal (org-get-todo-state) "TODO"))
+            (should (equal (org-entry-get (point) "SCHEDULED")
+                           "<2026-10-26 Mon ++1w>"))
+            (should-not (equal (org-entry-get (point) "LAST_REPEAT")
+                               "[2026-10-14 Wed 07:00]"))
+            (should (string-match-p "State \"DONE\" +from \"TODO\""
+                                    (buffer-string)))
+            (should-not (file-exists-p archive-file))))
+      (dolist (f (list archive-file temp-file))
+        (when-let* ((buf (get-file-buffer f)))
+          (with-current-buffer buf (set-buffer-modified-p nil))
+          (kill-buffer buf))
+        (when (file-exists-p f) (delete-file f))))))
+
+(ert-deftest cashpw/org-todo-kill-cuts-subtree-test ()
+  "Test marking a task KILL cuts it without polluting the preceding heading."
+  (let* ((temp-file (make-temp-file "test-todo-kill-" nil ".org")))
+    (unwind-protect
+        (with-current-buffer (find-file-noselect temp-file)
+          (org-mode)
+          (insert
+           (concat
+            "* TODO Task Above\n"
+            ":PROPERTIES:\n"
+            ":EFFORT:   5m\n"
+            ":END:\n"
+            "* TODO Task Below To Kill\n"))
+          (save-buffer)
+          (goto-char (point-max))
+          (re-search-backward "Task Below To Kill")
+          (let ((this-command 'org-todo))
+            (org-todo "KILL"))
+          ;; Verify task below was cut
+          (goto-char (point-min))
+          (should-not (re-search-forward "Task Below To Kill" nil t))
+          ;; Verify task above has no logbook pollution
+          (goto-char (point-min))
+          (re-search-forward "Task Above")
+          (should-not (string-match-p "State \"KILL\"" (buffer-string))))
+      (when-let* ((buf (get-file-buffer temp-file)))
+        (with-current-buffer buf (set-buffer-modified-p nil))
+        (kill-buffer buf))
+      (when (file-exists-p temp-file) (delete-file temp-file)))))
+
+(ert-deftest
+    cashpw/org-todo-agenda-done-archives-and-removes-from-agenda-test ()
+  "Test marking item DONE from agenda archives and removes it from agenda."
+  (let* ((temp-file (make-temp-file "test-agenda-todo-sync-" nil ".org"))
+         (archive-file (concat temp-file "_archive"))
+         (org-agenda-files (list temp-file))
+         (pre-existing-agenda (get-buffer org-agenda-buffer-name)))
+    (unwind-protect
+        (progn
+          (with-current-buffer (find-file-noselect temp-file)
+            (org-mode)
+            (insert
+             (concat
+              "* TODO [#2] Repeater Task Above\n"
+              "SCHEDULED: <2026-10-19 Mon ++1w>\n"
+              ":PROPERTIES:\n"
+              ":EFFORT:   5m\n"
+              ":LAST_REPEAT: [2026-10-14 Wed 07:00]\n"
+              ":END:\n"
+              "* TODO Target Task To Complete\n"
+              "SCHEDULED: <2026-10-14 Wed>\n"))
+            (save-buffer))
+          (org-agenda-list nil "2026-10-14" 'day)
+          (let ((agenda-buf (get-buffer org-agenda-buffer-name)))
+            (with-current-buffer agenda-buf
+              (goto-char (point-min))
+              (re-search-forward "Target Task To Complete")
+              (org-agenda-todo "DONE")
+              (should-not (string-match-p "Target Task To Complete"
+                                          (buffer-string))))
+            (with-current-buffer (find-file-noselect temp-file)
+              (should-not (string-match-p "Target Task To Complete"
+                                          (buffer-string)))
+              (goto-char (point-min))
+              (re-search-forward "Repeater Task Above")
+              (should (equal (org-entry-get (point) "SCHEDULED")
+                             "<2026-10-19 Mon ++1w>"))
+              (should-not (string-match-p "State \"DONE\"" (buffer-string))))
+            (with-current-buffer (find-file-noselect archive-file)
+              (goto-char (point-min))
+              (should (re-search-forward "Target Task To Complete" nil t))
+              (should (equal (org-get-todo-state) "DONE"))
+              (should (equal (org-entry-get (point) "ARCHIVE_TODO") "DONE")))))
+      (when (and (not pre-existing-agenda)
+                 (get-buffer org-agenda-buffer-name))
+        (kill-buffer org-agenda-buffer-name))
+      (dolist (f (list archive-file temp-file))
+        (when-let* ((buf (get-file-buffer f)))
+          (with-current-buffer buf (set-buffer-modified-p nil))
+          (kill-buffer buf))
+        (when (file-exists-p f) (delete-file f))))))
+
+(ert-deftest cashpw/org-todo-done-property-noop-test ()
+  "Test marking task with CASHPW_ON_DONE=noop DONE reverts to TODO."
+  (let* ((temp-file (make-temp-file "test-todo-noop-prop-" nil ".org"))
+         (archive-file (concat temp-file "_archive")))
+    (unwind-protect
+        (with-current-buffer (find-file-noselect temp-file)
+          (org-mode)
+          (insert
+           (concat
+            "* TODO Task With Noop Property\n"
+            ":PROPERTIES:\n"
+            ":CASHPW_ON_DONE: noop\n"
+            ":END:\n"))
+          (save-buffer)
+          (goto-char (point-min))
+          (re-search-forward "Task With Noop Property")
+          (let ((this-command 'org-todo))
+            (org-todo "DONE"))
+          ;; Verify task is still in buffer and reverted to TODO
+          (goto-char (point-min))
+          (should (re-search-forward "Task With Noop Property" nil t))
+          (should (equal (org-get-todo-state) "TODO"))
+          (should-not (file-exists-p archive-file)))
+      (dolist (f (list archive-file temp-file))
+        (when-let* ((buf (get-file-buffer f)))
+          (with-current-buffer buf (set-buffer-modified-p nil))
+          (kill-buffer buf))
+        (when (file-exists-p f) (delete-file f))))))
+
+(ert-deftest cashpw/org-todo-done-property-keep-test ()
+  "Test marking task with CASHPW_ON_DONE=keep DONE keeps it as DONE."
+  (let* ((temp-file (make-temp-file "test-todo-keep-prop-" nil ".org"))
+         (archive-file (concat temp-file "_archive")))
+    (unwind-protect
+        (with-current-buffer (find-file-noselect temp-file)
+          (org-mode)
+          (insert
+           (concat
+            "* TODO Task With Keep Property\n"
+            ":PROPERTIES:\n"
+            ":CASHPW_ON_DONE: keep\n"
+            ":END:\n"))
+          (save-buffer)
+          (goto-char (point-min))
+          (re-search-forward "Task With Keep Property")
+          (let ((this-command 'org-todo))
+            (org-todo "DONE"))
+          ;; Verify task remains in buffer with DONE state
+          (goto-char (point-min))
+          (should (re-search-forward "Task With Keep Property" nil t))
+          (should (equal (org-get-todo-state) "DONE"))
+          (should-not (file-exists-p archive-file)))
+      (dolist (f (list archive-file temp-file))
+        (when-let* ((buf (get-file-buffer f)))
+          (with-current-buffer buf (set-buffer-modified-p nil))
+          (kill-buffer buf))
+        (when (file-exists-p f) (delete-file f))))))
+
+(ert-deftest cashpw/org-todo-done-property-delete-test ()
+  "Test marking task with CASHPW_ON_DONE=delete DONE deletes it."
+  (let* ((temp-file (make-temp-file "test-todo-delete-prop-" nil ".org"))
+         (archive-file (concat temp-file "_archive")))
+    (unwind-protect
+        (with-current-buffer (find-file-noselect temp-file)
+          (org-mode)
+          (insert
+           (concat
+            "* TODO Task Above\n"
+            "* TODO Task With Delete Property\n"
+            ":PROPERTIES:\n"
+            ":CASHPW_ON_DONE: delete\n"
+            ":END:\n"))
+          (save-buffer)
+          (goto-char (point-max))
+          (re-search-backward "Task With Delete Property")
+          (let ((this-command 'org-todo))
+            (org-todo "DONE"))
+          ;; Verify task was cut/deleted from buffer
+          (goto-char (point-min))
+          (should-not (re-search-forward "Task With Delete Property" nil t))
+          (should (re-search-forward "Task Above" nil t))
+          (should-not (file-exists-p archive-file)))
+      (dolist (f (list archive-file temp-file))
+        (when-let* ((buf (get-file-buffer f)))
+          (with-current-buffer buf (set-buffer-modified-p nil))
+          (kill-buffer buf))
+        (when (file-exists-p f) (delete-file f))))))
+
+(ert-deftest cashpw/org-todo-done-filetag-noop-test ()
+  "Test marking task DONE in noop_on_done file reverts to TODO."
+  (let* ((temp-file (make-temp-file "test-todo-noop-tag-" nil ".org"))
+         (archive-file (concat temp-file "_archive")))
+    (unwind-protect
+        (with-current-buffer (find-file-noselect temp-file)
+          (org-mode)
+          (insert "#+filetags: :noop_on_done:\n\n* TODO Task In Noop File\n")
+          (save-buffer)
+          (goto-char (point-min))
+          (re-search-forward "Task In Noop File")
+          (let ((this-command 'org-todo))
+            (org-todo "DONE"))
+          ;; Verify task is still in buffer and reverted to TODO
+          (goto-char (point-min))
+          (should (re-search-forward "Task In Noop File" nil t))
+          (should (equal (org-get-todo-state) "TODO"))
+          (should-not (file-exists-p archive-file)))
+      (dolist (f (list archive-file temp-file))
+        (when-let* ((buf (get-file-buffer f)))
+          (with-current-buffer buf (set-buffer-modified-p nil))
+          (kill-buffer buf))
+        (when (file-exists-p f) (delete-file f))))))
+
+(ert-deftest cashpw/org-todo-done-filetag-keep-test ()
+  "Test marking task DONE in keep_on_done file keeps it as DONE."
+  (let* ((temp-file (make-temp-file "test-todo-keep-tag-" nil ".org"))
+         (archive-file (concat temp-file "_archive")))
+    (unwind-protect
+        (with-current-buffer (find-file-noselect temp-file)
+          (org-mode)
+          (insert "#+filetags: :keep_on_done:\n\n* TODO Task In Keep File\n")
+          (save-buffer)
+          (goto-char (point-min))
+          (re-search-forward "Task In Keep File")
+          (let ((this-command 'org-todo))
+            (org-todo "DONE"))
+          ;; Verify task remains in buffer with DONE state
+          (goto-char (point-min))
+          (should (re-search-forward "Task In Keep File" nil t))
+          (should (equal (org-get-todo-state) "DONE"))
+          (should-not (file-exists-p archive-file)))
+      (dolist (f (list archive-file temp-file))
+        (when-let* ((buf (get-file-buffer f)))
+          (with-current-buffer buf (set-buffer-modified-p nil))
+          (kill-buffer buf))
+        (when (file-exists-p f) (delete-file f))))))
+
+(ert-deftest cashpw/org-todo-done-filetag-delete-test ()
+  "Test marking task DONE in delete_on_done file deletes it."
+  (let* ((temp-file (make-temp-file "test-todo-delete-tag-" nil ".org"))
+         (archive-file (concat temp-file "_archive")))
+    (unwind-protect
+        (with-current-buffer (find-file-noselect temp-file)
+          (org-mode)
+          (insert
+           (concat
+            "#+filetags: :delete_on_done:\n\n"
+            "* TODO Task Above\n"
+            "* TODO Task In Delete File\n"))
+          (save-buffer)
+          (goto-char (point-max))
+          (re-search-backward "Task In Delete File")
+          (let ((this-command 'org-todo))
+            (org-todo "DONE"))
+          ;; Verify task was cut/deleted from buffer
+          (goto-char (point-min))
+          (should-not (re-search-forward "Task In Delete File" nil t))
+          (should (re-search-forward "Task Above" nil t))
+          (should-not (file-exists-p archive-file)))
+      (dolist (f (list archive-file temp-file))
+        (when-let* ((buf (get-file-buffer f)))
+          (with-current-buffer buf (set-buffer-modified-p nil))
+          (kill-buffer buf))
+        (when (file-exists-p f) (delete-file f))))))
+
+(ert-deftest
+    cashpw/org-todo-agenda-done-noop-reverts-and-updates-agenda-test ()
+  "Test marking agenda task DONE with noop_on_done reverts in file and agenda."
+  (let* ((temp-file (make-temp-file "test-agenda-noop-" nil ".org"))
+         (archive-file (concat temp-file "_archive"))
+         (org-agenda-files (list temp-file))
+         (pre-existing-agenda (get-buffer org-agenda-buffer-name)))
+    (unwind-protect
+        (progn
+          (with-current-buffer (find-file-noselect temp-file)
+            (org-mode)
+            (insert
+             (concat
+              "#+filetags: :noop_on_done:\n\n"
+              "* TODO Target Task To Noop\n"
+              "SCHEDULED: <2026-10-14 Wed>\n"))
+            (save-buffer))
+          (org-agenda-list nil "2026-10-14" 'day)
+          (let ((agenda-buf (get-buffer org-agenda-buffer-name)))
+            (with-current-buffer agenda-buf
+              (goto-char (point-min))
+              (re-search-forward "Target Task To Noop")
+              (org-agenda-todo "DONE")
+              (goto-char (point-min))
+              (should (re-search-forward "TODO Target Task To Noop" nil t)))
+            (with-current-buffer (find-file-noselect temp-file)
+              (goto-char (point-min))
+              (should (re-search-forward "Target Task To Noop" nil t))
+              (should (equal (org-get-todo-state) "TODO"))
+              (should-not (string-match-p "State \"DONE\"" (buffer-string))))
+            (should-not (file-exists-p archive-file))))
+      (when (and (not pre-existing-agenda)
+                 (get-buffer org-agenda-buffer-name))
+        (kill-buffer org-agenda-buffer-name))
+      (dolist (f (list archive-file temp-file))
+        (when-let* ((buf (get-file-buffer f)))
+          (with-current-buffer buf (set-buffer-modified-p nil))
+          (kill-buffer buf))
+        (when (file-exists-p f) (delete-file f))))))
+
+(ert-deftest cashpw/org-todo-done-with-note-archives-test ()
+  "Test marking task DONE with note logging archives it after note store."
+  (let* ((temp-file (make-temp-file "test-todo-note-" nil ".org"))
+         (archive-file (concat temp-file "_archive")))
+    (unwind-protect
+        (with-current-buffer (find-file-noselect temp-file)
+          (org-mode)
+          (insert "* TODO Task With Note\n"
+                  "SCHEDULED: <2026-10-14 Wed>\n"
+                  ":PROPERTIES:\n"
+                  ":Created: [2026-10-02 Fri 12:10]\n"
+                  ":END:\n")
+          (save-buffer)
+          (goto-char (point-max))
+          (re-search-backward "Task With Note")
+          (let ((this-command 'org-todo)
+                (org-log-done 'note))
+            (org-todo "DONE")
+            (org-add-log-note)
+            (with-current-buffer "*Org Note*"
+              (insert "Completed note details"))
+            (org-store-log-note)
+            (run-hooks 'post-command-hook))
+          ;; Verify target task was archived
+          (goto-char (point-min))
+          (should-not (re-search-forward "Task With Note" nil t))
+          (should (file-exists-p archive-file))
+          (with-current-buffer (find-file-noselect archive-file)
+            (goto-char (point-min))
+            (should (re-search-forward "Task With Note" nil t))
+            (should (re-search-forward "Completed note details" nil t)))
+          ;; Verify hook is cleaned up
+          (should-not org-after-note-stored-hook))
+      (dolist (f (list archive-file temp-file))
+        (when-let* ((buf (get-file-buffer f)))
+          (with-current-buffer buf (set-buffer-modified-p nil))
+          (kill-buffer buf))
+        (when (file-exists-p f) (delete-file f))))))
+
+(ert-deftest cashpw/org-todo-agenda-done-with-note-archives-test ()
+  "Test marking agenda task DONE with note archives after note store."
+  (let* ((temp-file (make-temp-file "test-agenda-note-" nil ".org"))
+         (archive-file (concat temp-file "_archive"))
+         (org-agenda-files (list temp-file))
+         (pre-existing-agenda (get-buffer org-agenda-buffer-name)))
+    (unwind-protect
+        (progn
+          (with-current-buffer (find-file-noselect temp-file)
+            (org-mode)
+            (insert
+             (concat
+              "* TODO Agenda Task With Note\n"
+              "SCHEDULED: <2026-10-14 Wed>\n"))
+            (save-buffer))
+          (org-agenda-list nil "2026-10-14" 'day)
+          (let ((agenda-buf (get-buffer org-agenda-buffer-name)))
+            (with-current-buffer agenda-buf
+              (goto-char (point-min))
+              (re-search-forward "Agenda Task With Note")
+              (let ((this-command 'org-agenda-todo)
+                    (org-log-done 'note))
+                (org-agenda-todo "DONE")
+                (org-add-log-note)
+                (with-current-buffer "*Org Note*"
+                  (insert "Agenda note completed"))
+                (org-store-log-note)
+                (run-hooks 'post-command-hook))
+              (should-not (string-match-p "Agenda Task With Note"
+                                          (buffer-string))))
+            (with-current-buffer (find-file-noselect temp-file)
+              (should-not (string-match-p "Agenda Task With Note"
+                                          (buffer-string))))
+            (with-current-buffer (find-file-noselect archive-file)
+              (should (string-match-p "Agenda Task With Note" (buffer-string)))
+              (should (string-match-p "Agenda note completed" (buffer-string))))
+            (should-not org-after-note-stored-hook)))
+      (when (and (not pre-existing-agenda)
+                 (get-buffer org-agenda-buffer-name))
+        (kill-buffer org-agenda-buffer-name))
+      (dolist (f (list archive-file temp-file))
+        (when-let* ((buf (get-file-buffer f)))
+          (with-current-buffer buf (set-buffer-modified-p nil))
+          (kill-buffer buf))
+        (when (file-exists-p f) (delete-file f))))))
+
+(ert-deftest cashpw/org-todo-agenda-kill-cuts-subtree-test ()
+  "Test marking agenda task KILL cuts subtree and removes it from agenda."
+  (let* ((temp-file (make-temp-file "test-agenda-kill-" nil ".org"))
+         (org-agenda-files (list temp-file))
+         (pre-existing-agenda (get-buffer org-agenda-buffer-name)))
+    (unwind-protect
+        (progn
+          (with-current-buffer (find-file-noselect temp-file)
+            (org-mode)
+            (insert "* TODO Task Above\n"
+                    "SCHEDULED: <2026-10-14 Wed>\n"
+                    ":PROPERTIES:\n"
+                    ":EFFORT:   5m\n"
+                    ":END:\n"
+                    "* TODO Agenda Task To Kill\n"
+                    "SCHEDULED: <2026-10-14 Wed>\n")
+            (save-buffer))
+          (org-agenda-list nil "2026-10-14" 'day)
+          (let ((agenda-buf (get-buffer org-agenda-buffer-name)))
+            (with-current-buffer agenda-buf
+              (goto-char (point-min))
+              (re-search-forward "Agenda Task To Kill")
+              (org-agenda-todo "KILL")
+              (should-not (string-match-p "Agenda Task To Kill"
+                                          (buffer-string))))
+            (with-current-buffer (find-file-noselect temp-file)
+              (should-not (string-match-p "Agenda Task To Kill"
+                                          (buffer-string)))
+              (goto-char (point-min))
+              (re-search-forward "Task Above")
+              (should-not (string-match-p "State \"KILL\"" (buffer-string))))))
+      (when (and (not pre-existing-agenda)
+                 (get-buffer org-agenda-buffer-name))
+        (kill-buffer org-agenda-buffer-name))
+      (when-let* ((buf (get-file-buffer temp-file)))
+        (with-current-buffer buf (set-buffer-modified-p nil))
+        (kill-buffer buf))
+      (when (file-exists-p temp-file) (delete-file temp-file)))))
+
+(ert-deftest cashpw/org-todo-note-abort-cleans-up-hook-test ()
+  "Test aborting a log note cleans up the installed hook callback."
+  (let* ((temp-file (make-temp-file "test-note-abort-" nil ".org")))
+    (unwind-protect
+        (with-current-buffer (find-file-noselect temp-file)
+          (org-mode)
+          (insert "* TODO Task Aborting Note\n")
+          (save-buffer)
+          (goto-char (point-min))
+          (re-search-forward "Task Aborting Note")
+          (let ((this-command 'org-todo)
+                (org-log-done 'note))
+            (org-todo "DONE")
+            (org-add-log-note)
+            (with-current-buffer "*Org Note*"
+              (org-kill-note-or-show-branches))
+            (run-hooks 'post-command-hook))
+          ;; Task should not be archived or cut
+          (goto-char (point-min))
+          (should (re-search-forward "Task Aborting Note" nil t))
+          ;; Hook should be removed cleanly
+          (should-not org-after-note-stored-hook))
+      (when-let* ((buf (get-file-buffer temp-file)))
+        (with-current-buffer buf (set-buffer-modified-p nil))
+        (kill-buffer buf))
+      (when (file-exists-p temp-file) (delete-file temp-file)))))
+
+(ert-deftest
+    cashpw/org-todo-done-delayed-note-archives-after-store-test ()
+  "Test marking task DONE requiring note archives only after storing note."
+  (let* ((temp-file (make-temp-file "test-todo-delayed-note-" nil ".org"))
+         (archive-file (concat temp-file "_archive"))
+         (org-log-done 'note))
+    (unwind-protect
+        (with-current-buffer (find-file-noselect temp-file)
+          (org-mode)
+          (insert "* TODO Target Task Requiring Note\n")
+          (save-buffer)
+          (goto-char (point-min))
+          (re-search-forward "Target Task Requiring Note")
+          (let ((this-command 'org-todo))
+            (org-todo "DONE")
+            (save-current-buffer
+              (org-add-log-note)))
+          ;; Verify note buffer is active and task is not yet archived
+          (should (equal (org-get-todo-state) "DONE"))
+          (should-not (file-exists-p archive-file))
+          (let ((note-buf (get-buffer "*Org Note*")))
+            (should (buffer-live-p note-buf))
+            (with-current-buffer note-buf
+              (insert "Note explaining completion")
+              (org-store-log-note))
+            (run-hooks 'post-command-hook))
+          ;; Verify task was archived with metadata and note preserved
+          (goto-char (point-min))
+          (should-not (re-search-forward "Target Task Requiring Note" nil t))
+          (should (file-exists-p archive-file))
+          (with-current-buffer (find-file-noselect archive-file)
+            (goto-char (point-min))
+            (should (re-search-forward "Target Task Requiring Note" nil t))
+            (should (equal (org-get-todo-state) "DONE"))
+            (should (equal (org-entry-get (point) "ARCHIVE_TODO") "DONE"))
+            (should (string-match-p "Note explaining completion"
+                                    (buffer-string)))))
+      (when-let* ((note-buf (get-buffer "*Org Note*")))
+        (kill-buffer note-buf))
+      (dolist (f (list archive-file temp-file))
+        (when-let* ((buf (get-file-buffer f)))
+          (with-current-buffer buf (set-buffer-modified-p nil))
+          (kill-buffer buf))
+        (when (file-exists-p f) (delete-file f))))))
 #+end_src
