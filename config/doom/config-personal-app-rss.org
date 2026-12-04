@@ -14,7 +14,6 @@
   elfeed (elfeed-set-timeout 90)
   (setq
    elfeed-use-curl t
-   elfeed-curl-extra-arguments '("--insecure")
    elfeed-sort-order 'ascending
    ;; elfeed-search-sort-function 'cashpw/elfeed-search-compare-by-date
    elfeed-search-sort-function 'cashpw/elfeed-search-compare-by-title
@@ -287,8 +286,8 @@ If UNREAD-ONLY is non-nil, only show unread entries."
   (elfeed-protocol-fever-maxsize 50)
   (elfeed-protocol-fever-fetch-category-as-tag t)
   (elfeed-protocol-enabled-protocols '(fever newsblur owncloud ttrss))
-  (elfeed-protocol-feeds `(("fever+http://fever@rss.cashpw.com"
-                            :api-url "http://rss.cashpw.com/fever/"
+  (elfeed-protocol-feeds `(("fever+https://fever@rss.cashpw.com"
+                            :api-url "https://rss.cashpw.com/fever/"
                             :password ,(secret-get "rss.cashpw.com" nil (cashpw/machine-p 'personal-phone)))))
   :config
   (elfeed-protocol-enable))
