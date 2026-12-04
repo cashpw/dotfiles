@@ -11,7 +11,7 @@
 # configured here named ".notmuch".
 #
 [database]
-path=/home/cashpw/mail
+path=mail
 
 # User configuration
 #
@@ -29,7 +29,8 @@ path=/home/cashpw/mail
 # address to which the original email was addressed.
 #
 [user]
-primary_email=cashweaver@gmail.com
+name=Cash Prokop-Weaver
+primary_email=cashbweaver@gmail.com
 other_email=cash@cashpw.com
 
 # Configuration for "notmuch new"
