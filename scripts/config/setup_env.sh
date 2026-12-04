@@ -61,11 +61,24 @@ if [ "$(uname -s)" = "Linux" ]; then
   fi
 fi
 
-# AI / Gemini Prompts & Rules (personal craft; corp hosts override via dotfiles-local)
+# AI / Gemini Prompts, Rules, Skills & Doc Templates (personal craft; corp hosts override via dotfiles-local)
 safe_link "${DOTFILES_DIR}/config/ai/prompts" "$HOME/.config/ai/prompts"
 safe_link "${DOTFILES_DIR}/config/ai/rules" "$HOME/.config/ai/rules"
+safe_link "${DOTFILES_DIR}/config/ai/skills" "$HOME/.config/ai/skills"
+safe_link "${DOTFILES_DIR}/config/ai/doc-templates" "$HOME/.config/ai/doc-templates"
 safe_link "${DOTFILES_DIR}/config/ai/prompts" "$HOME/.gemini/config/prompts"
 safe_link "${DOTFILES_DIR}/gemini/GEMINI.md" "$HOME/.gemini/GEMINI.md"
+
+# On non-work machines, expose per-skill symlinks under ~/.gemini/skills/ without
+# ever touching work-managed ~/.gemini/skills/ or ~/.gemini/jetski/skills/ on corp hosts.
+if [ "${profile:-personal}" != "work" ]; then
+  mkdir -p "$HOME/.gemini/skills"
+  for skill_dir in "${DOTFILES_DIR}/config/ai/skills"/*/; do
+    [ -d "$skill_dir" ] || continue
+    skill_dir="${skill_dir%/}"
+    safe_link "$skill_dir" "$HOME/.gemini/skills/$(basename "$skill_dir")"
+  done
+fi
 
 # Optional machine-local overlay (overrides defaults above when installed)
 if [ -x "$HOME/.config/dotfiles-local/setup_env.sh" ]; then

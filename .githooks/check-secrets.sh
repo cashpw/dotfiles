@@ -7,7 +7,7 @@ FORBIDDEN_PATH_REGEX='(^config/jj/(repos|workspaces)/|\.sync-conflict-|^config/s
 
 # Genuine corporate secrets, internal hostnames/paths, work overlays, and credentials.
 # Benign corp-compat tooling (snipit, gcert, jj piper, is-cloudtop, notify_self) is allowed.
-SECRET_REGEX='(/google/src/cloud/[a-zA-Z0-9._-]+/|/usr/local/google/home/|experimental/users/[a-zA-Z0-9._-]+|devtools/devassist/|prototypes/projects/|//maps/|http://google3/maps/|maps/pathfinder|maps/tactile|pathfinder-guitar|mapfacts|pathserver|routiles|drivingviz|south korea navigation|corp\.google\.com|googleplex\.com|c\.googlers\.com|@google\.com|(^|[^a-zA-Z0-9_])(b|cl)/[0-9]{8,}([^0-9]|$)|(^|[^a-zA-Z0-9_])(BUG|FIXED)=[0-9]{7,}([^0-9]|$)|(^|[^a-zA-Z0-9_])(config|init|packages)-work\.(el|org)([^a-zA-Z0-9_]|$)|BEGIN [A-Z0-9 ]*PRIVATE KEY|AIza[0-9A-Za-z_-]{35}|gh[pousr]_[0-9A-Za-z]{20,}|AKIA[0-9A-Z]{16}|xox[baprs]-[0-9A-Za-z-]{10,}|sk-[A-Za-z0-9]{20,})'
+SECRET_REGEX='(/google/src/cloud/[a-zA-Z0-9._-]+/|/usr/local/google/home/|/google/bin/releases/|experimental/users/[a-zA-Z0-9._-]+|devtools/devassist/|prototypes/projects/|//maps/|http://google3/maps/|maps/pathfinder|maps/tactile|pathfinder-guitar|mapfacts|pathserver|routiles|drivingviz|south korea navigation|(^|[^a-zA-Z0-9_])mdb/[a-zA-Z0-9._-]+|blade:[a-zA-Z0-9._-]+|corp\.google\.com|googleplex\.com|c\.googlers\.com|@google\.com|(^|[^a-zA-Z0-9_])(b|cl)/[0-9]{8,}([^0-9]|$)|(^|[^a-zA-Z0-9_])(BUG|FIXED)=[0-9]{7,}([^0-9]|$)|(^|[^a-zA-Z0-9_])(config|init|packages)-work\.(el|org)([^a-zA-Z0-9_]|$)|BEGIN [A-Z0-9 ]*PRIVATE KEY|AIza[0-9A-Za-z_-]{35}|gh[pousr]_[0-9A-Za-z]{20,}|AKIA[0-9A-Z]{16}|xox[baprs]-[0-9A-Za-z-]{10,}|sk-[A-Za-z0-9]{20,})'
 
 # Synthetic documentation placeholders exempted from the numeric ID check.
 PLACEHOLDER_REGEX='(^|[^a-zA-Z0-9_])(b|cl)/123456789([^0-9]|$)'
@@ -19,7 +19,22 @@ HOOK_PATHSPECS=(
 )
 
 filter_secret_lines() {
-  LC_ALL=C grep -aiE "${SECRET_REGEX}" \
+  local patterns_file="${DOTFILES_LOCAL_SECRET_PATTERNS:-${HOME}/.config/dotfiles-local/secret-patterns}"
+  local -a grep_args=(-aiE -e "${SECRET_REGEX}")
+  local line trimmed
+
+  if [ -n "${patterns_file}" ] && [ -r "${patterns_file}" ]; then
+    while IFS= read -r line || [ -n "${line}" ]; do
+      line="${line%$'\r'}"
+      trimmed="${line#"${line%%[![:space:]]*}"}"
+      if [ -z "${trimmed}" ] || [[ "${trimmed}" == \#* ]]; then
+        continue
+      fi
+      grep_args+=(-e "${line}")
+    done < "${patterns_file}"
+  fi
+
+  LC_ALL=C grep "${grep_args[@]}" \
     | LC_ALL=C grep -avE "${PLACEHOLDER_REGEX}" || true
 }
 

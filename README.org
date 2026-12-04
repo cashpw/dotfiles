@@ -39,11 +39,12 @@ System dependencies, fonts, binary aliases, and preferred installation channels 
 Host-specific or work settings live outside this repository:
 
 - *Shell and environment overlay*: if =~/.config/dotfiles-local/setup_env.sh= exists and is executable, =scripts/config/setup_env.sh= runs it after linking personal defaults (for example, overriding =~/.config/ai/prompts= or setting =$CLOUDTOP_HOST= in =~/.config/zsh-work.zsh=).
+- *Local secret blocklist*: if =~/.config/dotfiles-local/secret-patterns= (or =$DOTFILES_LOCAL_SECRET_PATTERNS=) exists, =.githooks/check-secrets.sh= loads non-empty, non-=#= extended regex lines alongside tracked patterns so machine- or employer-specific terms never enter public git history.
 - *Doom Emacs overlay*: =~/.config/doom-local/= (or =$DOOM_LOCAL_DIR=) may provide optional =init-local.el=, =packages-local.el=, =config-local.el=, and =lisp/= layered on top of =config/doom/config.org=.
 
 * Layout
 
-- =config/ai/=: Personal AI prompts, writing guides, general engineering critics, and rules.
+- =config/ai/=: Personal AI prompts (=prompts/=), rules (=rules/=), sanitized skills (=skills/=), and project document templates (=doc-templates/=).
 - =config/doom/=: Literate Doom Emacs configuration (=config.org=, =config-personal.org=, =lisp/= libraries, ERT tests). See =config/doom/README.md= and =config/doom/AGENTS.md=.
 - =config/systemd/=: Personal =systemd --user= units and timers. See =config/systemd/README.md= and =config/systemd/AGENTS.md=.
 - =config/sway/=, =config/kanshi/=, =config/i3status-rs/=, =config/rofi/=, =config/kitty/=: Linux Wayland desktop stack.
