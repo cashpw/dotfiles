@@ -1420,23 +1420,6 @@ Doom Emacs provides =alert=.
 (auto-save-visited-mode)
 #+end_src
 
-** Garbage collection
-
-https://akrl.sdf.org/#orgc15a10d
-
-#+begin_src emacs-lisp :tangle config-personal.el :results none
-;; Set garbage collection threshold to 1GB.
-(setq gc-cons-threshold #x40000000)
-
-;; When idle for 15sec run the GC no matter what.
-(defvar k-gc-timer
-  (run-with-idle-timer 15 t
-                       (lambda ()
-                         (message "Garbage collection: Running...")
-                         (message "Garbage collection: Ran for %.06fsec"
-                                  (k-time (garbage-collect))))))
-#+end_src
-
 ** Location
 
 #+begin_src emacs-lisp :tangle config-personal.el :results none

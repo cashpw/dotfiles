@@ -906,17 +906,6 @@ Invokes SUCCESS on success."
 
 (auto-save-visited-mode)
 
-;; Set garbage collection threshold to 1GB.
-(setq gc-cons-threshold #x40000000)
-
-;; When idle for 15sec run the GC no matter what.
-(defvar k-gc-timer
-  (run-with-idle-timer 15 t
-                       (lambda ()
-                         (message "Garbage collection: Running...")
-                         (message "Garbage collection: Ran for %.06fsec"
-                                  (k-time (garbage-collect))))))
-
 (defconst cashpw/location-latitude 47.5
   "Current latitude.")
 (defconst cashpw/location-longitude -121.8
