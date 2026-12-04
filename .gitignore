@@ -21,3 +21,7 @@ config/systemd/user/*.wants/
 
 # macOS
 .DS_Store
+
+# Syncthing metadata
+.stfolder/
+.stignore
