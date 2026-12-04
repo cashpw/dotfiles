@@ -2125,24 +2125,37 @@ because it's slow."
 #+end_src
 
 #+begin_src emacs-lisp :tangle config-personal.el :results none
-(defun cashpw/notes--public-font-lock-keyword (id)
-  "Return font-lock-keyword for ID."
-  `(,(format "\\[\\[id:%s\\]\\[[^]]*\\]\\]" id) 0 'cashpw/notes-public-face t))
+(defun cashpw/notes--file-org-id (file)
+  "Return the file-level Org ID for FILE using `org-mem' when available.
+Falls back to reading the header of FILE in a temporary buffer without
+visiting it via `find-file-noselect'."
+  (or (when (and (fboundp 'org-mem-entries-in-file)
+                 (fboundp 'org-mem-entry-level)
+                 (fboundp 'org-mem-entry-id))
+        (when-let* ((entry (car (org-mem-entries-in-file file)))
+                    (_ (= 0 (org-mem-entry-level entry))))
+          (org-mem-entry-id entry)))
+      (when (file-readable-p file)
+        (with-temp-buffer
+          (insert-file-contents file nil 0 1024)
+          (goto-char (point-min))
+          (when (re-search-forward "^[ \t]*:ID:[ \t]+\\([^ \t\n]+\\)" nil t)
+            (match-string 1))))))
 
 (defun cashpw/notes--add-public-font-lock-keywords ()
   "Add public links to `font-lock-keywords'."
   (cashpw/log "Adding font-lock keywords in %s" (current-buffer))
   (let* ((public-ids
-          (--map
-           (with-current-buffer (find-file-noselect it)
-             (org-id-get (point-min)))
-           (cashpw/org-files-with-tag "public" cashpw/path--notes-dir)))
+          (delq nil
+                (mapcar #'cashpw/notes--file-org-id
+                        (cashpw/org-files-with-tag "public" cashpw/path--notes-dir))))
          (keywords
-          (--map
-           (cashpw/notes--public-font-lock-keyword it)
-           public-ids)))
+          (when public-ids
+            `((,(format "\\[\\[id:%s\\]\\[[^]]*\\]\\]" (regexp-opt public-ids))
+               0 'cashpw/notes-public-face t)))))
     (setq-local cashpw/notes--public-font-lock-keywords keywords)
-    (font-lock-add-keywords nil keywords t)))
+    (when keywords
+      (font-lock-add-keywords nil keywords t))))
 
 (defun cashpw/notes--remove-public-font-lock-keywords ()
   "Remove public links to `font-lock-keywords'."
