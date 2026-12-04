@@ -1,9 +1,8 @@
-#!/usr/bin/env sh
+#!/usr/bin/env bash
+set -euo pipefail
 
-source ~/.scripts/identify_device/identify_device.sh
-
-if is_work_laptop; then
-  bash ~/.scripts/utility/lock.sh && systemctl suspend
+if compgen -G "/sys/class/power_supply/BAT*" >/dev/null; then
+  "$HOME/.scripts/utility/lock.sh" && systemctl suspend
 else
-  bash ~/.scripts/utility/lock.sh
+  "$HOME/.scripts/utility/lock.sh"
 fi

@@ -38,6 +38,10 @@
       path: local/share/applications/*.desktop
       create: true
       if: '[ "$(uname -s)" = "Linux" ]'
+    ~/.local/share/fcitx5/rime/default.custom.yaml:
+      path: local/share/fcitx5/rime/default.custom.yaml
+      create: true
+      if: '[ "$(uname -s)" = "Linux" ]'
     ~/.gemini/:
       glob: true
       path: gemini/*

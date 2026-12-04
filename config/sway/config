@@ -20,8 +20,9 @@ set $term kitty --single-instance
 # Note: pass the final command to swaymsg so that the resulting window can be opened
 # on the original workspace that the command was run on.
 # Recommends: rofi-wayland
-set $rofi_cmd rofi \
+set $rofi_cmd env \
         XDG_DATA_DIRS=$HOME/.local/share/flatpak/exports/share/applications:/var/lib/flatpak/exports/share:/usr/local/share:/usr/share \
+        rofi \
         -terminal '$term' \
         -font 'Fira Code 10' \
         -show-icons \
@@ -220,8 +221,8 @@ bindsym $mod+Shift+Right move right
 
 set $mode_layout Layout: (h/v) Split horiz/vert
 mode "$mode_layout" {
-    bindsym h splith
-    bindsym $mod+v splitv
+    bindsym h splith, mode "default"
+    bindsym v splitv, mode "default"
 
     # Switch the current container between different layout styles
     #bindsym $mod+s layout stacking
@@ -270,18 +271,18 @@ bindsym $mod+Delete mode "$mode_system"
 
 set $mode_brightness Brightness: (↑/↓) ±5%, (1) 10%, (2) 20%, ..., (0) 100%
 mode "$mode_brightness" {
-  bindsym Down exec --no-startup-id "brightnessctl --device=* set 5%-"
-  bindsym Up exec --no-startup-id "brightnessctl --device=* set +5%"
-  bindsym 1 exec --no-startup-id "brightnessctl --device=* set 10%"
-  bindsym 2 exec --no-startup-id "brightnessctl --device=* set 20%"
-  bindsym 3 exec --no-startup-id "brightnessctl --device=* set 30%"
-  bindsym 4 exec --no-startup-id "brightnessctl --device=* set 40%"
-  bindsym 5 exec --no-startup-id "brightnessctl --device=* set 50%"
-  bindsym 6 exec --no-startup-id "brightnessctl --device=* set 60%"
-  bindsym 7 exec --no-startup-id "brightnessctl --device=* set 70%"
-  bindsym 8 exec --no-startup-id "brightnessctl --device=* set 80%"
-  bindsym 9 exec --no-startup-id "brightnessctl --device=* set 90%"
-  bindsym 0 exec --no-startup-id "brightnessctl --device=* set 100%"
+  bindsym Down exec --no-startup-id "brightnessctl -c backlight set 5%-"
+  bindsym Up exec --no-startup-id "brightnessctl -c backlight set +5%"
+  bindsym 1 exec --no-startup-id "brightnessctl -c backlight set 10%"
+  bindsym 2 exec --no-startup-id "brightnessctl -c backlight set 20%"
+  bindsym 3 exec --no-startup-id "brightnessctl -c backlight set 30%"
+  bindsym 4 exec --no-startup-id "brightnessctl -c backlight set 40%"
+  bindsym 5 exec --no-startup-id "brightnessctl -c backlight set 50%"
+  bindsym 6 exec --no-startup-id "brightnessctl -c backlight set 60%"
+  bindsym 7 exec --no-startup-id "brightnessctl -c backlight set 70%"
+  bindsym 8 exec --no-startup-id "brightnessctl -c backlight set 80%"
+  bindsym 9 exec --no-startup-id "brightnessctl -c backlight set 90%"
+  bindsym 0 exec --no-startup-id "brightnessctl -c backlight set 100%"
 
   # back to normal: Enter or Escape
   bindsym Return mode "default"
@@ -396,7 +397,7 @@ output * bg #1d1f21 solid_color
 # Appearance
 # ================================================
 
-for_window [class=".*"] border none
+default_border none
 
 # ================================================
 # Applications
@@ -426,7 +427,7 @@ for_window [con_mark="Browser"] {
     inhibit_idle fullscreen
 }
 
-assign [app_id="google-chrome"]: workspace number 10
+assign [app_id="google-chrome"] workspace number 10
 
 bindsym $mod+Return exec $term
 
@@ -436,8 +437,7 @@ bindsym $mod+Return exec $term
 # Not working: cannot combine kitty with shpool
 #bindsym $mod+Shift+Return exec $term kitty +kitten ssh mycloudtop-shpool
 
-# Optimized shpool connection with caching and auto-reconnect
-bindsym $mod+Shift+Return exec $term $HOME/.scripts-work/shpool-cloudtop.sh
+# Work shpool binding lives in config.d/env-work.conf
 
 # Slow and cannot gcert
 #bindsym $mod+Shift+Return exec $term gmosh cashweaver.c.googlers.com
@@ -453,10 +453,9 @@ bindsym $mod+e exec emacsclient --eval "(emacs-everywhere)"
 
 # Systemd/DBus integration
 exec dbus-update-activation-environment --systemd WAYLAND_DISPLAY DISPLAY XDG_CURRENT_DESKTOP=sway
-exec systemctl --user start sway-session.target
+exec systemctl --user start graphical-session.target
 
 exec input-remapper-control --command autoload
-exec mako
 exec kitty
 exec swaync
 exec fcitx5 -d -r

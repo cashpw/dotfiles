@@ -1,4 +1,5 @@
-#!/bin/bash
+#!/usr/bin/env bash
+set -euo pipefail
 
 # Target the default audio sink (output) in PipeWire
 SINK="@DEFAULT_AUDIO_SINK@"
@@ -18,35 +19,38 @@ show_help() {
     echo "  toggle         Toggle mute state on/off"
 }
 
-if [ -z "$1" ]; then
-    show_help
+if [ -z "${1:-}" ]; then
+    show_help >&2
     exit 1
 fi
 
 case "$1" in
     set)
-        if [[ -n "$2" && "$2" =~ ^[0-9]+$ ]]; then
-            wpctl set-volume "$SINK" "$2%"
+        if [[ -n "${2:-}" && "$2" =~ ^[0-9]+$ ]]; then
+            wpctl set-volume -l "$MAX_VOL" "$SINK" "$2%"
             echo "Volume set to $2%"
         else
-            echo "Error: 'set' requires a numeric value."
+            echo "Error: 'set' requires a numeric value." >&2
+            exit 1
         fi
         ;;
     up)
-        if [[ -n "$2" && "$2" =~ ^[0-9]+$ ]]; then
+        if [[ -n "${2:-}" && "$2" =~ ^[0-9]+$ ]]; then
             # -l ensures we do not exceed the MAX_VOL limit
             wpctl set-volume -l "$MAX_VOL" "$SINK" "$2%+"
             echo "Volume increased by $2%"
         else
-            echo "Error: 'up' requires a numeric value."
+            echo "Error: 'up' requires a numeric value." >&2
+            exit 1
         fi
         ;;
     down)
-        if [[ -n "$2" && "$2" =~ ^[0-9]+$ ]]; then
+        if [[ -n "${2:-}" && "$2" =~ ^[0-9]+$ ]]; then
             wpctl set-volume "$SINK" "$2%-"
             echo "Volume decreased by $2%"
         else
-            echo "Error: 'down' requires a numeric value."
+            echo "Error: 'down' requires a numeric value." >&2
+            exit 1
         fi
         ;;
     mute)
@@ -62,6 +66,7 @@ case "$1" in
         echo "Mute Toggled"
         ;;
     *)
-        show_help
+        show_help >&2
+        exit 1
         ;;
 esac

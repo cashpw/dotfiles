@@ -1,7 +1,7 @@
 profile work-dual-vertical {
   output eDP-1 disable
-  output "Lenovo Group Limited T27QD-40 VNAC79W0" mode 2560x1440 position 0,0
-  output "Lenovo Group Limited T27QD-40 VNAC79Y3" mode 2560x1440 position 1440,0
+  output "Lenovo Group Limited T27QD-40 VNAC79W0" mode 2560x1440 position 0,0 transform 270
+  output "Lenovo Group Limited T27QD-40 VNAC79Y3" mode 2560x1440 position 1440,0 transform 90
 }
 
 profile home-dual-vertical {

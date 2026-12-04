@@ -1,16 +1,16 @@
-#!/bin/bash
+#!/usr/bin/env bash
+set -euo pipefail
 # Take a screenshot of the selected area
 
-DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" >/dev/null 2>&1 && pwd )"
+save_dir="${XDG_PICTURES_DIR:-$HOME/Pictures}/screenshots"
+mkdir -p "$save_dir"
+out_file="${save_dir}/screenshot-$(date +%Y-%m-%d-%H-%M-%S).png"
 
-# Ensure save directory exists
-save_dir="/home/cashpw/Pictures/screenshots"
-mkdir -p $save_dir
-
-if [[ "$XDG_CURRENT_DESKTOP" =~ ^sway ]]; then
-  grim -g "$(slurp)" "${save_dir}/screenshot-$(date +%Y-%m-%d-%H-%M-%S).png"
+if [[ "${XDG_CURRENT_DESKTOP:-}" =~ ^sway ]]; then
+  region="$(slurp)" || exit 0
+  grim -g "$region" "$out_file"
 else
-  maim -m 10 -s "${save_dir}/screenshot-$(date +%Y-%m-%d-%H-%M-%S).png"
+  maim -m 10 -s "$out_file" || exit 0
 fi
 
 notify-send -t 3000 "Screenshot saved."
