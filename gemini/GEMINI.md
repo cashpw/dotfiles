@@ -88,5 +88,6 @@ Read the relevant guide before authoring these artifacts:
 -   1-2 pagers and human design docs: ~/.config/ai/prompts/writing/docs.md
 -   Evergreen team docs (README, ARCHITECTURE, g3doc, runbooks):
     ~/.config/ai/prompts/writing/team-docs.md
+-   1:1 status updates: ~/.config/ai/prompts/writing/one-on-one-updates.md
 
 </workflows>
