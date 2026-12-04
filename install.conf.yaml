@@ -9,15 +9,11 @@
   -
     command: 'if [ -L ~/.config/ai ]; then rm ~/.config/ai; fi'
     description: Replace legacy ~/.config/ai symlink with a directory.
-  -
-    command: 'if [ -L ~/.config/cosmos ]; then rm ~/.config/cosmos; fi'
-    description: Replace legacy ~/.config/cosmos symlink with a directory.
 
 - create:
   - ~/.scripts
   - ~/.config
   - ~/.config/ai
-  - ~/.config/cosmos
   - ~/.gemini
   - ~/.gemini/config
   - ~/.local/share/icons/google-material
@@ -26,7 +22,7 @@
     ~/.config/:
       glob: true
       path: config/*
-      exclude: [config/ai, config/cosmos, config/systemd]
+      exclude: [config/ai, config/systemd]
     ~/.config/systemd/user/:
       glob: true
       path: config/systemd/user/*.*

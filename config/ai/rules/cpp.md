@@ -1,0 +1,145 @@
+---
+trigger: model_decision
+description: >-
+  Use alongside cc-readability when writing, editing, refactoring, or reviewing
+  Google3 C++ (.cc, .h) code or GoogleTest suites (adds personal conventions and
+  Bad-to-Good contrasts). Skip for read-only lookups or build-only runs.
+---
+
+<cpp_rules>
+
+## Google3 C++ Conventions
+
+-   Treat container selection as semantic intent: default to
+    `absl::flat_hash_map` / `absl::flat_hash_set`, use `absl::node_hash_map`
+    only when pointer stability is required (or
+    `flat_hash_map<K, std::unique_ptr<V>>` for value stability), and use
+    `absl::btree_map` for ordered traversal or compact storage.
+-   Return `absl::Status`, `absl::StatusOr`, or an explicit non-zero exit code
+    in `main()` (plus an anomaly counter on serving paths) over non-test crash
+    assertions (`CHECK`, `DCHECK`, `QCHECK`, `ABSL_DIE_IF_NULL`, unchecked
+    `.value()`; death-test suites exempt), and never place side effects inside
+    `DCHECK`.
+-   Annotate locks (`ABSL_GUARDED_BY`, `ABSL_LOCKS_EXCLUDED`), guard `mutable`
+    caches, and keep locks off I/O, RPCs, and callbacks.
+-   Assume user callbacks may re-enter or synchronously destroy `this`: snapshot
+    or clear member state into locals before invoking callbacks, and invoke
+    callbacks last with locks released.
+-   Annotate mandatory fields on aggregate options structs with
+    `ABSL_REQUIRE_EXPLICIT_INIT` so callers cannot omit required settings.
+-   Avoid per-call regex compilation (`absl::StartsWith` for prefixes, `LazyRE2`
+    for static patterns).
+-   Avoid `EXPECT_DEBUG_DEATH` and `ASSERT_DEBUG_DEATH` (they flake or fail in
+    `-c opt` TAP presubmits).
+-   Use simulated clocks and `absl::Notification` over `absl::SleepFor` in async
+    tests, and `FUZZ_TEST` for parser, codec, or state-machine invariants.
+-   Spell out non-obvious types over `auto` (return values, repeated-proto
+    loops), and use inline `/*param_name=*/` for opaque literal arguments.
+-   Use explicit comparisons (`!= 0`, `> 0`, `!= nullptr`) and `if` branches
+    over bool-to-int math (`count += (x > y)`), comma-operator sequencing, or
+    side-effect and nested ternaries.
+-   Return values directly; prefer `T&` over `T*` for non-null out or in-out
+    parameters, and annotate raw pointers `absl_nonnull` or `absl_nullable`.
+-   Pass narrow views (`const T&`, `absl::string_view`, `absl::Span<const T>`)
+    and typed `absl::Duration` instead of `(container, index)` or raw `_ms`
+    integers.
+-   Fix underlying warnings and type mismatches instead of adding `NOLINT*`,
+    diagnostic pragmas, `-Wno-` flags, `reinterpret_cast`, or `const_cast`;
+    prefer `std::bit_cast`, value storage, or `std::make_unique`
+    (`absl::WrapUnique(new ...)` only for private-constructor factories), and
+    add a brief `why` comment when an escape or suppression is unavoidable.
+-   Keep unit tests linear and DAMP (`TEST_P` or gMock `Each(...)` over loops,
+    `if`, or `switch`), and put actual values first
+    (`EXPECT_EQ(actual, expected)`, `ASSERT_EQ(actual, expected)` per
+    go/noyoda).
+-   Construct modern target abstractions directly in tests rather than using
+    helpers or fixtures that bridge deprecated types or legacy IDs.
+-   Inline single-use test helpers and omit checks redundant with `EqualsProto`,
+    `IsOkAndHolds`, or `StatusIs`.
+
+## Pattern Contrasts (Bad → Good)
+
+### Validated ingress value type over two-phase init
+
+```cpp
+// Bad: skipped Init() leaks half-valid state.
+class RetryPolicy {
+ public:
+  bool Init(absl::string_view raw);
+  absl::Duration timeout() const { return timeout_; }
+};
+
+// Good: parse once at ingress; invalid config is unrepresentable.
+class RetryPolicy {
+ public:
+  static absl::StatusOr<RetryPolicy> Parse(absl::string_view raw) {
+    ASSIGN_OR_RETURN(RetryPolicyProto proto, ParseProto(raw));
+    if (proto.timeout_ms() <= 0) {
+      return absl::InvalidArgumentError("timeout_ms must be positive");
+    }
+    return RetryPolicy(absl::Milliseconds(proto.timeout_ms()));
+  }
+
+ private:
+  explicit RetryPolicy(absl::Duration timeout) : timeout_(timeout) {}
+  absl::Duration timeout_;
+};
+```
+
+### Closed `std::variant` over correlated booleans and sentinels
+
+```cpp
+// Bad: 4 fields allow impossible combos (hit + error, empty value + hit).
+struct LookupResult {
+  bool hit = false;
+  bool stale = false;
+  std::string value;
+  absl::Status error;
+};
+
+// Good: legal outcomes are explicit; visitors cover every state.
+struct CacheHit {
+  std::string value;
+  bool stale = false;
+};
+struct CacheMiss {};
+using LookupResult = std::variant<CacheHit, CacheMiss, absl::Status>;
+```
+
+### Concrete function over single-impl virtual wrapper
+
+```cpp
+// Bad: single-impl virtual wrapper around pure logic.
+class QuotePricer {
+ public:
+  virtual ~QuotePricer() = default;
+  virtual absl::StatusOr<int64_t> Price(const Order& order) const = 0;
+};
+class QuotePricerImpl final : public QuotePricer { ... };
+
+// Good: concrete function; reserve seams for I/O, RPC, or 2+ impls.
+absl::StatusOr<int64_t> ComputeQuoteCents(const Order& order) {
+  if (order.items().empty()) return absl::InvalidArgumentError("no items");
+  int64_t subtotal_cents = SumItemsCents(order.items());
+  return subtotal_cents - DiscountCents(order.tier(), subtotal_cents);
+}
+```
+
+### Pure core and linear `TEST_P` over mock call-order theater
+
+```cpp
+// Bad: math calls clock_->Now(), forcing mock choreography + test loop.
+TEST_F(BackoffTest, Delays) {
+  EXPECT_CALL(mock_clock_, Now()).Times(3);
+  for (int i = 0; i < 3; ++i) { ... }
+}
+
+// Good: pure math tested linearly via TEST_P and value matchers.
+TEST_P(RetryBackoffTest, ComputesBackoffDelay) {
+  const BackoffCase& test_case = GetParam();
+  EXPECT_THAT(ComputeBackoff(test_case.attempt, test_case.limit),
+              IsOkAndHolds(test_case.expected));
+}
+```
+
+</cpp_rules>

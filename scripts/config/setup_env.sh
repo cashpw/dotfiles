@@ -13,16 +13,12 @@ safe_link() {
   ln -sfn "$src" "$dst"
 }
 
-# Replace legacy directory symlinks before creating real directories
+# Replace legacy directory symlink before creating real directory
 if [ -L "$HOME/.config/ai" ]; then
   rm "$HOME/.config/ai"
 fi
-if [ -L "$HOME/.config/cosmos" ]; then
-  rm "$HOME/.config/cosmos"
-fi
 
 mkdir -p "$HOME/.config/ai"
-mkdir -p "$HOME/.config/cosmos"
 mkdir -p "$HOME/.gemini/config"
 
 # Linux desktop defaults (Sway, Kanshi, Voxtype)
@@ -40,9 +36,9 @@ if [ "$(uname -s)" = "Linux" ]; then
   ln -sf config-personal.toml "$HOME/.config/voxtype/config.toml"
 fi
 
-# AI / Gemini Prompts & Instructions (mirrored real files in dotfiles)
+# AI / Gemini Prompts & Rules (personal craft; corp hosts override via dotfiles-local)
 safe_link "${DOTFILES_DIR}/config/ai/prompts" "$HOME/.config/ai/prompts"
-safe_link "${DOTFILES_DIR}/config/cosmos/prompts" "$HOME/.config/cosmos/prompts"
+safe_link "${DOTFILES_DIR}/config/ai/rules" "$HOME/.config/ai/rules"
 safe_link "${DOTFILES_DIR}/config/ai/prompts" "$HOME/.gemini/config/prompts"
 safe_link "${DOTFILES_DIR}/gemini/GEMINI.md" "$HOME/.gemini/GEMINI.md"
 
