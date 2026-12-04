@@ -71,21 +71,36 @@
   "Return non-nil if A is newer than B."
   (string> (elfeed-entry-title a) (elfeed-entry-title b)))
 
-(setq
- cashpw/reading-list-tags
- (string-split
-  (shell-command-to-string
-   (format
-    "rg \" :[a-zA-Z0-9_:]*:$\" %s | sed 's/.*\\(:[a-zA-Z0-9_:]*:\\)/\\1/' | uniq | tr '\\n' ':' | sed 's/:::/:/g' | sed 's/:/\\n/g' | uniq | tr '\\n' ':'"
-    cashpw/path--reading-list))
-  ":" 'omit-nulls))
+(defvar cashpw/reading-list-tags--cache nil
+  "Cons of (MTIME . TAGS) cached for `cashpw/path--reading-list'.")
+
+(defun cashpw/reading-list-tags ()
+  "Return unique Org tags from `cashpw/path--reading-list', cached by mtime."
+  (when (and (boundp 'cashpw/path--reading-list)
+             (stringp cashpw/path--reading-list)
+             (file-readable-p cashpw/path--reading-list))
+    (let ((mtime (file-attribute-modification-time
+                  (file-attributes cashpw/path--reading-list))))
+      (if (and cashpw/reading-list-tags--cache
+               (equal mtime (car cashpw/reading-list-tags--cache)))
+          (cdr cashpw/reading-list-tags--cache)
+        (let ((tags '()))
+          (with-temp-buffer
+            (insert-file-contents cashpw/path--reading-list)
+            (goto-char (point-min))
+            (while (re-search-forward " :\\([a-zA-Z0-9_:]+\\):$" nil t)
+              (dolist (tag (split-string (match-string 1) ":" t))
+                (push tag tags))))
+          (setq tags (delete-dups (nreverse tags))
+                cashpw/reading-list-tags--cache (cons mtime tags))
+          tags)))))
 
 (defun cashpw/elfeed-search-set-tag (tags)
   "Set TAGS on Elfeed entries in search view."
   (interactive (list
                 (completing-read-multiple
                  "Tag(s): "
-                 (append (elfeed-db-get-all-tags) cashpw/reading-list-tags))))
+                 (append (elfeed-db-get-all-tags) (cashpw/reading-list-tags)))))
   (let ((elfeed-search-remain-on-entry t))
     (dolist (tag tags)
       (elfeed-search-tag-all (intern tag)))))
