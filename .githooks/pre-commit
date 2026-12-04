@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+HOOK_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+# shellcheck source=.githooks/check-secrets.sh
+source "${HOOK_DIR}/check-secrets.sh"
+
+failed=0
+check_staged_identity || failed=1
+check_staged_changes || failed=1
+
+if [ "${failed}" -ne 0 ]; then
+  echo "Commit aborted by .githooks/pre-commit." >&2
+  exit 1
+fi

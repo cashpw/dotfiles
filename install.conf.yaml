@@ -6,6 +6,7 @@
 
 - shell:
   - [git submodule update --init --recursive, Installing submodules.]
+  - [git config core.hooksPath .githooks, Configuring repository git hooks.]
   -
     command: 'if [ -L ~/.config/ai ]; then rm ~/.config/ai; fi'
     description: Replace legacy ~/.config/ai symlink with a directory.
