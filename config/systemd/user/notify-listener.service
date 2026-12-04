@@ -1,0 +1,18 @@
+[Unit]
+Description=SSH Notification Listener Daemon
+After=graphical-session.target
+ConditionFileIsExecutable=%h/.local/bin/notify-over-ssh.sh
+StartLimitIntervalSec=5m
+StartLimitBurst=5
+
+[Service]
+Type=simple
+ExecStart=%h/.local/bin/notify-over-ssh.sh
+Restart=on-failure
+RestartSec=3
+RestartPreventExitStatus=203
+Environment=DISPLAY=:0
+Environment=DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/%U/bus
+
+[Install]
+WantedBy=default.target

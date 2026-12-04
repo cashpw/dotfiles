@@ -454,74 +454,6 @@ Reference: https://emacs.stackexchange.com/a/24658/37010"
     (let* ((isbn-10s (isbn-10-get-all-in-buffer))
            (isbn-13s (isbn-13-get-all-in-buffer)))
       (completing-read "ISBN: " (append isbn-10s isbn-13s) nil t))))
-(after!
-  json
-  (defun cashpw/google-books--list (query key success)
-    "Return results of Google Books QUERY with api KEY.
-Invokes SUCCESS on success."
-    (request
-      "https://www.googleapis.com/books/v1/volumes"
-      :params
-      `(("key" . ,key)
-        ("q" . , query)
-        ("orderBy" . "relevance")
-        ("maxResults" . 40))
-      :parser 'json-read
-      :success success
-      :error
-      (cl-function
-       (lambda (&key error-thrown &allow-other-keys)
-         (message "Google Books error: %S" error-thrown))))))
-
-(defun cashpw/google-books-select-isbn-and-add-citation (query)
-  "Select ISBN from Google Books matching QUERY and add citation."
-  (interactive "MQuery: ")
-  (cashpw/google-books--list
-   query (secret-get "google-books" nil (cashpw/machine-p 'personal-phone))
-   (cl-function
-    (lambda (&key data &allow-other-keys)
-      (let ((options
-             (--filter
-              (cdr it)
-              (--map
-               (when-let ((volume-info (alist-get 'volumeInfo it)))
-                 (cons
-                  (let ((title
-                         (cashpw/string-normalize-length
-                          (alist-get 'title volume-info) 80))
-                        (authors
-                         (cashpw/string-normalize-length
-                          (string-join (alist-get 'authors volume-info) ",") 30))
-                        (description
-                         (cashpw/string-normalize-length
-                          (alist-get 'description volume-info) 30)))
-                    (s-lex-format "${title} ${authors} ${description}"))
-                  (let ((isbns
-                         (--map
-                          (cdr (car (cdr it)))
-                          (--filter
-                           (s-starts-with-p "ISBN_" (cdr (car it)))
-                           (append
-                            (alist-get
-                             'industryIdentifiers volume-info)
-                            nil)))))
-                    isbns)))
-               (alist-get 'items data)))))
-        (let* ((corfu-sort-function #'identity)
-               (vertico-sort-override-function #'identity)
-               (isbns
-                (alist-get (completing-read "Volume: " options
-                                            nil
-                                            'require-match)
-                           options
-                           nil nil #'string=)))
-          (cashpw/log-debug "Found %d ISBNs: %s" (length isbns) isbns)
-          (unless (-first
-                   (lambda (isbn)
-                     (cashpw/log-debug "Attempting to add ISBN %s" isbn)
-                     (zotra-add-entry isbn))
-                   isbns)
-            (message "Failed to add citation for ISBNs %s" isbns))))))))
 
 (use-package! read-multi
   :after org)
@@ -4402,13 +4334,7 @@ SCHEDULED: <%<%Y-%m-%d %a 19:30>>
 :Effort:   15m
 :END:
 
-** Me
-
 *** Thought records
-
-** Cayla
-
-** About the day
 
 * TODO [#2] Gratitude
 SCHEDULED: <%<%Y-%m-%d %a 19:30>>
@@ -5003,7 +4929,8 @@ The list starts with Monday and ends with Sunday."
 
   :config
   (add-hook
-   'zotra-after-get-bibtex-entry-hook #'cashpw/bibtex-clean-entry-override-key))
+   'zotra-after-get-bibtex-entry-hook #'cashpw/bibtex-clean-entry-override-key)
+  (setq-hook! 'bibtex-mode-hook apheleia-inhibit t))
 
 (defun cashpw/replace-tabs-with-two-spaces ()
   "Replace all tabs in buffer with two spaces."
@@ -5128,6 +5055,75 @@ The key is in the form: (authors|journal)_title_year."
      (t
       (cashpw/zotra-add-entry-from-url url)))))
 
+(after!
+  json
+  (defun cashpw/google-books--list (query key success)
+    "Return results of Google Books QUERY with api KEY.
+Invokes SUCCESS on success."
+    (request
+      "https://www.googleapis.com/books/v1/volumes"
+      :params
+      `(("key" . ,key)
+        ("q" . , query)
+        ("orderBy" . "relevance")
+        ("maxResults" . 40))
+      :parser 'json-read
+      :success success
+      :error
+      (cl-function
+       (lambda (&key error-thrown &allow-other-keys)
+         (message "Google Books error: %S" error-thrown))))))
+
+(defun cashpw/google-books-select-isbn-and-add-citation (query)
+  "Select ISBN from Google Books matching QUERY and add citation."
+  (interactive "MQuery: ")
+  (cashpw/google-books--list
+   query (secret-get "google-books" nil (cashpw/machine-p 'personal-phone))
+   (cl-function
+    (lambda (&key data &allow-other-keys)
+      (let ((options
+             (--filter
+              (cdr it)
+              (--map
+               (when-let ((volume-info (alist-get 'volumeInfo it)))
+                 (cons
+                  (let ((title
+                         (cashpw/string-normalize-length
+                          (or (alist-get 'title volume-info) "") 80))
+                        (authors
+                         (cashpw/string-normalize-length
+                          (string-join (alist-get 'authors volume-info) ",") 30))
+                        (description
+                         (cashpw/string-normalize-length
+                          (or (alist-get 'description volume-info) "") 30)))
+                    (s-lex-format "${title} ${authors} ${description}"))
+                  (let ((isbns
+                         (--map
+                          (cdr (car (cdr it)))
+                          (--filter
+                           (s-starts-with-p "ISBN_" (cdr (car it)))
+                           (append
+                            (alist-get
+                             'industryIdentifiers volume-info)
+                            nil)))))
+                    isbns)))
+               (alist-get 'items data)))))
+        (let* ((corfu-sort-function #'identity)
+               (vertico-sort-override-function #'identity)
+               (isbns
+                (alist-get (completing-read "Volume: " options
+                                            nil
+                                            'require-match)
+                           options
+                           nil nil #'string=)))
+          (cashpw/log-debug "Found %d ISBNs: %s" (length isbns) isbns)
+          (unless (-first
+                   (lambda (isbn)
+                     (cashpw/log-debug "Attempting to add ISBN %s" isbn)
+                     (zotra-add-entry isbn))
+                   isbns)
+            (message "Failed to add citation for ISBNs %s" isbns))))))))
+
 (use-package!
     org-roam-contacts
   :after org-roam
@@ -5233,7 +5229,13 @@ The key is in the form: (authors|journal)_title_year."
             #'cashpw/org-agenda-files--refresh-from-org-mem)
   (add-hook 'org-mem-post-targeted-scan-functions
             #'cashpw/org-agenda-files--refresh-from-org-mem)
-  (org-mem-updater-mode))
+  (org-mem-updater-mode)
+
+  (defun cashpw/org-mem--truenames-and-attrs-dedup (results)
+    "Deduplicate RESULTS of `org-mem--truenames-and-attrs' by file path."
+    (cl-delete-duplicates results :test #'string= :key #'car))
+
+  (advice-add 'org-mem--truenames-and-attrs :filter-return #'cashpw/org-mem--truenames-and-attrs-dedup))
 
 (use-package!
     org-node
@@ -9374,16 +9376,23 @@ Optionally set the TODO's PRIORITY, EFFORT, CATEGORY, START-TIME, and END-TIME. 
                    (if (string-empty-p description)
                        description
                      (concat "\n" description)))
-                  (artist-name
-                   (when (member "person" (cashpw/org-get-filetags))
-                     (org-get-title)))
+                  (artist-node
+                   (if (member "person" (cashpw/org-get-filetags))
+                       (save-excursion
+                         (goto-char (point-min))
+                         (org-node-at-point))
+                     (org-node-read)))
                   (artist-tag
-                   (when artist-name
+                   (when artist-node
                      (-->
-                      (downcase artist-name)
+                      (org-mem-entry-title artist-node)
+                      (downcase it)
                       (replace-regexp-in-string " " "_" it)
                       (replace-regexp-in-string "-" "_" it))))
                   (tags (org-make-tag-string (list "photo" artist-tag)))
+                  (artist-link
+                   (org-link-make-string (format "id:%s" (org-mem-entry-id artist-node))
+                                         (org-mem-entry-title artist-node)))
                   (image-link
                    (progn
                      (cashpw/org-download-image--no-insert image-url)
@@ -9409,6 +9418,7 @@ Optionally set the TODO's PRIORITY, EFFORT, CATEGORY, START-TIME, and END-TIME. 
 :PROPERTIES:
 :CREATED: %U
 :IMAGE_SOURCE: ${image-url}
+:ARTIST: ${artist-link}
 :END:
 ${description}"))))))))
    org-capture-templates
@@ -9955,6 +9965,8 @@ to a bare link (e.g., [[path]])."
    'org-fc-custom-contexts '(reading-list . (:filter (tag "reading"))))
   (add-to-list
    'org-fc-custom-contexts '(not-reading-list . (:filter (not (tag "reading")))))
+  (add-to-list
+   'org-fc-custom-contexts '(not-image . (:filter (not (or (tag "photo") (tag "asl") (tag "image"))))))
 
   ;; Define twice so the keys show up in the hint
   ;; See https://www.leonrische.me/fc/use_with_evil-mode.html

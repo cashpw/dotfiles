@@ -11,19 +11,9 @@ icons = "material-nf"
 [icons.overrides]
 sync = "\U000f04e6"
 sync_disabled = "\U000f04e8"
+bell = "\U000f009a"
+bell_disabled = "\U000f009b"
 cpu = "CPU"
-
-#[[block]]
-#block = "packages"
-#package_manager = ["dnf"]
-#interval = 1800
-#format = " $icon $dnf.eng(w:1) updates available "
-#format_singular = " $icon One update available "
-#format_up_to_date = ""
-#[[block.click]]
-## shows dmenu with cached available updates. Any dmenu alternative should also work.
-#button = "left"
-#cmd = "dnf list -q --upgrades | tail -n +2 | rofi -dmenu"
 
 [[block]]
 block = "disk_space"
@@ -44,12 +34,6 @@ critical_cpu = 90
 [[block]]
 block = "memory"
 format = " RAM $mem_used_percents.eng(w:2) "
-#format_alt = " $icon_swap $swap_used_percents.eng(w:2) "
-
-[[block]]
-block = "custom"
-command = "~/.config/i3status-rs/cloudtop_stats.sh"
-interval = 60
 
 [[block]]
 block = "temperature"
@@ -59,6 +43,11 @@ interval = 10
 [block.theme_overrides]
 info_bg = "#373b41" # Idle
 info_fg = "#c5c8c6" # Idle
+
+[[block]]
+block = "custom"
+command = "~/.config/i3status-rs/cloudtop_stats.sh"
+interval = 60
 
 [[block]]
 block = "music"
@@ -73,14 +62,15 @@ block = "sound"
 button = "left"
 cmd = "pavucontrol"
 [block.theme_overrides]
-# Warning is used when muted
 warning_fg = "#c5c8c6" # idle_fg
 warning_bg = "#373b41" # idle_bg
-# Idle is used when unmuted
 idle_bg = "#81a2be" # Blue
 idle_fg = "#1d1f21" # Background
-#idle_bg = "#373b41" # Selection
-#idle_fg = "#c5c8c6" # Foreground
+
+[[block]]
+block = "net"
+format = " $icon{ $ssid|} "
+format_alt = " $icon ^icon_net_down $speed_down.eng(prefix:K) ^icon_net_up $speed_up.eng(prefix:K) {$signal_strength $ssid|Wired connection} $ip $ipv6 "
 
 [[block]]
 block = "bluetooth"
@@ -107,30 +97,42 @@ button = "right"
 cmd = "bluetoothctl disconnect C3:FD:60:D2:CE:74"
 
 [[block]]
-block = "service_status"
-service = "syncthing"
-user = true
-active_format = " ^icon_sync "
-inactive_format = " ^icon_sync_disabled "
-inactive_state = "Warning"
+block = "custom"
+command = "bash ~/.config/i3status-rs/syncthing_status.sh"
+interval = 10
+json = true
 [block.theme_overrides]
-warning_bg = "#cc6666" # Red
-warning_fg = "#1d1f21" # Background
-# Idle is used when unmuted
-idle_bg = "#373b41" # Idle
-idle_fg = "#c5c8c6" # Idle
-
+idle_bg = "#373b41"       # Synced & Idle (Gray)
+idle_fg = "#c5c8c6"
+good_bg = "#b5bd68"       # Syncing (Green)
+good_fg = "#1d1f21"
+warning_bg = "#de935f"    # Running but no nodes connected (Orange)
+warning_fg = "#1d1f21"
+critical_bg = "#cc6666"   # Off (Red)
+critical_fg = "#1d1f21"
 [[block.click]]
 button = "left"
 cmd = "firefox --new-tab 'http://127.0.0.1:8384'"
 
 [[block]]
-block = "net"
-format = " $icon{ $ssid|} "
-format_alt = " $icon ^icon_net_down $speed_down.eng(prefix:K) ^icon_net_up $speed_up.eng(prefix:K) {$signal_strength $ssid|Wired connection} $ip $ipv6 "
+block = "service_status"
+service = "notify-tunnel"
+user = true
+active_format = " ^icon_bell "
+inactive_format = " ^icon_bell_disabled "
+inactive_state = "Warning"
+[block.theme_overrides]
+warning_bg = "#cc6666" # Red
+warning_fg = "#1d1f21" # Background
+idle_bg = "#373b41" # Idle
+idle_fg = "#c5c8c6" # Idle
+[[block.click]]
+button = "left"
+cmd = "systemctl --user restart notify-tunnel.service"
 
 [[block]]
 block = "battery"
+
 [[block]]
 block = "custom"
 command = "bash ~/.config/i3status-rs/voxtype_status.sh"
@@ -141,4 +143,3 @@ json = true
 block = "time"
 interval = 1
 format = " 󰃭 $timestamp.datetime(f:'%m-%d %H:%M:%S') "
-

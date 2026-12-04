@@ -188,10 +188,11 @@ bindsym $mod+Shift+9 move container to workspace 9
 bindsym $mod+Shift+0 move container to workspace 10
 
 # Rofi workspace switcher
-bindsym $mod+slash exec swaymsg -t get_workspaces | jq -r '.[].name' | rofi -dmenu -p "Workspace" | xargs -r -I {} swaymsg workspace "{}"
+bindsym $mod+slash exec swaymsg -t get_workspaces | jq -r '.[].name' | rofi -dmenu -i -p "Workspace" | xargs -r -I {} swaymsg workspace "{}"
+bindsym $mod+Shift+slash exec swaymsg -t get_workspaces | jq -r '.[].name' | rofi -dmenu -i -p "Move to workspace" | xargs -r -I {} swaymsg move container to workspace "{}"
 
-# Create new workspace with two terminals split side-by-side running startup script
-bindsym $mod+Shift+b exec rofi -dmenu -p "New workspace" | xargs -r -I {} swaymsg 'workspace "{}"; splith; exec $term $HOME/.scripts/utility/sway_term_startup.sh; exec $term $HOME/.scripts/utility/sway_term_startup.sh'
+# Create new workspace with four terminals connecting to cloudtop shpool sessions
+bindsym $mod+Shift+b exec rofi -dmenu -i -p "New workspace" | xargs -r -I {} $HOME/.scripts-work/sway-4term-workspace.sh "{}"
 
 # Move your focus around
 bindsym $mod+$left focus left
@@ -445,7 +446,7 @@ bindsym $mod+Return exec $term
 # Tmux, which is much more than I want given I already work within a tiling window manager
 #bindsym $mod+Shift+Return exec $term -e tmx2 new-session -A -s work && ssh "$CLOUDTOP_HOST"
 
-bindsym $mod+e exec emacsclient --eval "(emacs-everywhere)"
+bindsym $mod+e exec $HOME/.scripts-work/sway-focus-emacs.sh
 
 # ================================================
 # Startup

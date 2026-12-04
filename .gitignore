@@ -5,12 +5,15 @@ config/doom/foo.md
 # Emacs
 config/doom/\*doom:scratch\*
 
-# zsh
+# zsh & python
 *.zwc
+__pycache__/
+*.pyc
 /config/sway/config.d/env.conf
 /config/sway/config.d/autostart-env.conf
 /config/kanshi/config
 /config/voxtype/config.toml
+/config/i3status-rs/config.toml
 
 # jj local repo/workspace state
 config/jj/repos/

@@ -1,0 +1,19 @@
+[Unit]
+Description=SSH Reverse Tunnel for Remote Notifications
+After=network-online.target notify-listener.service
+Wants=network-online.target notify-listener.service
+ConditionFileIsExecutable=%h/.local/bin/notify-tunnel-runner.sh
+StartLimitIntervalSec=5m
+StartLimitBurst=5
+
+[Service]
+Type=simple
+TimeoutStartSec=infinity
+ExecStartPre=/bin/bash -c 'gcertstatus >/dev/null 2>&1'
+ExecStart=%h/.local/bin/notify-tunnel-runner.sh
+Restart=on-failure
+RestartSec=5
+RestartPreventExitStatus=203
+
+[Install]
+WantedBy=default.target

@@ -47,4 +47,3 @@ alias rwc='rw -r --gmosh -S --shpool_session "tty-$(basename "$(tty)")" "${CLOUD
 if (( $+commands[starship] )); then
   zvm_after_init_commands+=('eval "$(starship init zsh)"')
 fi
-

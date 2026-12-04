@@ -2,31 +2,54 @@
 
 Personal dotfiles, shell and desktop configurations, user systemd units, and literate Doom Emacs setup targeting Linux (Wayland/Sway) and macOS.
 
-* Install
+* Installation & Onboarding
 
 #+begin_src sh
-git clone https://github.com/cashpw/dotfiles.git ~/proj/dotfiles
+git clone git@github.com:cashpw/dotfiles.git ~/proj/dotfiles
 cd ~/proj/dotfiles
 ./install
-bash check_fonts.sh
 #+end_src
 
-=./install= initializes Dotbot and submodules, creates symlinks declared in =install.conf.yaml=, checks expected programs (=check_programs.sh=), and runs =scripts/config/setup_env.sh=.
+The ~./install~ bootstrapper executes a 3-phase onboarding pipeline:
+1. *Dependency Resolution*: Queries system programs and fonts against ~packages.json~. Automatically detects your OS (Fedora, Debian/gLinux, etc.) and generates joint package manager commands.
+2. *Configuration Symlinking*: Runs [[https://github.com/dotbot/dotbot][Dotbot]] to symlink configurations declared in ~install.conf.yaml~.
+3. *Post-Installation Setup*: Configures repository git hooks (~.githooks~), selects profile-specific configs (Work vs Personal) via ~scripts/config/setup_env.sh~, updates Voxtype models if installed, and reloads systemd user units.
+
+* Dependency & Program Management
+
+System dependencies, fonts, binary aliases, and preferred installation channels are defined in ~packages.json~.
+
+- Check missing system dependencies without installing:
+  #+begin_src sh
+  ./install --check-only
+  #+end_src
+- Interactively install missing packages:
+  #+begin_src sh
+  ./install --install
+  #+end_src
+- View documentation and notes for any program or font:
+  #+begin_src sh
+  ./install info i3status-rs
+  ./install info autotiling-rs
+  ./install info swaync
+  #+end_src
 
 * Local Overlays
 
 Host-specific or work settings live outside this repository:
 
-- *Shell and environment overlay*: if =~/.config/dotfiles-local/setup_env.sh= exists and is executable, =scripts/config/setup_env.sh= runs it after linking personal defaults.
+- *Shell and environment overlay*: if =~/.config/dotfiles-local/setup_env.sh= exists and is executable, =scripts/config/setup_env.sh= runs it after linking personal defaults (for example, overriding =~/.config/ai/prompts= or setting =$CLOUDTOP_HOST= in =~/.config/zsh-work.zsh=).
 - *Doom Emacs overlay*: =~/.config/doom-local/= (or =$DOOM_LOCAL_DIR=) may provide optional =init-local.el=, =packages-local.el=, =config-local.el=, and =lisp/= layered on top of =config/doom/config.org=.
 
 * Layout
 
+- =config/ai/=: Personal AI prompts, writing guides, general engineering critics, and rules.
 - =config/doom/=: Literate Doom Emacs configuration (=config.org=, =config-personal.org=, =lisp/= libraries, ERT tests). See =config/doom/README.md= and =config/doom/AGENTS.md=.
 - =config/systemd/=: Personal =systemd --user= units and timers. See =config/systemd/README.md= and =config/systemd/AGENTS.md=.
 - =config/sway/=, =config/kanshi/=, =config/i3status-rs/=, =config/rofi/=, =config/kitty/=: Linux Wayland desktop stack.
-- =zshrc=, =config/zsh/=, =bashrc=, =profile=: Primary zsh configuration and POSIX/Bash fallbacks.
-- =scripts/=: Utility, mail sync, desktop, blog export, and verification scripts.
+- =zshrc=, =config/zsh/=, =bashrc=, =profile=: Primary Zsh configuration (Antidote plugins) and POSIX/Bash fallbacks.
+- =scripts/=: Setup, utility, mail sync, desktop, blog export, and verification scripts.
+- =.githooks/=: Tracked =pre-commit= and =pre-push= secret and privacy-hygiene hooks.
 
 * Verification
 
@@ -35,3 +58,48 @@ Run the local verification suite (submodules, shell syntax and =shellcheck=, Doo
 #+begin_src sh
 ./scripts/check.sh
 #+end_src
+
+* Wayland / Sway Environment Setup
+
+** Shell & Environment Variables
+
+Set Zsh as your default login shell:
+#+begin_src sh
+chsh -s "$(which zsh)"
+#+end_src
+
+Ensure Wayland variables are set in your login environment:
+#+begin_src sh
+export XDG_CURRENT_DESKTOP=sway
+export XDG_SESSION_TYPE=wayland
+export MOZ_ENABLE_WAYLAND=1
+export QT_QPA_PLATFORM=wayland
+#+end_src
+
+** Systemd User Services Setup
+
+Enable user-level systemd target and notification services (never commit generated =*.wants/= symlinks):
+#+begin_src sh
+systemctl --user daemon-reload
+systemctl --user enable --now sway-session.target
+systemctl --user enable --now notify-listener.service
+systemctl --user enable --now notify-tunnel.service
+#+end_src
+
+* Email Setup (Lieer / Notmuch)
+
+Lieer (~gmi~) synchronizes Gmail repositories locally into Notmuch-indexed maildirs.
+
+1. Create mail directories:
+   #+begin_src sh
+   mkdir -p ~/mail/cashbweaver.gmail ~/mail/cash.cashpw
+   #+end_src
+2. Initialize and authenticate each account (~cd ~/mail/<account> && gmi init && gmi auth && gmi sync~).
+3. Initialize Notmuch (~notmuch setup && notmuch new~).
+4. Sync accounts manually or via =mail-sync@.timer=:
+   #+begin_src sh
+   bash scripts/mail/sync_cashbweaver_gmail_email.sh
+   bash scripts/mail/sync_cash_cashpw_email.sh
+   # or generic wrapper:
+   bash scripts/mail/sync_local_email.sh cashbweaver.gmail
+   #+end_src
