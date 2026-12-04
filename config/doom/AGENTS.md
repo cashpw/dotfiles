@@ -25,7 +25,7 @@ TERM=dumb ~/.config/emacs/bin/doom -! --pager cat doctor
 B="$(ls -d ~/.config/emacs/.local/straight/build-*/ | tail -n 1)" && emacs --batch -Q -L ~/proj/dotfiles/config/doom/lisp -L "${B}org" -L "${B}ox-hugo" -L "${B}tomelr" -L "${B}dash" -L "${B}s" -L "${B}f" -L "${B}compat" -L "${B}citeproc" -L "${B}parsebib" -L "${B}queue" -L "${B}string-inflection" -L "${B}request" -l cashpw-agent-notes-test -l cashpw-blog-test -l cashpw-time-test -l cashpw-weather-test -f ert-run-tests-batch-and-exit
 ```
 
-To run the 42-test tangled `tests.el` suite against an isolated headless daemon:
+To run the 38-test tangled `tests.el` suite against an isolated headless daemon:
 
 ```bash
 SOCK="doom-test-$$"
@@ -47,10 +47,10 @@ emacsclient --socket-name "$SOCK" --eval '(progn (load (expand-file-name "~/proj
 
 ## Cross-repo transclusion anchor trap
 
-**Trap**: Public notes (`proj--blog.org`, `dynamic_llm_system_prompt.org`) transclude 5 `:ID:` anchors in `config-personal-org-links.org` (Sidenotes, Epigraphs), `config-personal-org-export.org` (Backlinks, Citations), and `config-personal-ai.org` (Select prompt). Never remove or alter them; verify all 5 matches exist after Org edits:
+**Trap**: Public note (`proj--blog.org`) transcludes 4 `:ID:` anchors in `config-personal-org-links.org` (Sidenotes, Epigraphs) and `config-personal-org-export.org` (Backlinks, Citations). Never remove or alter them; verify all 4 matches exist after Org edits:
 
 ```bash
-rg -n --glob '*.org' ':ID:[ \t]+(17012046-9e32-465e-aecc-6221d41a4c9b|8ddef015-b20c-4555-a310-52f833677bc2|a888bc99-bf31-4827-80cd-577e1c669853|1488894d-b724-4539-a6d1-d6153b7eb343|75b0b447-f2a3-4e69-9cb6-2ec2996ce05d)' ~/proj/dotfiles/config/doom
+rg -n --glob '*.org' ':ID:[ \t]+(17012046-9e32-465e-aecc-6221d41a4c9b|8ddef015-b20c-4555-a310-52f833677bc2|a888bc99-bf31-4827-80cd-577e1c669853|1488894d-b724-4539-a6d1-d6153b7eb343)' ~/proj/dotfiles/config/doom
 ```
 
 ## Topic spokes

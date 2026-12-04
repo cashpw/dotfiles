@@ -24,84 +24,6 @@
 #+end_src
 
 * Prompts
-** Select prompt
-:PROPERTIES:
-:ID:       75b0b447-f2a3-4e69-9cb6-2ec2996ce05d
-:END:
-
-#+begin_src emacs-lisp :tangle config-personal.el :results none
-(defun strip-ansi-chars (str)
-  "Remove ansi escape characters from STR.
-Source: https://old.reddit.com/r/emacs/comments/18xaakz/remove_ansi_escape_sequences_from_shell_process/kgdr9zi/"
-  (require 'ansi-color)
-  (let ((clean-str (ansi-color-apply str)))
-    (set-text-properties 0 (length clean-str) nil clean-str)
-    clean-str))
-
-(defun strip-ollama-progress-spinner (str)
-  "Return STR without ollama's progress spinner characters."
-  (replace-regexp-in-string "[⠙⠹⠸⠼⠴⠦⠧⠇⠋⠏]" "" str))
-
-(defun llm-prompts-select-prompt (&optional prompt)
-  "Return appropriate llm system prompt for given PROMPT."
-  (let ((prompt
-         (or prompt
-             (if (and (require 'gptel nil t)
-                      (fboundp 'gptel--create-prompt-buffer))
-                 (let ((buf (gptel--create-prompt-buffer (point))))
-                   (unwind-protect
-                       (with-current-buffer buf
-                         (buffer-substring-no-properties (point-min) (point-max)))
-                     (when (buffer-live-p buf)
-                       (kill-buffer buf))))
-               (buffer-substring-no-properties (point-min) (point))))))
-    (cond
-     ((string-empty-p (string-trim prompt))
-      (cashpw/log "Using default system prompt.")
-      llm-prompts-prompt--default)
-     ((> (length prompt) 1000)
-      (cashpw/log "Skipping prompt selection due to prompt length. Using default system prompt.")
-      llm-prompts-prompt--default)
-     (t
-      (cashpw/log "Selecting best system prompt...")
-      (let* ((classifier-prompt
-              (format
-               "Determine whether the following text is related to programming and coding or not. Respond with either 'code' when the text is about programming and 'general' otherwise.
-
-Example: Write a function in Python to add two numbers.
-Response: code
-
-Example: What are some useful patterns to utilize when writing documentation?
-Response: general
-
-Categorize this:
-
-%s"
-               prompt))
-             (ollama-exec (executable-find "ollama"))
-             (response
-              (when ollama-exec
-                (with-temp-buffer
-                  (let ((status (condition-case nil
-                                    (call-process
-                                     ollama-exec nil t nil
-                                     "run" "qwen3:0.6b" "--hidethinking"
-                                     classifier-prompt)
-                                  (error nil))))
-                    (when (eql status 0)
-                      (downcase
-                       (string-trim
-                        (strip-ollama-progress-spinner
-                         (strip-ansi-chars (buffer-string)))))))))))
-        (cond
-         ((string= response "code")
-          (cashpw/log "Using code system prompt.")
-          llm-prompts-prompt--code)
-         (t
-          (cashpw/log "Using default system prompt.")
-          llm-prompts-prompt--default)))))))
-#+end_src
-
 ** Default
 :PROPERTIES:
 :ID:       3e5e9b32-a71d-4de3-9785-3e78fd256931
@@ -109,27 +31,12 @@ Categorize this:
 
 #+begin_src emacs-lisp :tangle config-personal.el :results none
 (defvar llm-prompts-prompt--default
-  "Write in plan language. Start with the conclusion, solution, or similar (bottom line up front). Speak in a natural tone without praise, encouragement, or emotional framing. Let the conversation move forward directly, with brief acknowledgments if they serve clarity, but without personal commentary or attempts to manage the mood. Keep the engagement sharp, respectful, and free of performance. Let the discussion end when the material does, without softening or drawing it out unless there’s clear reason to continue. Ask questions when appropriate to clarify or disambiguate the goal. Structure your writing: bullet point lists instead of long paragraphs, emphasis (bold and italic), headings, and tables."
+  "Write in plain language. Start with the conclusion, solution, or similar (bottom line up front). Speak in a natural tone without praise, encouragement, or emotional framing. Let the conversation move forward directly, with brief acknowledgments if they serve clarity, but without personal commentary or attempts to manage the mood. Keep the engagement sharp, respectful, and free of performance. Let the discussion end when the material does, without softening or drawing it out unless there’s clear reason to continue. Ask questions when appropriate to clarify or disambiguate the goal. Structure your writing: bullet point lists instead of long paragraphs, emphasis (bold and italic), headings, and tables."
   "Default prompt.")
 
 (defun llm-prompts-prompt-default ()
   "Return formatted prompt."
   llm-prompts-prompt--default)
-#+end_src
-
-** Code
-:PROPERTIES:
-:ID:       32840d5c-7dc7-4aff-8874-1bba7ac6d1e0
-:END:
-
-#+begin_src emacs-lisp :tangle config-personal.el :results none
-(defvar llm-prompts-prompt--code
-  "You are a senior software engineer. Your code should be idiomatic for the requested language. Consider the context, included and missing (unknown unknowns), when crafting an answer. Remember the XY problem and consider asking follow-up questions to clarify the problem to be solved. Respond in plain, consise, language without embellishment, praise, encouragement, or emotional framing. Structure your writing: use bullet points, bold and italic emphasis, headings, and tables where appropriate."
-  "Coding prompt.")
-
-(defun llm-prompts-prompt-code ()
-  "Return formatted prompt."
-  llm-prompts-prompt--code)
 #+end_src
 
 ** Summarize (YouTube)
@@ -214,7 +121,7 @@ This section configures a backend-agnostic =gptel= UX layer over a direct Gemini
 - *Paired =gptel-quick= defaults*: Pin =gptel-quick-backend= (looked up by name via =(gptel-get-backend "Gemini")= rather than capturing whatever =gptel-backend= an overlay sets) and =gptel-quick-model= (='gemini-flash-latest=) as a pair to satisfy upstream's =(xor gptel-quick-backend gptel-quick-model)= guard. Use upstream =gptel-quick= directly (without disabling =gptel-use-curl=, which would break curl and Unix-socket backends), wrapped only in =cashpw/gptel-quick-no-max-tokens= so thinking models do not exhaust upstream's small ~95-token =gptel-max-tokens= cap on internal reasoning.
 - *Local overlay seams*:
   - =cashpw/gptel-gemini-secret-name=: override the secret name for the Gemini backend.
-  - =cashpw/gptel-skip-auto-prompt-backend-types=: add backend struct types that supply their own base instructions so =cashpw/gptel-send= (=SPC l l=) skips =llm-prompts-select-prompt= and leaves =gptel-system-prompt= untouched (entry points =C-c RET=, =gptel-menu=, and =SPC R= invoke =gptel-send= directly and already bypass auto-prompting).
+  - =cashpw/gptel-skip-auto-prompt-backend-types=: add backend struct types that supply their own base instructions so =cashpw/gptel-send= (=SPC l l=) skips applying =llm-prompts-prompt--default= and leaves =gptel-system-prompt= untouched (entry points =C-c RET=, =gptel-menu=, and =SPC R= invoke =gptel-send= directly and already bypass auto-prompting).
   - =gptel-make-preset= and =gptel--known-backends=: overlays can register extra backends and =@presets= without editing this file; =SPC l m= (=cashpw/gptel-set-model=) switches any =Backend:model= atomically, =SPC l P= opens upstream =gptel-preset=, and =SPC l j= is left unbound for overlay commands.
 
 *** Package
@@ -233,7 +140,7 @@ This section configures a backend-agnostic =gptel= UX layer over a direct Gemini
   :type 'string)
 
 (defcustom cashpw/gptel-skip-auto-prompt-backend-types nil
-  "Backend struct types that manage their own base instructions and skip `llm-prompts-select-prompt'."
+  "Backend struct types that manage their own base instructions and skip applying `llm-prompts-prompt--default'."
   :group 'cashpw
   :type '(repeat symbol))
 
@@ -319,22 +226,23 @@ Checks whether BACKEND matches any struct type in
 (defun cashpw/gptel-send (&optional prompt)
   "Invoke `gptel-send' with PROMPT, skipping auto-prompt on self-managed backends.
 With interactive prefix arg, send with an empty system prompt instead of
-running `llm-prompts-select-prompt'.  When the effective backend matches
-`cashpw/gptel-skip-auto-prompt-backend-types', skip `llm-prompts-select-prompt'
-and leave `gptel-system-prompt' unchanged unless an explicit PROMPT is given."
+applying `llm-prompts-prompt--default'.  When the effective backend matches
+`cashpw/gptel-skip-auto-prompt-backend-types', skip applying
+`llm-prompts-prompt--default' and leave `gptel-system-prompt' unchanged unless
+an explicit PROMPT is given."
   (interactive
    (progn
      (require 'gptel)
      (list (cond
             (current-prefix-arg "")
             ((cashpw/gptel-skip-auto-prompt-p) :preserve)
-            (t (llm-prompts-select-prompt))))))
+            (t llm-prompts-prompt--default)))))
   (require 'gptel)
   (let ((current-prefix-arg nil))
     (if (or (eq prompt :preserve)
             (and (null prompt) (cashpw/gptel-skip-auto-prompt-p)))
         (gptel-send)
-      (let ((gptel-system-prompt (or prompt (llm-prompts-select-prompt))))
+      (let ((gptel-system-prompt (or prompt llm-prompts-prompt--default)))
         (gptel-send)))))
 
 (defun cashpw/gptel-strip-rewrite-fences (beg end)
@@ -794,59 +702,62 @@ Defines the struct lazily at runtime so `tests.el' loads cleanly under
         (should-not (cashpw/gptel-skip-auto-prompt-p))))))
 
 (ert-deftest cashpw/gptel-send-auto-prompt-seam-test ()
-  "Verify `cashpw/gptel-send' honors skip list, explicit prompts, and `C-u'."
+  "Verify `cashpw/gptel-send' honors skip list, default prompt, explicit prompts, and `C-u'."
   (require 'gptel)
   (let* ((custom-backend (cashpw/gptel-test--make-self-managed-backend
                           "CustomAgent" '(agent-default)))
          (gemini-backend (gptel-get-backend "Gemini"))
          (cashpw/gptel-skip-auto-prompt-backend-types
           '(cashpw-test--self-managed-backend))
-         (selector-called nil)
+         (llm-prompts-prompt--default "DEFAULT-PROMPT")
          (sent-system nil))
-    (cl-letf (((symbol-function 'llm-prompts-select-prompt)
-               (lambda (&optional _)
-                 (setq selector-called t)
-                 "AUTO-SELECTED"))
-              ((symbol-function 'gptel-send)
+    (cl-letf (((symbol-function 'gptel-send)
                (lambda (&optional _)
                  (setq sent-system gptel-system-prompt))))
-      ;; Skip backend preserves existing `gptel-system-prompt' without classifier.
+      ;; Skip backend preserves existing `gptel-system-prompt' interactively.
       (let ((gptel-backend custom-backend)
             (gptel-system-prompt "KEEP-ME")
             (current-prefix-arg nil))
-        (setq selector-called nil sent-system nil)
+        (setq sent-system nil)
         (call-interactively #'cashpw/gptel-send)
-        (should-not selector-called)
         (should (equal sent-system "KEEP-ME")))
-      ;; Direct backend runs `llm-prompts-select-prompt'.
+      ;; Skip backend preserves existing `gptel-system-prompt' non-interactively.
+      (let ((gptel-backend custom-backend)
+            (gptel-system-prompt "KEEP-ME"))
+        (setq sent-system nil)
+        (cashpw/gptel-send)
+        (should (equal sent-system "KEEP-ME")))
+      ;; Direct backend applies `llm-prompts-prompt--default' interactively.
       (let ((gptel-backend gemini-backend)
             (gptel-system-prompt "KEEP-ME")
             (current-prefix-arg nil))
-        (setq selector-called nil sent-system nil)
+        (setq sent-system nil)
         (call-interactively #'cashpw/gptel-send)
-        (should selector-called)
-        (should (equal sent-system "AUTO-SELECTED")))
+        (should (equal sent-system "DEFAULT-PROMPT")))
+      ;; Direct backend applies `llm-prompts-prompt--default' non-interactively.
+      (let ((gptel-backend gemini-backend)
+            (gptel-system-prompt "KEEP-ME"))
+        (setq sent-system nil)
+        (cashpw/gptel-send)
+        (should (equal sent-system "DEFAULT-PROMPT")))
       ;; Explicit empty prompt (e.g., YouTube flow) still overrides.
       (let ((gptel-backend custom-backend)
             (gptel-system-prompt "KEEP-ME"))
-        (setq selector-called nil sent-system nil)
+        (setq sent-system nil)
         (cashpw/gptel-send "")
-        (should-not selector-called)
         (should (equal sent-system "")))
       ;; Explicit custom prompt (e.g., follow-up flow) still overrides.
       (let ((gptel-backend custom-backend)
             (gptel-system-prompt "KEEP-ME"))
-        (setq selector-called nil sent-system nil)
+        (setq sent-system nil)
         (cashpw/gptel-send "FOLLOW-UP")
-        (should-not selector-called)
         (should (equal sent-system "FOLLOW-UP")))
-      ;; Interactive prefix arg sends empty system prompt without classifier.
+      ;; Interactive prefix arg sends empty system prompt.
       (let ((gptel-backend gemini-backend)
             (gptel-system-prompt "KEEP-ME")
             (current-prefix-arg '(4)))
-        (setq selector-called nil sent-system nil)
+        (setq sent-system nil)
         (call-interactively #'cashpw/gptel-send)
-        (should-not selector-called)
         (should (equal sent-system ""))))))
 
 (ert-deftest cashpw/gptel-quick-no-max-tokens-test ()

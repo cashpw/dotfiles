@@ -127,59 +127,62 @@ Defines the struct lazily at runtime so `tests.el' loads cleanly under
         (should-not (cashpw/gptel-skip-auto-prompt-p))))))
 
 (ert-deftest cashpw/gptel-send-auto-prompt-seam-test ()
-  "Verify `cashpw/gptel-send' honors skip list, explicit prompts, and `C-u'."
+  "Verify `cashpw/gptel-send' honors skip list, default prompt, explicit prompts, and `C-u'."
   (require 'gptel)
   (let* ((custom-backend (cashpw/gptel-test--make-self-managed-backend
                           "CustomAgent" '(agent-default)))
          (gemini-backend (gptel-get-backend "Gemini"))
          (cashpw/gptel-skip-auto-prompt-backend-types
           '(cashpw-test--self-managed-backend))
-         (selector-called nil)
+         (llm-prompts-prompt--default "DEFAULT-PROMPT")
          (sent-system nil))
-    (cl-letf (((symbol-function 'llm-prompts-select-prompt)
-               (lambda (&optional _)
-                 (setq selector-called t)
-                 "AUTO-SELECTED"))
-              ((symbol-function 'gptel-send)
+    (cl-letf (((symbol-function 'gptel-send)
                (lambda (&optional _)
                  (setq sent-system gptel-system-prompt))))
-      ;; Skip backend preserves existing `gptel-system-prompt' without classifier.
+      ;; Skip backend preserves existing `gptel-system-prompt' interactively.
       (let ((gptel-backend custom-backend)
             (gptel-system-prompt "KEEP-ME")
             (current-prefix-arg nil))
-        (setq selector-called nil sent-system nil)
+        (setq sent-system nil)
         (call-interactively #'cashpw/gptel-send)
-        (should-not selector-called)
         (should (equal sent-system "KEEP-ME")))
-      ;; Direct backend runs `llm-prompts-select-prompt'.
+      ;; Skip backend preserves existing `gptel-system-prompt' non-interactively.
+      (let ((gptel-backend custom-backend)
+            (gptel-system-prompt "KEEP-ME"))
+        (setq sent-system nil)
+        (cashpw/gptel-send)
+        (should (equal sent-system "KEEP-ME")))
+      ;; Direct backend applies `llm-prompts-prompt--default' interactively.
       (let ((gptel-backend gemini-backend)
             (gptel-system-prompt "KEEP-ME")
             (current-prefix-arg nil))
-        (setq selector-called nil sent-system nil)
+        (setq sent-system nil)
         (call-interactively #'cashpw/gptel-send)
-        (should selector-called)
-        (should (equal sent-system "AUTO-SELECTED")))
+        (should (equal sent-system "DEFAULT-PROMPT")))
+      ;; Direct backend applies `llm-prompts-prompt--default' non-interactively.
+      (let ((gptel-backend gemini-backend)
+            (gptel-system-prompt "KEEP-ME"))
+        (setq sent-system nil)
+        (cashpw/gptel-send)
+        (should (equal sent-system "DEFAULT-PROMPT")))
       ;; Explicit empty prompt (e.g., YouTube flow) still overrides.
       (let ((gptel-backend custom-backend)
             (gptel-system-prompt "KEEP-ME"))
-        (setq selector-called nil sent-system nil)
+        (setq sent-system nil)
         (cashpw/gptel-send "")
-        (should-not selector-called)
         (should (equal sent-system "")))
       ;; Explicit custom prompt (e.g., follow-up flow) still overrides.
       (let ((gptel-backend custom-backend)
             (gptel-system-prompt "KEEP-ME"))
-        (setq selector-called nil sent-system nil)
+        (setq sent-system nil)
         (cashpw/gptel-send "FOLLOW-UP")
-        (should-not selector-called)
         (should (equal sent-system "FOLLOW-UP")))
-      ;; Interactive prefix arg sends empty system prompt without classifier.
+      ;; Interactive prefix arg sends empty system prompt.
       (let ((gptel-backend gemini-backend)
             (gptel-system-prompt "KEEP-ME")
             (current-prefix-arg '(4)))
-        (setq selector-called nil sent-system nil)
+        (setq sent-system nil)
         (call-interactively #'cashpw/gptel-send)
-        (should-not selector-called)
         (should (equal sent-system ""))))))
 
 (ert-deftest cashpw/gptel-quick-no-max-tokens-test ()

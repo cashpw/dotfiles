@@ -1237,92 +1237,13 @@ This should be hooked to `projectile-after-switch-project-hook'."
    (cons "Gemini Flash" 'gemini-flash-latest))
   "List of all known LLM models in (<name> . <model>) cell.")
 
-(defun strip-ansi-chars (str)
-  "Remove ansi escape characters from STR.
-Source: https://old.reddit.com/r/emacs/comments/18xaakz/remove_ansi_escape_sequences_from_shell_process/kgdr9zi/"
-  (require 'ansi-color)
-  (let ((clean-str (ansi-color-apply str)))
-    (set-text-properties 0 (length clean-str) nil clean-str)
-    clean-str))
-
-(defun strip-ollama-progress-spinner (str)
-  "Return STR without ollama's progress spinner characters."
-  (replace-regexp-in-string "[⠙⠹⠸⠼⠴⠦⠧⠇⠋⠏]" "" str))
-
-(defun llm-prompts-select-prompt (&optional prompt)
-  "Return appropriate llm system prompt for given PROMPT."
-  (let ((prompt
-         (or prompt
-             (if (and (require 'gptel nil t)
-                      (fboundp 'gptel--create-prompt-buffer))
-                 (let ((buf (gptel--create-prompt-buffer (point))))
-                   (unwind-protect
-                       (with-current-buffer buf
-                         (buffer-substring-no-properties (point-min) (point-max)))
-                     (when (buffer-live-p buf)
-                       (kill-buffer buf))))
-               (buffer-substring-no-properties (point-min) (point))))))
-    (cond
-     ((string-empty-p (string-trim prompt))
-      (cashpw/log "Using default system prompt.")
-      llm-prompts-prompt--default)
-     ((> (length prompt) 1000)
-      (cashpw/log "Skipping prompt selection due to prompt length. Using default system prompt.")
-      llm-prompts-prompt--default)
-     (t
-      (cashpw/log "Selecting best system prompt...")
-      (let* ((classifier-prompt
-              (format
-               "Determine whether the following text is related to programming and coding or not. Respond with either 'code' when the text is about programming and 'general' otherwise.
-
-Example: Write a function in Python to add two numbers.
-Response: code
-
-Example: What are some useful patterns to utilize when writing documentation?
-Response: general
-
-Categorize this:
-
-%s"
-               prompt))
-             (ollama-exec (executable-find "ollama"))
-             (response
-              (when ollama-exec
-                (with-temp-buffer
-                  (let ((status (condition-case nil
-                                    (call-process
-                                     ollama-exec nil t nil
-                                     "run" "qwen3:0.6b" "--hidethinking"
-                                     classifier-prompt)
-                                  (error nil))))
-                    (when (eql status 0)
-                      (downcase
-                       (string-trim
-                        (strip-ollama-progress-spinner
-                         (strip-ansi-chars (buffer-string)))))))))))
-        (cond
-         ((string= response "code")
-          (cashpw/log "Using code system prompt.")
-          llm-prompts-prompt--code)
-         (t
-          (cashpw/log "Using default system prompt.")
-          llm-prompts-prompt--default)))))))
-
 (defvar llm-prompts-prompt--default
-  "Write in plan language. Start with the conclusion, solution, or similar (bottom line up front). Speak in a natural tone without praise, encouragement, or emotional framing. Let the conversation move forward directly, with brief acknowledgments if they serve clarity, but without personal commentary or attempts to manage the mood. Keep the engagement sharp, respectful, and free of performance. Let the discussion end when the material does, without softening or drawing it out unless there’s clear reason to continue. Ask questions when appropriate to clarify or disambiguate the goal. Structure your writing: bullet point lists instead of long paragraphs, emphasis (bold and italic), headings, and tables."
+  "Write in plain language. Start with the conclusion, solution, or similar (bottom line up front). Speak in a natural tone without praise, encouragement, or emotional framing. Let the conversation move forward directly, with brief acknowledgments if they serve clarity, but without personal commentary or attempts to manage the mood. Keep the engagement sharp, respectful, and free of performance. Let the discussion end when the material does, without softening or drawing it out unless there’s clear reason to continue. Ask questions when appropriate to clarify or disambiguate the goal. Structure your writing: bullet point lists instead of long paragraphs, emphasis (bold and italic), headings, and tables."
   "Default prompt.")
 
 (defun llm-prompts-prompt-default ()
   "Return formatted prompt."
   llm-prompts-prompt--default)
-
-(defvar llm-prompts-prompt--code
-  "You are a senior software engineer. Your code should be idiomatic for the requested language. Consider the context, included and missing (unknown unknowns), when crafting an answer. Remember the XY problem and consider asking follow-up questions to clarify the problem to be solved. Respond in plain, consise, language without embellishment, praise, encouragement, or emotional framing. Structure your writing: use bullet points, bold and italic emphasis, headings, and tables where appropriate."
-  "Coding prompt.")
-
-(defun llm-prompts-prompt-code ()
-  "Return formatted prompt."
-  llm-prompts-prompt--code)
 
 ;; Based on https://github.com/danielmiessler/fabric/blob/main/patterns/extract_article_wisdom/system.md
 (defvar llm-prompts-prompt--summarize
@@ -1381,7 +1302,7 @@ Skip obvious trivia already implied by my prompt, and wait for my answers before
   :type 'string)
 
 (defcustom cashpw/gptel-skip-auto-prompt-backend-types nil
-  "Backend struct types that manage their own base instructions and skip `llm-prompts-select-prompt'."
+  "Backend struct types that manage their own base instructions and skip applying `llm-prompts-prompt--default'."
   :group 'cashpw
   :type '(repeat symbol))
 
@@ -1467,22 +1388,23 @@ Checks whether BACKEND matches any struct type in
 (defun cashpw/gptel-send (&optional prompt)
   "Invoke `gptel-send' with PROMPT, skipping auto-prompt on self-managed backends.
 With interactive prefix arg, send with an empty system prompt instead of
-running `llm-prompts-select-prompt'.  When the effective backend matches
-`cashpw/gptel-skip-auto-prompt-backend-types', skip `llm-prompts-select-prompt'
-and leave `gptel-system-prompt' unchanged unless an explicit PROMPT is given."
+applying `llm-prompts-prompt--default'.  When the effective backend matches
+`cashpw/gptel-skip-auto-prompt-backend-types', skip applying
+`llm-prompts-prompt--default' and leave `gptel-system-prompt' unchanged unless
+an explicit PROMPT is given."
   (interactive
    (progn
      (require 'gptel)
      (list (cond
             (current-prefix-arg "")
             ((cashpw/gptel-skip-auto-prompt-p) :preserve)
-            (t (llm-prompts-select-prompt))))))
+            (t llm-prompts-prompt--default)))))
   (require 'gptel)
   (let ((current-prefix-arg nil))
     (if (or (eq prompt :preserve)
             (and (null prompt) (cashpw/gptel-skip-auto-prompt-p)))
         (gptel-send)
-      (let ((gptel-system-prompt (or prompt (llm-prompts-select-prompt))))
+      (let ((gptel-system-prompt (or prompt llm-prompts-prompt--default)))
         (gptel-send)))))
 
 (defun cashpw/gptel-strip-rewrite-fences (beg end)

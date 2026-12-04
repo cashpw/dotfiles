@@ -43,9 +43,9 @@ if command -v zsh >/dev/null 2>&1; then
 fi
 
 echo "=== 3. Doom transclusion :ID: anchors ==="
-anchor_count="$(rg -n --glob '*.org' ':ID:[ \t]+(17012046-9e32-465e-aecc-6221d41a4c9b|8ddef015-b20c-4555-a310-52f833677bc2|a888bc99-bf31-4827-80cd-577e1c669853|1488894d-b724-4539-a6d1-d6153b7eb343|75b0b447-f2a3-4e69-9cb6-2ec2996ce05d)' "$DOTFILES_DIR/config/doom" | wc -l | tr -d ' ')"
-if [ "$anchor_count" != "5" ]; then
-  echo "Expected 5 cross-repo :ID: anchors in config/doom, found $anchor_count" >&2
+anchor_count="$(rg -n --glob '*.org' ':ID:[ \t]+(17012046-9e32-465e-aecc-6221d41a4c9b|8ddef015-b20c-4555-a310-52f833677bc2|a888bc99-bf31-4827-80cd-577e1c669853|1488894d-b724-4539-a6d1-d6153b7eb343)' "$DOTFILES_DIR/config/doom" | wc -l | tr -d ' ')"
+if [ "$anchor_count" != "4" ]; then
+  echo "Expected 4 cross-repo :ID: anchors in config/doom, found $anchor_count" >&2
   exit 1
 fi
 

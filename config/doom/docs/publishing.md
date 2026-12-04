@@ -51,9 +51,9 @@ hugo -s ~/proj/cashpw.com server -D
 ### 3. Full Deterministic Export, Verification, and Diff Review
 
 ```bash
-# Confirm public note count and all 5 cross-repo transclusion anchors
+# Confirm public note count and all 4 cross-repo transclusion anchors
 rg -l -i --no-ignore --max-depth 1 '^[ \t]*#\+filetags:.*:public:' ~/proj/notes | wc -l
-rg -n --glob '*.org' ':ID:[ \t]+(17012046-9e32-465e-aecc-6221d41a4c9b|8ddef015-b20c-4555-a310-52f833677bc2|a888bc99-bf31-4827-80cd-577e1c669853|1488894d-b724-4539-a6d1-d6153b7eb343|75b0b447-f2a3-4e69-9cb6-2ec2996ce05d)' ~/proj/dotfiles/config/doom
+rg -n --glob '*.org' ':ID:[ \t]+(17012046-9e32-465e-aecc-6221d41a4c9b|8ddef015-b20c-4555-a310-52f833677bc2|a888bc99-bf31-4827-80cd-577e1c669853|1488894d-b724-4539-a6d1-d6153b7eb343)' ~/proj/dotfiles/config/doom
 
 # Dry-run verification (zero writes), then full atomic export
 ~/proj/dotfiles/scripts/blog-export --dry-run
