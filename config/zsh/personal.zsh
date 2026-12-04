@@ -2,7 +2,7 @@
 
 # Personal configuration
 
-source "$HOME/.config/zsh/nvm.zsh"
+# NVM is lazy-loaded via lukechilds/zsh-nvm in packages.zsh ($HOME/.config/nvm).
 source "$HOME/.config/zsh/pyenv.zsh"
 
 # Navigation

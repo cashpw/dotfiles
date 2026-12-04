@@ -3,8 +3,8 @@
 alias c="clear"
 
 alias l="ls"
-alias la="ls --all"
-alias ll="ls --all --human-readable -l"
+alias la="ls -a"
+alias ll="ls -lah"
 
 alias ..="cd ../"
 alias ..2="cd ../../"

@@ -4,4 +4,6 @@
   #source "$HOME/.screenlayout/preferred-personal.sh"
 #fi
 
-keychain --eval --dir $HOME/.ssh
+if command -v keychain >/dev/null 2>&1; then
+  eval "$(keychain --eval --dir "$HOME/.ssh")"
+fi

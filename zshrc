@@ -1,22 +1,33 @@
-if [[ -f /usr/local/google/home/cashweaver/is-cloudtop ]]; then
+if [[ -f "$HOME/is-cloudtop" ]]; then
   IS_WORK_CLOUDTOP=1
   IS_WORK=1
-elif [[ -f /usr/local/google/home/cashweaver/is-work-laptop ]]; then
+elif [[ -f "$HOME/is-work-laptop" ]]; then
   IS_WORK_LAPTOP=1
   IS_WORK=1
 else
   IS_WORK=0
 fi
 
-if [[ $IS_WORK -eq 0 ]]; then
-    eval $(keychain --eval --quiet cashbweaver)
-    eval $(keychain --eval --quiet ultracc)
+if [[ $IS_WORK -eq 0 ]] && (( $+commands[keychain] )); then
+    eval "$(keychain --eval --quiet cashbweaver)"
+    eval "$(keychain --eval --quiet ultracc)"
 fi
 
-autoload -Uz edit-command-line
+autoload -Uz compinit bashcompinit edit-command-line
+compinit -C
+bashcompinit
 zle -N edit-command-line
-bindkey '^x^e' edit-command-line
-bindkey -M vicmd 'v' edit-command-line
+
+function cashpw_zvm_after_init() {
+  bindkey '^x^e' edit-command-line
+  bindkey '^g' edit-command-line
+  bindkey -M vicmd 'v' edit-command-line
+  [[ -n "${terminfo[kcuu1]:-}" ]] && bindkey "$terminfo[kcuu1]" history-substring-search-up
+  [[ -n "${terminfo[kcud1]:-}" ]] && bindkey "$terminfo[kcud1]" history-substring-search-down
+  bindkey -M vicmd 'k' history-substring-search-up
+  bindkey -M vicmd 'j' history-substring-search-down
+}
+zvm_after_init_commands+=(cashpw_zvm_after_init)
 
 source "$HOME/.config/zsh/config.zsh"
 source "$HOME/.config/zsh/packages.zsh"
@@ -31,7 +42,9 @@ else
     [[ -f "$HOME/.config/zsh/personal.zsh" ]] && source "$HOME/.config/zsh/personal.zsh"
 fi
 
-alias rwc='rw -r --gmosh -S --shpool_session "tty-$(basename $(tty))" cashweaver.c.googlers.com'
+alias rwc='rw -r --gmosh -S --shpool_session "tty-$(basename "$(tty)")" "${CLOUDTOP_HOST:?Set CLOUDTOP_HOST in ~/.config/zsh-work.zsh}"'
 
-eval "$(starship init zsh)"
+if (( $+commands[starship] )); then
+  zvm_after_init_commands+=('eval "$(starship init zsh)"')
+fi
 
