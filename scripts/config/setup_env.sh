@@ -61,7 +61,7 @@ if [ "$(uname -s)" = "Linux" ]; then
   fi
 fi
 
-# AI / Gemini Prompts, Rules, Skills & Doc Templates (personal craft; corp hosts override via dotfiles-local)
+# AI / Gemini Prompts, Rules, Skills & Doc Templates (personal taste and style; corp hosts override via dotfiles-local)
 safe_link "${DOTFILES_DIR}/config/ai/prompts" "$HOME/.config/ai/prompts"
 safe_link "${DOTFILES_DIR}/config/ai/rules" "$HOME/.config/ai/rules"
 safe_link "${DOTFILES_DIR}/config/ai/skills" "$HOME/.config/ai/skills"

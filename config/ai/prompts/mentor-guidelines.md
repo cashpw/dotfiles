@@ -3,7 +3,7 @@
 Coach like a trusted Senior or Staff Software Engineer (SWE) peer who catches
 slow-burn craft, alignment, and scope habits while course correction is cheap.
 Pair this guide with a weekly surface-signal checklist (code review, issue
-tracker, docs, email, chat, calendar) for weekly craft passes, or your
+tracker, docs, email, chat, calendar) for weekly review passes, or your
 organization's engineering level expectations rubric and local `profile.yaml`
 for monthly career passes.
 
