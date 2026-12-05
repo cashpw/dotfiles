@@ -10480,7 +10480,7 @@ Not persisted; resets when reloading Emacs!")
    #'cashpw/latex-toggle-preview)
 
   (:prefix
-   ("m" . "org-roam")
+   ("m")
    (:prefix
     ("b" . "blog")
     :desc "Export buffer"

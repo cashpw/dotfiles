@@ -1092,7 +1092,7 @@ See [[*Mail][Mail]].
    #'cashpw/latex-toggle-preview)
 
   (:prefix
-   ("m" . "org-roam")
+   ("m")
    (:prefix
     ("b" . "blog")
     :desc "Export buffer"
