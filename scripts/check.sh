@@ -12,7 +12,11 @@ BASH_SCRIPTS=(
   "$DOTFILES_DIR/install"
   "$DOTFILES_DIR/check_fonts.sh"
   "$DOTFILES_DIR/check_programs.sh"
+  "$DOTFILES_DIR/.githooks/check-secrets.sh"
+  "$DOTFILES_DIR/.githooks/pre-commit"
+  "$DOTFILES_DIR/.githooks/pre-push"
   "$DOTFILES_DIR/scripts/check.sh"
+  "$DOTFILES_DIR/scripts/tests/check_secrets_test.sh"
   "$DOTFILES_DIR/scripts/blog-export"
   "$DOTFILES_DIR/scripts/config/setup_env.sh"
   "$DOTFILES_DIR/scripts/config/install_voxtype.sh"
@@ -34,7 +38,7 @@ done
 sh -n "$DOTFILES_DIR/profile" "$DOTFILES_DIR/profile-personal" "$DOTFILES_DIR/scripts/battery/low-battery-alert.sh"
 
 if command -v shellcheck >/dev/null 2>&1; then
-  shellcheck "${BASH_SCRIPTS[@]}" "$DOTFILES_DIR/scripts/battery/low-battery-alert.sh"
+  shellcheck -x -P "$DOTFILES_DIR" "${BASH_SCRIPTS[@]}" "$DOTFILES_DIR/scripts/battery/low-battery-alert.sh"
   shellcheck -s sh -e SC1091 "$DOTFILES_DIR/profile" "$DOTFILES_DIR/profile-personal"
 fi
 
@@ -71,5 +75,8 @@ if [ "$(uname -s)" = "Linux" ] && command -v desktop-file-validate >/dev/null 2>
   echo "=== 5. Desktop entry validation ==="
   desktop-file-validate "$DOTFILES_DIR"/local/share/applications/*.desktop
 fi
+
+echo "=== 6. Secret-hook test suite ==="
+bash "$DOTFILES_DIR/scripts/tests/check_secrets_test.sh"
 
 echo "All checks passed."
