@@ -61,17 +61,16 @@ if [ "$(uname -s)" = "Linux" ]; then
   fi
 fi
 
-# AI / Gemini Prompts, Rules, Skills & Doc Templates (personal taste and style; corp hosts override via dotfiles-local)
-safe_link "${DOTFILES_DIR}/config/ai/prompts" "$HOME/.config/ai/prompts"
-safe_link "${DOTFILES_DIR}/config/ai/rules" "$HOME/.config/ai/rules"
-safe_link "${DOTFILES_DIR}/config/ai/skills" "$HOME/.config/ai/skills"
-safe_link "${DOTFILES_DIR}/config/ai/doc-templates" "$HOME/.config/ai/doc-templates"
-safe_link "${DOTFILES_DIR}/config/ai/prompts" "$HOME/.gemini/config/prompts"
-safe_link "${DOTFILES_DIR}/gemini/GEMINI.md" "$HOME/.gemini/GEMINI.md"
-
-# On non-work machines, expose per-skill symlinks under ~/.gemini/skills/ without
-# ever touching work-managed ~/.gemini/skills/ or ~/.gemini/jetski/skills/ on corp hosts.
+# On non-work machines, link personal AI prompts, rules, skills, doc templates,
+# and Gemini defaults without touching work-managed symlinks on work hosts.
 if [ "${profile:-personal}" != "work" ]; then
+  safe_link "${DOTFILES_DIR}/config/ai/prompts" "$HOME/.config/ai/prompts"
+  safe_link "${DOTFILES_DIR}/config/ai/rules" "$HOME/.config/ai/rules"
+  safe_link "${DOTFILES_DIR}/config/ai/skills" "$HOME/.config/ai/skills"
+  safe_link "${DOTFILES_DIR}/config/ai/doc-templates" "$HOME/.config/ai/doc-templates"
+  safe_link "${DOTFILES_DIR}/config/ai/prompts" "$HOME/.gemini/config/prompts"
+  safe_link "${DOTFILES_DIR}/gemini/GEMINI.md" "$HOME/.gemini/GEMINI.md"
+
   mkdir -p "$HOME/.gemini/skills"
   for skill_dir in "${DOTFILES_DIR}/config/ai/skills"/*/; do
     [ -d "$skill_dir" ] || continue
