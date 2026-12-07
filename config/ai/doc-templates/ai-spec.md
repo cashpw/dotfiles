@@ -89,7 +89,7 @@
 ## 5. Non-Obvious Verification Floors & Affected-Target Discovery
 
 > Pin checks a local editor would miss (golden rebuild commands, codegen steps,
-> custom linters like `audit_rules.py` or `validate_skill_test`, cross-package
+> custom tests (`rules_hygiene_test`, `validate_skill_test`), cross-package
 > difftests, live E2E or canary scripts). Phrase Blaze tests as a starting floor
 > paired with mandatory affected-target discovery, never a closed target list,
 > and skip routine unit-test or `jj fix` boilerplate.

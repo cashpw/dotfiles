@@ -1,56 +1,67 @@
 ---
 trigger: model_decision
 description: >-
-  Use when designing, evolving, or critiquing shared APIs, schemas,
-  wire contracts, or core data structures and concrete before/after
-  prototypes help anchor trade-offs. Hand off general design and
-  storage rules to design-and-architecture.md and
-  data-and-concurrency.md. Skip for localized edits, routine leaf code,
-  or pure formatting/style reviews.
+  Use when designing, evolving, or critiquing shared APIs, schemas, wire
+  contracts, or core data structures and concrete before/after prototypes help
+  anchor trade-offs. Hand off general design and storage rules to
+  design-and-architecture.md and data-and-concurrency.md. Skip for localized
+  edits, routine leaf code, or pure formatting/style reviews.
 ---
 
 <api_and_data_exemplars>
 
-## Evolution Scars (Temptation → Failure → Move)
+## Evolution lessons
 
-1.  **Layout or zero-as-absent**: Expose struct layout or equate absent/unknown
-    with `0`/`""` → layout calcifies, merges drop zero overrides, outages equate
-    `0` with `UNKNOWN` → keep shared types opaque with explicit presence.
-2.  **Wire names and spliced codegen**: Put source names (`full_name()`) on
-    wires or splice stubs into core generated files → renames break wires and
-    pull thousands of deps → use stable tags/IDs and extend via separate
-    targets.
-3.  **Option creep and `_light` forks**: Add "optional" knobs and micro-perf
-    hooks → headers swell 10x until callers fork `_light` → audit callers, cut
-    optional speedbumps, treat `_light` forks as bloat alarms.
-4.  **Raw callbacks and ambient context**: Hide one-shot and repeatable
-    callbacks behind one raw pointer capturing context → lost ownership checks
-    and fleet CPU burn → use `absl::AnyInvocable` and explicit context.
-5.  **Identity conflated with capability**: Give graph entities raw pointers to
-    neighbors and root → ambient mutation blocks multithreading and forces
-    `const_cast` → split entity ID/handle from mutable capability.
-6.  **Central solver vs. derived views**: Put one bidirectional solver between
-    heterogeneous domains → divergent invariants stall teams → derive views
-    one-way and layer orchestration above ("Build Above, Not Between").
-7.  **DAO shims, DB IDs, and string bags**: Add read-time DAO `if`-shims, expose
-    DB row IDs, add string bags → batch/export/deletion readers break, keys
-    calcify, bags become control flow → migrate at rest, mint external IDs +
-    Read ACLs, refuse untyped bags.
-8.  **Monolithic `protocol_version`**: Gate unrelated changes on one enum → one
-    rollback blocks later migrations → use independent temporary booleans.
+### Type, wire, and callback pitfalls
 
-## Before/After Contrasts (Bad → Good)
+-   Keep shared types opaque with explicit presence:
+    -   Exposing struct layout or overloading `0` and `""` calcifies layout,
+        drops zero overrides on merge, and conflates `0` with `UNKNOWN` during
+        outages.
+-   Use stable tags or IDs on the wire and extend core generated types through
+    separate targets:
+    -   Putting source names (`full_name()`) on the wire breaks clients on
+        rename, and splicing stubs into core generated files pulls thousands of
+        dependencies.
+-   Audit callers, cut optional speedbumps, and treat `_light` forks as bloat
+    alarms:
+    -   Adding optional knobs and micro-performance hooks swells headers until
+        callers fork `_light` copies.
+-   Use `absl::AnyInvocable` for callbacks and pass context explicitly:
+    -   Hiding one-shot and repeatable callbacks behind one raw pointer that
+        captures context loses ownership checks and wastes CPU.
 
-### Collaborators in ctor vs. per-call work
+### Architecture and storage pitfalls
+
+-   Split graph entity IDs or handles from mutable capability:
+    -   Giving entities raw pointers to neighbors and roots allows ambient
+        mutation that blocks multithreading and forces `const_cast`.
+-   Derive views one-way and layer orchestration above ("Build Above, Not
+    Between"):
+    -   Placing one bidirectional solver between heterogeneous domains stalls
+        teams on divergent invariants.
+-   Migrate data at rest, mint external IDs paired with Read ACLs, and refuse
+    untyped string bags:
+    -   Read-time DAO `if`-shims break batch, export, and deletion readers.
+    -   Exposing database row IDs calcifies storage keys.
+    -   Accepting untyped string bags turns opaque strings into hidden control
+        flow.
+-   Gate unrelated migrations with independent temporary booleans:
+    -   Sharing one monolithic `protocol_version` enum lets a single rollback
+        block later changes.
+
+## Before-and-after contrasts
+
+### Collaborators in constructor vs. per-call work
 
 ```cpp
-// Bad: per-call date_range in ctor forces new object per call.
+// Bad: per-call date_range in constructor forces a new object per call.
 class ReportGenerator {
  public:
   ReportGenerator(Database* absl_nonnull database, DateRange date_range);
   absl::StatusOr<Report> Generate() const;
 };
-// Good: collaborators in ctor; per-call work on method.
+// Good: collaborators in constructor, per-call work on method.
 class ReportGenerator {
  public:
   ReportGenerator(Database* absl_nonnull database,
@@ -87,7 +98,7 @@ SendMail(mailbox, email_config, message);
 void Notifier::Fire() {
   if (listener_ != nullptr) {
     listener_();
-    listener_ = nullptr;  // Potential UAF.
+    listener_ = nullptr;  // Potential use-after-free.
   }
 }
 // Good: move to local first; invoke last (locks released).
@@ -98,7 +109,7 @@ void Notifier::Fire() {
 }
 ```
 
-### Single-owner fields, output-only state, verb RPC, `oneof`
+### Single-owner fields, output-only state, verb RPC, and `oneof`
 
 ```protobuf
 // Bad: mutable state, default collision, boolean soup.
@@ -120,7 +131,7 @@ message Book {
 message BookFilter {
   oneof criterion { string author = 1; string tag = 2; }
 }
-// Transition via verb RPC (PublishBook -> FAILED_PRECONDITION).
+// Transition via verb RPC (PublishBook returns FAILED_PRECONDITION).
 ```
 
 ### Honest name and narrowed return over silent no-op

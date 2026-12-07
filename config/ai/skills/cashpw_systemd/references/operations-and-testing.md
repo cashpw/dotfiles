@@ -1,8 +1,8 @@
-# Operations, Debugging, and Testing
+# Operations, debugging, and testing
 
-## Isolated Offline Verification and Security Checks
+## Isolated offline verification and security checks
 
-### Isolated Offline `XDG` Verification
+### Isolated offline XDG verification
 
 `systemd-analyze verify` instantiates `@.service` templates with `test_instance`
 and checks `ExecStart=` executability even on host-gated units. When validating
@@ -29,7 +29,7 @@ verify_out="$(HOME="$tmp_dir" XDG_RUNTIME_DIR="$tmp_dir" \
 test -z "$verify_out" || { printf '%s\n' "$verify_out" >&2; exit 1; }
 ```
 
-### Reset and Security Checks
+### Reset and security checks
 
 ```bash
 # Clear failed state after fixing a broken unit or removing a stale transient unit.
@@ -39,31 +39,29 @@ systemctl --user reset-failed {unit_name}
 systemd-analyze --user security --offline=true "$PWD/{unit_file}"
 ```
 
--   **Loaded vs. unloaded units**: `systemd-analyze --user security {unit_name}`
-    requires a loaded unit (unloaded names print `Unit ... not found.` and exit
-    `0`); pass `--offline=true` with a unit file path before enabling.
--   **Expected exposure scores**: Healthy user units typically score
-    `9.6`–`9.8 UNSAFE` because root sandboxing directives such as `DynamicUser=`
-    do not apply under unprivileged user managers.
--   **`ProtectHome=` scope**: `ProtectHome=` restricts `/home`, `/root`, and
-    `/run/user`; keep it unset or `false` when reading `%h` under `/home` or
-    custom home directories.
+-   Pass `--offline=true` with a unit file path before enabling, because
+    `systemd-analyze --user security {unit_name}` requires a loaded unit and
+    prints `Unit ... not found.` while exiting 0 for unloaded names.
+-   Expect healthy user units to score 9.6-9.8 UNSAFE, because root sandboxing
+    directives such as `DynamicUser=` do not apply under unprivileged user
+    managers.
+-   Keep `ProtectHome=` unset or `false` when reading `%h` under `/home` or
+    custom home directories, because `ProtectHome=` restricts `/home`, `/root`,
+    and `/run/user`.
 
-## Remote Workstation Operational Patterns
+## Remote workstation operational patterns
 
--   **Workstation uptime limits**: Remote developer workstations may suspend
-    when idle or reboot during routine maintenance windows. Deploy
-    production-critical workloads on dedicated servers rather than workstation
-    user units.
--   **Expiring credentials ("Buffer & Sync" pattern)**: Background timers cannot
-    complete interactive authentication (such as touching a security key when
-    `gcert` or SSO credentials expire), so run unauthenticated local work
-    immediately, buffer pending remote writes on disk, and drain buffered
-    updates on a periodic auth-checked sync (alerting on prolonged expiry).
--   **Independent hub watchers**: Keep hub health monitors or scheduled watchers
-    in standalone `systemd --user` units outside `jetski-hub.service` so hub
-    restarts do not terminate the watcher.
--   **Test and staging isolation**: Isolate installer tests and staging runs
-    from live host units (for example, skipping live timer setup or pausing
-    matching host timers) so teardown leaves active pollers and shared queues
-    untouched.
+-   Deploy production-critical workloads on dedicated servers rather than
+    workstation user units, because remote developer workstations may suspend
+    when idle or reboot during routine maintenance windows.
+-   Run unauthenticated local work immediately, buffer pending remote writes on
+    disk, and drain buffered updates on a periodic auth-checked sync (alerting
+    on prolonged expiry) when jobs rely on expiring auth tokens or SSO
+    credentials, because background timers cannot complete interactive
+    authentication such as touching a security key (the Buffer & Sync pattern).
+-   Keep hub health monitors or scheduled watchers in standalone
+    `systemd --user` units outside long-lived supervisor services (such as
+    `your-hub.service`) so supervisor restarts do not terminate the watcher.
+-   Isolate installer tests and staging runs from live host units (for example:
+    skip live timer setup or pause matching host timers) so teardown leaves
+    active pollers and shared queues untouched.

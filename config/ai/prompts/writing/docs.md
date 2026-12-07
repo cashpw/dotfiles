@@ -1,147 +1,374 @@
-# 1-2 Pagers and Human Design Documents
+# 1-2 pagers and human design documents
 
-Use this guide for 1-2 pagers and human L5/L6 Design Documents. Keep internal AI
-working specs (`ai-spec.md`) separate under `writing/for-agents.md`.
+Use this guide for 1-2 pagers and human design documents (for example: senior
+architecture reviews). Keep internal AI working specs (`ai-spec.md`) separate
+under `writing/for-agents.md`.
 
-## Choose the Smallest Document
+## Choose the smallest document
 
--   **Design Note / 1-2 Pager (0.5-2 pages)**: Focused feature, finding, or
+-   Before drafting a multi-project proposal or plan, check whether it should
+    split into a small hub plus focused sub-docs instead of one monolith.
+-   Design note or 1-2 pager (0.5-2 pages): focused feature, finding, or
     single-component change.
--   **Green Doc / Proposal (1-3 pages)**: Early exploration comparing 2-3 real
-    options.
--   **Full Design Doc / Blue Doc (3-10 pages)**: Cross-team or multi-quarter
-    architecture; split sub-problems past ~10 pages into linked 1-pagers.
+-   Proposal (1-3 pages): early exploration comparing two or three real options.
+-   Full design doc (3-10 pages): cross-team or multi-quarter architecture.
+    -   Split sub-problems past ~10 pages into linked 1-pagers.
 
-## Plain Roles Before Code Symbols
+## Plain roles before code symbols
 
-Frame human docs around **roles, boundaries, and failure modes** so an
-adjacent-team engineer follows the causal chain in 60 seconds without package
-names. Re-read overviews skipping code identifiers; if the logic breaks, rewrite
-in plain words first.
+Roles and backtick discipline:
 
--   **Three valid reasons to backtick a symbol**: (1) copy-paste tokens
-    (`--enable_reroute_elevation_penalty`), (2) pairwise disambiguation
-    (`VoiceGuidanceOptions` vs. `GuidanceOptions`), or (3) 1-2 primary public
-    boundaries after plain prose. Keep prose free of backtick chains; move 3+
-    names to a table or appendix.
--   **Keep plumbing out**: Move file lists, private helpers, build wiring, and
-    routine tests to an appendix, Task bugs, or `ai-spec.md`.
--   **Avoid four traps**: discovery-order file narration (open with the
-    verdict), kitchen-sink hedging (distill to 2 or 3 load-bearing risks),
-    conflating build-time, control-plane, and runtime checks, and audience
-    mismatch (`writing/non-technical.md` for managers; `writing/for-agents.md`
-    for implementers).
+-   Frame human docs around roles, boundaries, and failure modes so an
+    adjacent-team engineer follows the causal chain in 60 seconds without
+    package names.
+-   Re-read overviews skipping code identifiers; if the logic breaks, rewrite in
+    plain words first.
+-   Backtick a code symbol only for three reasons:
+    -   Copy-paste tokens (for example: `--enable_retry_jitter`).
+    -   Pairwise disambiguation (for example: `RouteCacheOptions` vs.
+        `CacheOptions`).
+    -   One or two primary public boundaries after plain prose.
+-   Keep prose free of backtick chains; move three or more symbol names to a
+    table or appendix.
 
-### Contrast: Public Boundary Anchor
+Scope and common traps:
 
--   **Backtick soup**: `CapsuleMultiplexer` in `capsule/multiplexer.go` splits
-    `core.Multiplexer`, `CapsuleSessionMultiplexer`, and `WithStarContext`
-    across `core/BUILD` and `cli/BUILD`, pulling `Stubby` into
-    `cli:local-runner`.
--   **Over-redacted**: The remote backend splits three interfaces across core,
-    pulling internal RPC deps into the local binary. *(Unclear which seam
-    survives.)*
--   **Balanced**: The remote capsule backend implements three multiplexer
-    interfaces today, leaking internal RPC dependencies into core. Unifying
-    behind `core.Multiplexer` lets the open-source runner swap in the local
-    terminal backend without internal RPC packages.
+-   Move file lists, private helpers, build wiring, and routine tests to an
+    appendix, task tickets, or `ai-spec.md`.
+-   Avoid four common traps:
+    -   Discovery-order file narration (open with the verdict instead).
+    -   Kitchen-sink hedging (distill to the two or three load-bearing risks).
+    -   Conflating build-time, control-plane, and runtime checks.
+    -   Audience mismatch (use `writing/non-technical.md` for managers and
+        `writing/for-agents.md` for implementers).
 
-## Four Purpose-Driven 1-2 Pagers
+### Example: plain roles with one public boundary
+
+Bad (backtick soup):
+
+```markdown
+`RemoteMultiplexer` in `remote/multiplexer.go` splits `core.Multiplexer`,
+`RemoteSessionMultiplexer`, and `WithSessionContext` across `core/BUILD` and
+`cli/BUILD`, pulling `internal_rpc` into `cli:local-runner`.
+```
+
+Bad (over-redacted, unclear which seam survives):
+
+```markdown
+The remote backend splits three interfaces across core, pulling internal RPC
+deps into the local binary.
+```
+
+Good:
+
+```markdown
+The remote backend implements three multiplexer interfaces[^multiplexer-ifaces]
+today, leaking internal RPC dependencies into core. Unifying behind
+`core.Multiplexer` lets the open-source runner swap in the local terminal
+backend without internal RPC packages.
+
+[^multiplexer-ifaces]: Session lifecycle (`core.Multiplexer`), remote stream
+management (`RemoteSessionMultiplexer`), and session context binding
+(`WithSessionContext`).
+```
+
+## Common 1-2 pager shapes
 
 Make each 1-2 pager self-contained and match one purpose:
 
-1.  **Idea or Finding Share**: Headline takeaway → plain mechanism and evidence
-    → implications and next step (skip trade-off tables if no decision is
-    asked).
-2.  **Question or Input Gathering**: Context and hard constraints → numbered
-    questions with your initial lean and named owners → decision forum and
-    deadline.
-3.  **Proposal or Decision Memo**: Ask and deadline at top → problem and stakes
-    → recommended approach vs. 1-2 real alternatives in a compact table →
-    accepted trade-offs and next steps (`writing/non-technical.md` for
-    managers).
-4.  **Share-Out or Broadcast**: Headline outcome and affected audience → 3-5
-    takeaways → action required or "No action needed" → deep-dive links.
+1.  Idea or finding share: open with the headline takeaway, explain the
+    mechanism and evidence in plain words, and close with implications and the
+    next step (skip trade-off tables when no decision is asked).
+2.  Question or input gathering: state the context and hard constraints, list
+    numbered questions with your initial lean and named owners, and close with
+    the decision forum and deadline.
+3.  Proposal or decision memo: put the ask and deadline at the top, state the
+    problem and stakes, compare the recommended approach against one or two real
+    alternatives in a compact table, and close with accepted trade-offs and next
+    steps (use `writing/non-technical.md` for managers).
+4.  Share-out or broadcast: state the headline outcome and affected audience,
+    give up to five key takeaways, state the action required or "No action
+    needed", and end with deep-dive links.
 
-## Evidence, Prose, and Tables
+## Evidence, lists, prose, and tables
 
--   **Prefer H2/H3 headings in 1-2 pagers and custom sections**: If a section
-    needs H4+ headings, flatten it, convert repeated sub-items into a 2D table,
-    or split sub-problems into linked 1-pagers.
--   **Match structure to relationship**: Write connected 2-4 sentence prose
-    paragraphs for causal reasoning (*because*, *but*, trade-offs), use a 2D
-    table for 3-20 numbers or multi-attribute comparisons, and reserve bullet
-    lists for parallel enumerations or checklists (cap nested lists at 2 levels
-    with scannable parents).
--   **Keep decisive counts and measured baselines inline**: State 1-2 decisive
-    quantities and their measured baseline (for example, 412ms vs. 450ms SLO)
-    right in the claim, or mark unmeasured baselines `[UNVERIFIED]` instead of
-    guessing. Put 3-20 metrics in an immediate table (units once in headers,
-    right-aligned numbers, zero metric backticks), and push bulk file manifests,
-    corpus slices, and line-pinned links to a bottom appendix (or unique `[^id]`
-    footnotes in Markdown-only docs, never in Google Docs).
--   **Fold deep-dive and agent details**: Place deep-dive or agent details in a
-    bottom `## For Agents` section (flat Markdown docs) or a separate doc/tab
-    (Google Docs), one topic per block.
+Headings, prose, lists, and wording:
 
-### Contrast: Tiered Evidence Placement vs. Stat Dump or Footnote Burial
+-   Prefer H2 and H3 headings in 1-2 pagers and custom sections:
+    -   When a section needs H4+ headings, flatten it, convert repeated
+        sub-items into a 2D table, or split sub-problems into linked 1-pagers.
+-   Match structure to the relationship between ideas:
+    -   Write connected 2-4 sentence prose paragraphs for causal reasoning
+        (because, but, trade-offs).
+    -   Use a 2D table for compact metric comparisons or multi-attribute
+        trade-offs, pushing bulk datasets to an appendix.
+    -   Use bulleted or numbered lists for parallel items, steps, or checklists,
+        keeping nested lists to at most two levels with scannable parents.
+-   Use lists instead of inline enumerations:
+    -   Put three or more parallel items in a bulleted or numbered list instead
+        of listing them after a colon or writing
+        `First, ... Second, ... Third, ...` prose.
+    -   Keep each bullet to one idea rather than chaining parts with `"and"`,
+        using nested bullets for related sub-ideas.
+    -   Group lists of five or more items under short plain lead-ins.
+    -   Prefer plain unbolded bullets over bold-label bullet walls.
+-   Keep terms plain and defined:
+    -   Explain the what and the why in plain words instead of inventing
+        shorthand phrases.
+    -   Define domain terms or dichotomies before relying on them.
 
--   **Stat dump (Bad)**: "Across 6 projects (`b/123456`, `b/123457`),
-    `foo/design.md` (947L, 4,918w) hit 775 backticks (15.8/100w) while GDoc
-    `1abc...` had 2 (0.1/100w)."
--   **Blind footnote burial (Flawed)**: "AI design docs use more code tokens
-    than human docs[^1]."
--   **Tiered evidence (Good)**: "AI design docs average 8.8-15.8 backticks per
-    100 words compared with 0.0-2.3 in human Google Docs. See Appendix A for
-    per-project counts and links."
+Evidence, footnotes, and doc sync:
 
-## Human L5/L6 Design Docs ("Propose and Defend")
+-   Place evidence at the right level of detail:
+    -   State one or two decisive quantities and their measured baseline (for
+        example: 412ms vs. 450ms SLO) right in the claim.
+    -   Link inline directly to the source for cited numbers, limits, and
+        measurements (or mark unmeasured baselines `[UNVERIFIED]`).
+    -   Put compact sets of related metrics in an immediate table with units
+        once in headers, right-aligned numbers, and zero metric backticks.
+    -   Push bulk file manifests, corpus slices, and line-pinned links to a
+        bottom appendix.
+-   Use unique `[^id]` footnotes selectively in Markdown-only docs for brief
+    definitions and scope caveats:
+    -   Keep each footnote to 1-3 sentences in a single paragraph with no nested
+        blocks or lists.
+    -   Limit footnotes to 1-2 per paragraph, omit them from table headers, and
+        never bury core claims or primary links inside them.
+-   When syncing Markdown to rich-text docs, keep backticks outside link labels
+    and leave blank lines between stacked metadata lines (for example:
+    `Author:`, `Status:`).
 
--   **Distill Section 1 and Overview (up to 1 page)**: Frame the 2 or 3
-    load-bearing tensions (ownership, failure boundaries, rollback safety)
-    before any code contract.
--   **Write a solution-free Objective**:
-    -   *Bad*: "Store user profiles in a 3-way replicated Spanner table keyed by
-        `gaia_id`."
-    -   *Good*: "Serve user profile lookups under 5ms at p99 across BNS cells
-        while surviving a single-zone outage."
--   **State plausible Non-Goals**: List only goals a reviewer might reasonably
-    assume are in scope, each with a 1-sentence reason.
--   **Propose and defend candidly**: Compare only real alternatives (plus Status
-    Quo), state upsides and dealbreakers, admit downsides of the chosen design,
-    and use blunt v1 deferrals (*"We don't need to do this right now; we can
-    stick with `string_join`."*) and candid motivation (*"Other features of
-    Plaque (`let` statements and cascades) are somewhat complicated, so people
-    cut-and-paste them without understanding them."*).
--   **One-way citations**: Human `design.md` docs never link `ai-spec.md`.
+Candor, attribution, and deep dives:
 
-### Compact Rule Matrix (`pure.md` Style)
+-   Open sentence 1 with `"No"` when a capability or evidence is absent without
+    stretching weak matches into `"Yes"`.
+-   Keep facts from distinct sources, files, or changes in separate clauses
+    rather than merging them into one parenthetical.
+-   Order walkthroughs and digests for readers:
+    -   In technical walkthroughs or postmortems, put the working solution ahead
+        of candid attempts that did not work.
+    -   In reference digests, keep a neutral summary separate from first-person
+        thoughts.
+-   Place deep-dive or agent details in a bottom `## For agents` section (flat
+    Markdown docs) or a separate doc or tab (rich-text docs), one topic per
+    block.
+
+### Example: key numbers inline, bulk data in an appendix
+
+Bad (stat dump):
+
+```markdown
+Across 6 projects (#104, #105), `foo/design.md` (947L, 4,918w) hit 775 backticks
+(15.8/100w) while doc `1abc...` had 2 (0.1/100w).
+```
+
+Bad (hiding the key number in a footnote):
+
+```markdown
+AI design docs use more code tokens than human docs[^1].
+```
+
+Good:
+
+```markdown
+AI design docs average 8.8-15.8 backticks per 100 words compared with 0.0-2.3 in
+human team docs[^sample-scope]. See Appendix A for per-project counts and links.
+
+[^sample-scope]: Measured across 6 AI-drafted design docs and 8 human team docs
+audited in Q4.
+```
+
+### Example: plain bullets or connected prose over bold-label walls
+
+Bad:
+
+```markdown
+- **Latency overhead:** The extra hop adds 12ms at p99.
+- **Fail-open fallback:** If the cache times out, the reader queries the primary store.
+- **Clear ownership split:** Serving owns the cache fleet while storage owns the primary.
+```
+
+Good (plain bullet list):
+
+```markdown
+- Adding a cache hop costs 12ms at p99.
+- Cache timeouts fall back directly to the primary store.
+- Serving owns the cache fleet, and storage owns the primary.
+```
+
+Good (connected prose):
+
+```markdown
+Adding a cache hop costs 12ms at p99, and cache timeouts fall back directly to
+the primary store. Serving owns the cache fleet while storage owns the primary.
+```
+
+### Example: plain explanations over invented phrases
+
+-   Bad: "Our split dual-cold pipeline prevents model-tier inversion from
+    degrading review quality."
+-   Good: "Separating additive and subtractive editing across fresh prompts, and
+    running review on a larger model instead of a smaller one, prevents
+    automated cleanup from degrading prose."
+
+### Example: defining domain terms before using them
+
+-   Bad: "Switching from eager fan-out to horizoned matching prevents warm-path
+    fallbacks from breaking the freshness invariant."
+-   Good: "Instead of scoring every candidate up front, we score only items in
+    the active window (horizoned matching) so fallback lookups stay within the
+    5-minute freshness bound."
+
+### Example: one idea per bullet and grouped lists
+
+Bad:
+
+```markdown
+- Migrate the config loader to read from disk and add retry backoff and emit
+  timeout metrics.
+- Update the CLI parser to accept JSON input and validate schema versions.
+- Add unit tests for empty configs.
+- Update the README deployment steps.
+- Add an alert on parse errors.
+- Clean up the legacy YAML fallback.
+```
+
+Good:
+
+```markdown
+Runtime changes:
+
+- Read configs from disk with bounded retry backoff.
+- Emit a counter when config loads time out.
+- Validate schema versions on JSON CLI inputs.
+
+Verification and cleanup:
+
+- Add unit tests for empty configs.
+- Alert on config parse errors.
+- Delete the legacy YAML fallback after updating deployment docs.
+```
+
+### Example: claim-first prose and standalone links
+
+-   Bad (author lead-in): "Robert Heaton argues blog prose must survive without
+    clicking links."
+-   Good (claim first): "Blog prose must survive without clicking links
+    (Heaton)."
+-   Bad (link-dependent text): "See 'this note' (linked) for why I keep rough
+    drafts off the blog."
+-   Good (standalone prose): "Most notes stay private by default, so rough
+    drafts never leak onto the blog."
+
+### Example: candid voice over textbook summaries
+
+-   Bad: "Hugo template resolution exhibits pipeline phase mismatch; a wrapper
+    mitigates this."
+-   Good: "I tried checking `.Destination` in `render-link.html`. It failed!
+    Shortcodes hadn't expanded yet, so I moved up a layer."
+
+### Example: avoiding AI phrasing tics and flag-state confusion
+
+-   Bad (negative contrast and dramatic closer): "It's not just a cleanup; it's
+    a shift in how teams ship. That distinction matters."
+-   Good: "Separating schema validation from rollout checks stops typos from
+    blocking deploys."
+-   Bad (flag state framed as user identity): "The fallback path hides
+    recommendations from disabled users."
+-   Good: "The fallback path hides recommendations when the flag is off."
+
+### Example: cutting bloat while keeping causes and uncertainty
+
+-   Bad (throat-clearing and nominalization): "It is worth noting that the
+    implementation of the new cooling mechanism has facilitated a significant
+    reduction in core temperatures. In conclusion, the upgrade was beneficial."
+-   Good: "The new cooling mechanism cut core temperatures by 15% and returned
+    the system to target capacity."
+-   Original (wordy): "It seems that elevated error rates in us-east4 were
+    likely caused by a combination of lock contention on the global sequencer
+    table and concurrent batch writes exhausting connection limits."
+-   Bad (over-cut drops uncertainty and second cause): "Elevated error rates in
+    us-east4 were caused by lock contention on the global sequencer table."
+-   Good (cuts filler while keeping uncertainty and both causes): "Elevated
+    error rates in us-east4 likely stemmed from lock contention on the global
+    sequencer table and concurrent batch writes exhausting connection limits."
+
+## Human design docs
+
+Structure, overview, and objectives:
+
+-   Lead key sections with plain unbolded anchor labels (for example:
+    `Problem:`, `Objective:`, `Decision:`, or `Fallback:`) so skimming readers
+    can jump straight to the topic they need.
+-   Distill Section 1 and the overview (up to one page) to the two or three
+    load-bearing tensions (for example: ownership, failure boundaries, or
+    rollback safety) before any code contract.
+-   Keep objectives qualitative and free of solution mechanisms, stating the
+    user or system outcome without naming files, tables, or implementation
+    details:
+    -   Bad (mechanism-heavy objective): "Store user profiles in a 3-way
+        replicated SQL table keyed by `user_id`."
+    -   Good (outcome-focused objective): "Serve user profile lookups under 5ms
+        at p99 across regions while surviving a single-zone outage."
+-   In `2.1 Overview`, summarize the concrete changes (and how rules or
+    components stay updated over time where relevant):
+    -   Place trade-off rationale in `Local Design Trade-Offs` or
+        `Alternative Solutions`.
+
+Non-goals, alternatives, and verification:
+
+-   List only plausible non-goals a reviewer might reasonably assume are in
+    scope, each with a one-sentence reason why it is excluded.
+-   Propose and defend candidly:
+    -   Compare only real alternatives a smart reviewer would advocate for (plus
+        Status Quo) and mark the chosen option `(Recommended)`.
+    -   State upsides and dealbreakers for each option, and admit downsides of
+        the chosen design.
+    -   Use blunt v1 deferrals (for example: *"We don't need to do this right
+        now; we can stick with `string_join`."*) and candid motivation (for
+        example: *"Template macros and cascades are somewhat complicated, so
+        people cut-and-paste them without understanding them."*).
+-   Match build-time, control-plane, and runtime failures to the verification
+    layer that can actually catch each one instead of lumping them into one
+    claim:
+    -   Build-time checks catch static typos and missing schema fields (for
+        example: a compiled descriptor check catching an invalid service name).
+    -   Control-plane checks catch config rollout or propagation failures (for
+        example: verifying a generated routing config compiles and pushes
+        without retries).
+    -   Runtime probes verify live enforcement (for example: sending
+        unauthenticated and authenticated probes to confirm HTTP 403 vs. HTTP
+        200).
+-   Keep citations one-way: human `design.md` docs never link `ai-spec.md`.
+
+### Example: two-dimensional rule table
 
 Use a 2D table when rules vary across two dimensions:
 
-Called Function | Calling Context   | Allowed?
+Called function | Calling context   | Allowed?
 :-------------- | :---------------- | :------:
-`[pure]`        | `[pure]` function | ✓
-`[pure]`        | Impure function   | ✓
-Impure          | `[pure]` function | ☓
+`[pure]`        | `[pure]` function | Yes
+`[pure]`        | Impure function   | Yes
+Impure          | `[pure]` function | No
 
-### Contrast: Stage-Separated Prose vs. Symbol Dump
+### Example: separating build-time and runtime verification
 
--   **Bad**: "While the K8s CRD (`route_extension_types.go`) and `PrepareRoute`
+-   Bad: "While the K8s CRD (`route_extension_types.go`) and `PrepareRoute`
     (`validator.go:367`) run shallow checks, `UpsertRouteConsumer`
     (`consumer.go:267`) calls `s.xdsClient.Push()` (`xds.go:392`). Missing
     `grpcServices` in `descriptor_set_bin` returns
     `INTERNAL_NONRETRYABLE_ERROR`..."
--   **Good**:
+-   Good:
 
-> Attaching a route config in Kubernetes does not prove the load balancer
-> enforces auth and routing. We verified two separate stages:
->
-> -   **Build-time checks catch static typos:** When the allowlist names a
->     service missing from compiled proto descriptors, the config generator
->     drops the unmatched proto while copying the allowlist, causing ~3 minutes
->     of control-plane retries. Failing build validation catches typos upfront.
-> -   **Runtime probes verify live enforcement:** Static checks miss manual YAML
->     edits or policy-fetch failures. Send two VIP probes: without an auth token
->     (expect HTTP 403) and with a token (expect HTTP 200 routed to the
->     backend).
+    > Attaching a route config in Kubernetes does not prove the load balancer
+    > enforces auth and routing. We verified two separate stages:
+    >
+    > 1.  Build-time checks catch static typos. When the allowlist names a
+    >     service missing from compiled proto descriptors, the config generator
+    >     drops the unmatched proto while copying the allowlist, causing ~3
+    >     minutes of control-plane retries. Failing build validation catches
+    >     typos upfront.
+    > 2.  Runtime probes verify live enforcement. Static checks miss manual YAML
+    >     edits or policy-fetch failures. Send two probes: without an auth token
+    >     (expect HTTP 403) and with a token (expect HTTP 200 routed to the
+    >     backend).

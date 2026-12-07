@@ -11,95 +11,135 @@ description: >-
 
 <design_and_architecture>
 
-## Reframing, Tradeoffs, and Depth
+## Reframing, tradeoffs, and depth
 
--   **Reframe & tradeoffs**: Before adding a cache, flag, or layer, ask what
-    disappears by shifting ownership, narrowing contracts, or dropping variants;
-    state priority (`A > B > C`), check the Pareto frontier, and log
-    downsides/revisit triggers.
--   **Pre-impl litmus**:
-    -   Before locking a schema, API, or module, draft 2 1-page interfaces with
-        2-3 callsites around 2-3 core concepts.
-    -   If a naive in-memory impl takes > 1-2 days, simplify; audit
-        `.proto`/headers cold before server code.
--   **Stability carving & orchestration**:
-    -   Split stable, specifiable sub-problems from volatile policy; keep stable
-        solvers out of framework callbacks.
-    -   Layer orchestration and one-way views above stable primitives ("Build
-        Above, Not Between") over central bidirectional solvers.
--   **Collaborators, nouns & axes**:
+### Problem framing and early validation
+
+-   Ask what disappears by shifting ownership, narrowing the contract, or
+    dropping variants before adding a cache, flag, or layer.
+-   State priority order across competing goals, check whether an option is
+    strictly dominated, and record downsides alongside revisit triggers.
+-   Draft a couple of short candidate interfaces with realistic callsites
+    centered on a few core concepts before locking a schema, API, or module:
+    -   Simplify the design if a straightforward in-memory implementation feels
+        heavy to build.
+    -   Audit `.proto` definitions and headers cold before reading server code.
+
+### Stability, collaborators, and configuration
+
+-   Separate stable, specifiable sub-problems from volatile policy, and keep
+    stable solvers out of framework callbacks.
+-   Layer orchestration and one-way derived views above stable primitives
+    ("Build Above, Not Between") instead of building a central bidirectional
+    solver.
+-   Keep object lifetimes and domain models focused:
     -   Inject lifetime collaborators and read runtime flags once at
-        construction (no mid-lifetime tearing); pass per-call work to methods;
-        model slow-moving core nouns over narrow methods or catch-all bags.
-    -   Untangle braided policy, time, and order only when today's interface
-        shrinks; skip speculative hooks.
--   **Config-punt & codecs**:
-    -   Pull complexity down with self-tuning defaults; expose knobs only for
-        caller policy or single-site kill-switches with retirement rules.
-    -   Keep parsers strict (no dialect knobs or silent coercions); allow
-        serializer knobs only for forms every conformant parser accepts.
+        construction so instances do not tear mid-lifetime.
+    -   Pass per-call inputs to methods instead of storing them on the object.
+    -   Model slow-moving core domain nouns instead of narrow task-specific
+        methods or catch-all bags.
+    -   Separate interleaved policy, time, and ordering logic only when today's
+        interface shrinks, skipping speculative hooks.
+-   Pull complexity down with self-tuning defaults instead of punting choices to
+    configuration:
+    -   Expose knobs only for caller policy or single-site kill switches with
+        retirement rules.
+    -   Keep parsers strict without dialect knobs or silent coercions, and allow
+        serializer options only for forms every conformant parser accepts.
 
-## Boundaries, Contracts, and Evolution
+## Boundaries, contracts, and evolution
 
--   **Seams, call tracing & delegation**:
-    -   Merge inseparable helpers; pull single-caller branches from shared code
-        (uniform dispatchers ok); parameterize seams by capability
-        (`enable_mtu_check`), not caller identity (`is_product_x`); inject fakes
-        via ctors/package seams over test hooks.
-    -   Preserve static backwards call tracing: prefer direct calls, typed
-        dispatch tables, and one composition root over stringly-typed event
-        buses, reflection dispatch, or import-time self-registration.
-    -   Chained calls (`a.getB().doThing(...)`) → Remove Middleman (`A` holds
-        data) or Hide Delegate (`A` coordinates).
--   **Wire hygiene & extensions**:
-    -   Split wire/storage types day 1; keep DB row IDs and refactorable
-        source/package names off wires; isolate V2 cutovers behind one seam.
-    -   Extend high-fan-in types via separate targets (no internal splicing);
-        refuse untyped string-bag escape hatches.
--   **Semantics, bounds & handle split**:
-    -   Keep semantics strong for clients yet loose for future impls; hide
-        layout, map order, and raw errors behind opaque interfaces with explicit
-        non-API bounds.
-    -   Split entity identity (ID/handle) from mutable capability in stateful
-        graphs so concurrent/read-only views skip honor-system `const`.
--   **Resources, events & updates**:
-    -   One owner per mutable field (`OUTPUT_ONLY effective_*` for dynamic
-        defaults), async convergence via `reconciling`, `OUTPUT_ONLY` lifecycle
-        `state` via transition verbs (`FAILED_PRECONDITION`),
-        `*_UNSPECIFIED = 0` enums over `bool`, split multi-axis enums.
-    -   Put zero-drift retries/tokens in ephemeral transport events, not
-        canonical state; ship finite day-1 pagination with opaque tokens; use
-        `FieldMask`, delta ops, and repeated messages over wholesale replace.
--   **Accretion, naming & comments**:
-    -   Change amplification, hidden load, > 1-2 sentence contracts, or clean
-        `<100`-line CLs accreting around one mechanism signal misplaced
-        boundaries; step back and reshape the shared seam.
-    -   One precise name per concept; comment only non-obvious contracts, units,
-        bounds, invariants, and why. Use a 3-move refutation
-        (`naive shortcut -> physical cliff -> invariant`) on hot-path
-        tricks/workarounds so maintainers keep load-bearing guards.
+### Seams, call tracing, and delegation
 
-## State Space, Errors, and Performance
+-   Keep module seams honest and concrete:
+    -   Merge helpers that always change together.
+    -   Pull single-caller branches out of shared code, leaving uniform
+        dispatchers intact.
+    -   Parameterize seams by capability (`enable_mtu_check`) rather than caller
+        identity (`is_product_x`).
+    -   Inject fakes through constructors or package seams rather than test-only
+        hooks.
+-   Prefer direct calls, typed dispatch tables, and one composition root over
+    stringly-typed event buses, reflection dispatch, or import-time
+    self-registration to preserve static backwards call tracing.
+-   Resolve chained calls (`a.getB().doThing(...)`) by deciding who owns the
+    behavior:
+    -   Pass `B` directly when `A` only holds data (Remove Middleman).
+    -   Move the operation onto `A` when `A` coordinates the workflow (Hide
+        Delegate).
 
--   **State space & restraint**: Shrink legal states over growing test matrices;
-    avoid zero/empty as absent/unknown (sentinels only if un-suppliable and
-    un-producible); skip hyper-typing or checks costing more complexity than
-    bugs prevented.
--   **Errors & shape-over-branches**:
-    -   Make benign edge calls total/idempotent; mask bounded recoverable
-        transients in one boundary; keep permanent faults loud.
-    -   Replace `if (empty)`/`first`/`last` guards or flag matrices with
+### Wire contracts, encapsulation, and handles
+
+-   Separate wire and storage types from day one, keeping database row IDs and
+    refactorable source or package names off the wire.
+-   Isolate V2 cutovers behind a single seam.
+-   Extend high-fan-in types through separate targets rather than splicing into
+    core generated files, and refuse untyped string-bag escape hatches.
+-   Keep semantics strong for clients yet loose for future implementations:
+    -   Hide struct layout, map iteration order, and raw downstream errors
+        behind opaque interfaces with explicit non-API bounds.
+-   Split entity identity (an ID or handle) from mutable capability in stateful
+    graphs so concurrent and read-only views do not rely on unenforced `const`
+    discipline.
+
+### Resources, events, and boundary health
+
+-   Design resource schemas with clear ownership and explicit state:
+    -   Keep one owner per mutable field, using `OUTPUT_ONLY` `effective_*`
+        fields for dynamic defaults.
+    -   Model asynchronous convergence with `reconciling`.
+    -   Expose `OUTPUT_ONLY` lifecycle `state` mutated through transition verbs
+        that fail with `FAILED_PRECONDITION` on invalid transitions.
+    -   Prefer `*_UNSPECIFIED = 0` enums over booleans, and split independent
+        axes into separate enums.
+-   Shape updates, pagination, and transport events for safe evolution:
+    -   Keep zero-drift retries and tokens in ephemeral transport events rather
+        than canonical persisted state.
+    -   Ship finite pagination with opaque tokens from day one.
+    -   Prefer `FieldMask`, delta operations, and repeated messages over
+        wholesale replacement.
+-   Reshape the shared seam when misplaced boundaries show up as change
+    amplification, hidden load, hard-to-summarize contracts, or small clean
+    changes repeatedly accreting around one mechanism.
+-   Use one precise name per concept, and comment only non-obvious contracts,
+    units, bounds, invariants, and rationale:
+    -   Document the three-part rationale on hot-path tricks or workarounds (the
+        tempting shortcut, the runtime or physical bottleneck it hits, and the
+        invariant the guard protects) so future maintainers keep the guard
+        intact.
+
+## State space, errors, and performance
+
+### State space and error boundaries
+
+-   Shrink the set of legal states rather than growing test matrices:
+    -   Represent absent or unknown values explicitly instead of overloading
+        zero or empty values, reserving sentinels for values callers cannot
+        supply and logic cannot produce.
+    -   Skip excessive type wrappers or runtime checks that add more complexity
+        than the bugs they prevent.
+-   Keep error behavior predictable and branches shallow:
+    -   Make benign edge calls total and idempotent.
+    -   Mask bounded, recoverable transient errors at a single boundary while
+        keeping permanent faults loud.
+    -   Replace empty, first, or last special-case guards and flag matrices with
         half-open ranges, identity values, or closed variants.
--   **Paired boundary invariants**: Check invariants at write/encode and
-    read/decode boundaries; return contextual errors plus bounded anomaly
-    counters on serving paths; reserve fail-fast exits for startup/offline jobs
-    and crash assertions for tests (per language crash-safety rules).
--   **Fast internals & property checks**:
-    -   Keep public APIs clean (peak-`N` sketch, bulk APIs for N+1 cliffs, flat
-        scans for tiny `N`, simplify before caching) with zero-complexity fast
-        internals in deep modules to avoid flat profiles.
-    -   Pair parsers, codecs, normalizers, state machines, or optimized
-        refactors with round-trip, idempotency, conservation, or oracle
-        fuzz/property checks.
+-   Check invariants at both write or encode and read or decode boundaries:
+    -   Return contextual errors paired with bounded anomaly counters on serving
+        paths.
+    -   Reserve fail-fast exits for startup or offline jobs and crash assertions
+        for tests, following language crash-safety rules.
+
+### Performance and verification
+
+-   Keep public APIs clean while putting low-overhead fast paths inside deep
+    modules so cost does not smear across many small wrappers:
+    -   Estimate peak input scale up front.
+    -   Offer bulk APIs where single-item calls would create N+1 round trips.
+    -   Prefer flat scans over heavy indexes for small collections, and simplify
+        work before adding caches.
+-   Pair parsers, codecs, normalizers, state machines, and optimized refactors
+    with round-trip, idempotency, conservation, or oracle fuzz and property
+    checks.
 
 </design_and_architecture>

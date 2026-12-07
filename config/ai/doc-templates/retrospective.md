@@ -40,14 +40,14 @@
 >    recorded in the bugs).
 > ```
 
--   **Author(s)**: `@<author>`
--   **Reviewers**: `@<reviewer-1>`, `@<reviewer-2>`
--   **Impacted Partner Teams**: <Team names, or "None">
+-   **Author(s)**: @author
+-   **Reviewers**: @reviewer-1, @reviewer-2
+-   **Impacted Partner Teams**: [Team names, or "None"]
 -   **Status**: `DRAFT` | `IN_REVIEW` | `COMPLETED`
--   **Tracking Bug**: `b/<project-bug-id>` *(Link this doc in the root bug
+-   **Tracking Bug**: b/<project-bug-id> *(Link this doc in the root bug
     description so all project docs are discoverable in one place; optional:
-    `b/hotlists/<id>`)*
--   **Last Updated**: `YYYY-MM-DD`
+    b/hotlists/<id>)*
+-   **Last Updated**: YYYY-MM-DD
 
 ## 1. Summary & Results
 
@@ -67,16 +67,16 @@ For earlier context, see the [Problem Statement](link-to-problem-statement),
 > against actual production results.
 
 -   **[Goal / Metric 1]** (`Met` | `Partial` | `Missed`)
-    -   **Target**: <Approved baseline and target.>
-    -   **Actual Result**:
-        <What happened in production, with links to dashboards, queries, or verifying bugs.>
-    -   **Details & Caveats**:
-        <Why the metric moved (or did not), edge cases uncovered in prod, or remaining gaps.>
+    -   **Target**: [Approved baseline and target.]
+    -   **Actual Result**: [What happened in production, with links to
+        dashboards, queries, or verifying bugs.]
+    -   **Details & Caveats**: [Why the metric moved (or did not), edge cases
+        uncovered in prod, or remaining gaps.]
 -   **[Goal / Constraint / SLO 2]** (`Met` | `Partial` | `Missed`)
-    -   **Target**: <Required SLO, quota limit, or capability milestone.>
-    -   **Actual Result**: <Measured prod behavior and evidence links.>
-    -   **Details & Caveats**:
-        <Context on production stability, caller ergonomics, or trade-offs made.>
+    -   **Target**: [Required SLO, quota limit, or capability milestone.]
+    -   **Actual Result**: [Measured prod behavior and evidence links.]
+    -   **Details & Caveats**: [Context on production stability, caller
+        ergonomics, or trade-offs made.]
 
 ## 2. Design vs. What We Actually Built
 
@@ -85,22 +85,24 @@ For earlier context, see the [Problem Statement](link-to-problem-statement),
 > permanent codebase docs reflect what is actually running in prod.
 
 -   **[Component / Area 1, e.g., Storage Schema or RPC Interface]**
-    -   **Original Design**: <What the Design Document specified.>
-    -   **What We Built Instead & Why**:
-        <How the final code differs (with links to relevant task bugs or CLs), why we changed course, and how it still solves the problem.>
--   **Permanent Documentation Updates**:
-    <Confirm that `README.md`, `ARCHITECTURE.md`, `AGENTS.md`, and on-call runbooks were updated to match the shipped code, or link to the follow-up bug in Section 4.3.>
+    -   **Original Design**: [What the Design Document specified.]
+    -   **What We Built Instead & Why**: [How the final code differs (with links
+        to relevant task bugs or CLs), why we changed course, and how it still
+        solves the problem.]
+-   **Permanent Documentation Updates**: [Confirm that `README.md`,
+    `ARCHITECTURE.md`, `AGENTS.md`, and on-call runbooks were updated to match
+    the shipped code, or link to the follow-up bug in Section 4.3.]
 
 ## 3. Timeline, Estimates & Bug Cleanup
 
 ### 3.1 Planned vs. Actual Milestones
 
-> Compare the `P50`–`P90` ranges from the Project Plan against actual execution
+> Compare the P50-P90 ranges from the Project Plan against actual execution
 > (using the retrospective completion date as the end date for the Closeout
 > milestone), and note what drove any major differences.
 
 <!-- mdformat off(reason: standard GFM table rendering in Critique and Code Search) -->
-Milestone Bug | Planned Effort (`P50`–`P90`) | Planned Window (`P50`–`P90`) | Actual Window (Start – Close) | Actual Effort & Why It Differed
+Milestone Bug | Planned Effort (P50-P90) | Planned Window (P50-P90) | Actual Window (Start – Close) | Actual Effort & Why It Differed
 :------------ | :--------------------------- | :--------------------------- | :---------------------------- | :------------------------------
 **[M1: Core Foundation](http://b/MILESTONE_BUG_ID)** | <Xw – Yw> | <Start Date – End Date> | <Start Date – End Date> | <Actual SWE-weeks & why it landed near P50 or differed>
 **[M2: Feature Integration](http://b/MILESTONE_BUG_ID)** | <Xw – Yw> | <Start Date – End Date> | <Start Date – End Date> | <Actual SWE-weeks & what drove any slip or speedup>
@@ -116,10 +118,12 @@ Milestone Bug | Planned Effort (`P50`–`P90`) | Planned Window (`P50`–`P90`) 
 > (and list active post-closeout tasks in Section 4.3). Explain below what was
 > cut or deferred and why it was safe to stop here.
 
--   **Cut or Deferred Scope**:
-    <Which milestones, nice-to-have features, or de-scoping levers were dropped or paused, with links to the obsoleted or backlog bugs (`b/<bug-id>`).>
--   **Why We Stopped Here & Remaining Risk**:
-    <Why the project was marked done without this work (e.g., diminishing returns, priority shift, or deadline) and any caveats left behind.>
+-   **Cut or Deferred Scope**: [Which milestones, nice-to-have features, or
+    de-scoping levers were dropped or paused, with links to the obsoleted or
+    backlog bugs (b/<bug-id>).]
+-   **Why We Stopped Here & Remaining Risk**: [Why the project was marked done
+    without this work (e.g., diminishing returns, priority shift, or deadline)
+    and any caveats left behind.]
 
 ## 4. Lessons & Follow-Ups
 
@@ -133,7 +137,7 @@ Milestone Bug | Planned Effort (`P50`–`P90`) | Planned Window (`P50`–`P90`) 
 
 > List 1–3 bottlenecks that hurt velocity (such as cross-team review latency,
 > quota lead times, bad capacity assumptions, or missing test tooling) and state
-> how you will adjust `P50`–`P90` estimates on future Project Plans as a result.
+> how you will adjust P50-P90 estimates on future Project Plans as a result.
 
 ### 4.3 Remaining Follow-Up Bugs
 
@@ -144,6 +148,6 @@ Milestone Bug | Planned Effort (`P50`–`P90`) | Planned Window (`P50`–`P90`) 
 <!-- mdformat off(reason: standard GFM table rendering in Critique and Code Search) -->
 Follow-Up Task / Tech Debt | Owner | Tracking Bug | Target Date / Trigger
 :------------------------- | :---- | :----------- | :--------------------
-<e.g., Remove rollout flag `--enable_foo` and legacy `v1` handler> | `@<owner>` | `b/<bug-id>` | <e.g., After 30-day prod soak (YYYY-MM-DD)>
-<e.g., Update team playbook / `AGENTS.md` with new schema rules> | `@<owner>` | `b/<bug-id>` | <YYYY-MM-DD>
+<e.g., Remove rollout flag `--enable_foo` and legacy `v1` handler> | @owner | b/<bug-id> | <e.g., After 30-day prod soak (YYYY-MM-DD)>
+<e.g., Update team playbook / `AGENTS.md` with new schema rules> | @owner | b/<bug-id> | <YYYY-MM-DD>
 <!-- mdformat on -->

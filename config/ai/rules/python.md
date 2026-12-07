@@ -1,30 +1,23 @@
 ---
 trigger: model_decision
 description: >-
-  Use alongside python-readability when writing, editing, refactoring, or
-  reviewing Google3 Python (.py) code, tests, or Python BUILD targets (adds
-  personal conventions and Bad-to-Good contrasts). Skip for standalone stdlib
-  scratch scripts or read-only lookups.
+  Use when writing, editing, refactoring, or reviewing Python (.py) code or
+  tests (adds personal conventions and Bad-to-Good contrasts). Skip for
+  standalone stdlib scratch scripts or read-only lookups.
 ---
 
 <python_rules>
 
-## Google3 Python Conventions
+## Python conventions
 
--   Run Google3 Python targets or code importing `google3`, `absl`, or `_pb2`
-    protos via `BUILD` rules (`blaze-for-agents`), because bare `python3` lacks
-    Blaze runfiles and import paths (stdlib-only inline scratch scripts may use
-    `python3 - << 'EOF'`).
--   Use `py_library`, `py_binary`, and `py_test` with `type_checking = True` for
-    new targets (`pytype_*` macros are deprecated); keep existing target config.
--   Format with `pyformat`, and prefer `immutabledict` and `frozenset` for
-    module constants.
+-   Prefer immutable mappings (such as `MappingProxyType` or `immutabledict`)
+    and `frozenset` for module constants.
 -   Use triple-quoted strings with indented continuation lines or
-    `textwrap.dedent` over explicit `\n` joins.
+    `textwrap.dedent` instead of explicit `\n` joins.
 -   Prefer `collections.abc` abstract views (`Sequence`, `Mapping`) in
     parameters and read-only returns.
 
-## Pattern Contrasts (Bad → Good)
+## Pattern contrasts (Bad and Good)
 
 ### Pure core and cap over interleaved I/O and brittle mocks
 
@@ -70,15 +63,15 @@ def fmt_detail(item: Item) -> str:
   return f"{item.id} {item.name} ({item.owner})"
 ```
 
-### Concrete function over single-impl `Protocol`
+### Concrete function over single-implementation `Protocol`
 
 ```python
-# Bad: single-impl Protocol and wrapper for pure math.
+# Bad: single-implementation Protocol and wrapper for pure math.
 class ScorePolicy(Protocol):
   def score(self, item: Item) -> float: ...
 class DefaultScorePolicy: ...
 
-# Good: plain function; add a Protocol only at an I/O seam or 2+ impls.
+# Good: plain function; add a Protocol only at an I/O seam or 2+ implementations.
 def score_item(item: Item) -> float:
   """Computes the freshness-weighted score for an item."""
   return item.weight * item.freshness_ratio

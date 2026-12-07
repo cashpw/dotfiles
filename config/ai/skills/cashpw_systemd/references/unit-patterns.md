@@ -1,23 +1,23 @@
-# Unit Patterns and Templates
+# Unit patterns and templates
 
-Copy-ready `systemd --user` patterns for `~/.config/systemd/user/` (if using a
-symlinked dotfiles repo, e.g., `~/proj/dotfiles/config/systemd/user/`). Replace
-`{snake_case}` placeholders.
+Copy-ready `systemd --user` patterns for `~/.config/systemd/user/` (for example:
+`~/proj/dotfiles/config/systemd/user/` when using a symlinked dotfiles repo).
+Replace `{snake_case}` placeholders.
 
 Omit `After=network-online.target` in user units: `systemd --user` does not run
 system network targets (`network-online.target` is `not-found`), so network jobs
 should handle retries or connectivity checks inside the script instead.
 
-## Periodic `Type=oneshot` Timer and Service
+## Periodic `Type=oneshot` timer and service
 
-### Calendar Timer (`{job_name}.timer`)
+### Calendar timer (`{job_name}.timer`)
 
 ```text
 [Unit]
 Description=Run {job_description} on weekdays at 08:00 Pacific
 
 [Timer]
-# Pin an IANA timezone so Cloudtop UTC defaults and DST shifts stay predictable.
+# Pin an IANA timezone so host UTC defaults and DST shifts stay predictable.
 OnCalendar=Mon..Fri *-*-* 08:00:00 America/Los_Angeles
 # Catch up missed runs after sleep/reboot; omit for time-of-day server starts.
 Persistent=true
@@ -28,13 +28,13 @@ WantedBy=timers.target
 
 Optional `[Timer]` adjustments:
 
--   **Monotonic interval**: Replace `OnCalendar=` with `OnBootSec=2min` and
-    `OnUnitActiveSec=5min`.
--   **Wakeup precision vs. jitter** (pick at most one): Add `AccuracySec=1s`
-    when exact cadence matters (default coalescing is `1m`), or
-    `RandomizedDelaySec=30s` on shared API or fleet pollers to spread load.
+-   Replace `OnCalendar=` with `OnBootSec=2min` and `OnUnitActiveSec=5min` for
+    monotonic intervals.
+-   Pick at most one wakeup tuning key: add `AccuracySec=1s` when exact cadence
+    matters (default coalescing is `1m`), or add `RandomizedDelaySec=30s` on
+    shared API or fleet pollers to spread load.
 
-### Oneshot Service (`{job_name}.service`)
+### Oneshot service (`{job_name}.service`)
 
 ```text
 [Unit]
@@ -52,17 +52,17 @@ Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
 ExecStart=%h/.local/bin/{binary_name}
 ```
 
-### Templated `@` Variant (`{job_name}@.timer` + `{job_name}@.service`)
+### Templated `@` variant (`{job_name}@.timer` + `{job_name}@.service`)
 
 Instantiate multiple jobs sharing one contract with
 `systemctl --user enable --now {job_name}@{instance}.timer`. Use `%i` (the
 escaped, case-preserving instance name) for `ExecStart=` and hyphenated
-`Description=` labels; avoid `%I` for dashed unit names because `%I` runs
+`Description=` labels, and skip `%I` for dashed unit names because `%I` runs
 `systemd-escape --unescape` and converts `-` to `/`.
 
 Override these lines relative to `{job_name}.timer` and `{job_name}.service`
-(prefer e.g. `OnCalendar=hourly` or monotonic intervals instead of `minutely`
-with `Persistent=true`):
+(prefer schedules such as `OnCalendar=hourly` or monotonic intervals over
+`minutely` with `Persistent=true`):
 
 ```text
 # {job_name}@.timer (override Description= / OnCalendar=)
@@ -74,7 +74,7 @@ Description={job_description} (%i)
 ExecStart=%h/.local/bin/{binary_prefix}_%i
 ```
 
-## Persistent Daemon Service (`{daemon_name}.service`)
+## Persistent daemon service (`{daemon_name}.service`)
 
 Reserve continuous services for servers, socket listeners, or event watchers.
 
@@ -109,19 +109,19 @@ ExecStart=%h/.local/bin/{daemon_binary}
 WantedBy=default.target
 ```
 
-## Host Gating (`Condition*=`) and User Targets
+## Host gating (`Condition*=`) and user targets
 
 Prefer `Condition*=` over `Assert*=`: failed `Condition*=` checks skip the unit
 quietly (`ConditionResult=no`), whereas failed `Assert*=` checks mark the unit
 `failed`.
 
 Place static host or hardware gates (`ConditionHost=`,
-`ConditionPathExistsGlob=/sys/class/power_supply/BAT*`) on **both** `.timer` and
-`.service` so mismatched hosts do not wake idle timers every tick; reserve
+`ConditionPathExistsGlob=/sys/class/power_supply/BAT*`) on both `.timer` and
+`.service` so mismatched hosts do not wake idle timers every tick. Reserve
 `.service`-only `ConditionFileIsExecutable=` for optional binaries that may be
 installed dynamically.
 
-Condition Directive          | Common Use Case
+Condition directive          | Common use case
 ---------------------------- | ----------------------------------------------
 `ConditionHost=`             | Target or exclude hostnames (`!{hostname}`)
 `ConditionPathExistsGlob=`   | Gate hardware (`/sys/class/power_supply/BAT*`)
@@ -130,13 +130,13 @@ Condition Directive          | Common Use Case
 
 In `[Install]`, set `WantedBy=` to user targets (`timers.target`,
 `default.target`, `graphical-session.target`) rather than system targets like
-`multi-user.target` because user managers do not activate system targets; when
-working inside git-tracked dotfiles, check `.gitignore` or setup scripts before
-creating `.wants/` symlinks.
+`multi-user.target` because user managers do not activate system targets. Check
+`.gitignore` or setup scripts before creating `.wants/` symlinks inside
+git-tracked dotfiles.
 
-## Shared `OnFailure=` Alerter and `systemd-run --user`
+## Shared `OnFailure=` alerter and `systemd-run --user`
 
-### Shared Notifier (`unit-failure-notify@.service`)
+### Shared notifier (`unit-failure-notify@.service`)
 
 Install `unit-failure-notify@.service` before referencing it in `OnFailure=`,
 and omit `OnFailure=` inside the notifier itself to avoid recursive loops.
@@ -151,17 +151,18 @@ TimeoutStartSec=30s
 ExecStart=%h/.local/bin/{notify_script} %i
 ```
 
-Using `OnFailure=unit-failure-notify@%n.service` passes the full unit name
-(e.g., `disk-usage-alert.service` or `my-poller@inst.service`) into `%i`,
+Using `OnFailure=unit-failure-notify@%n.service` passes the full unit name (for
+example: `disk-usage-alert.service` or `my-poller@inst.service`) into `%i`,
 preserving hyphens cleanly so `journalctl --user -u "$1"` works directly.
 
-### Ephemeral `systemd-run --user` Recipes
+### Ephemeral `systemd-run --user` recipes
 
 Use transient units when an agent or shell needs a process decoupled from
-`jetski-hub.service` without writing permanent unit files:
+long-lived supervisor services (such as `your-hub.service`) without writing
+permanent unit files:
 
 ```bash
-# Detached scope: runs inline, outlives jetski-hub restarts, vanishes on exit.
+# Detached scope: runs inline, outlives supervisor restarts, vanishes on exit.
 systemd-run --user --scope --collect --unit={unit_name} -- {command} {args}
 
 # Delayed one-shot timer with accurate wakeup and cgroup resource bounds.

@@ -1,39 +1,48 @@
 ---
 name: cashpw-emacs
-description: Guidelines, workflows, and verification commands for autonomous, AI/LLM-driven development, testing, and debugging of Emacs and Doom configurations.
+description: >-
+  Develops, tests, and debugs Doom Emacs configurations and Lisp libraries
+  headlessly. Use when editing Doom Org configs, tangling Emacs Lisp files,
+  running Doom setup or health checks, running ERT test suites, or debugging
+  Emacs daemons and Org Agenda. Don't use for non-Emacs editors, system
+  services, or unrelated dotfiles.
 ---
+
+# Doom Emacs development and debugging
 
 Pair-program with the user to develop, test, and debug Doom Emacs configurations
 headlessly and autonomously.
 
-> [!IMPORTANT] **Initial Step**: If the user has not provided a specific error
-> message, symptom, or target configuration, ask them before editing.
+> [!IMPORTANT] Ask the user for the specific error message, symptom, or target
+> configuration before editing when they have not provided one.
 
-## Authoritative Repo Hubs (Read First)
+## Authoritative repo hubs (read first)
 
 Defer architecture details, traps, and overlay conventions to the canonical repo
 guides:
 
--   **Personal Doom invariants, tangling, and transclusion anchors**:
-    `~/proj/dotfiles/config/doom/AGENTS.md`
--   **Daemon, Org Agenda, and `use-package!` debugging**:
-    `~/proj/dotfiles/config/doom/docs/debugging.md`
--   **Blog publishing (`cashpw-blog`, `SPC m m b`)**:
-    `~/proj/dotfiles/config/doom/docs/publishing.md`
--   **Local overlay (`~/.config/doom-local/`, when present)**:
-    `~/.config/doom-local/AGENTS.md`
+-   Personal Doom invariants, tangling, and transclusion anchors:
+    `~/proj/dotfiles/config/doom/AGENTS.md`.
+-   Daemon, Org Agenda, and `use-package!` debugging:
+    `~/proj/dotfiles/config/doom/docs/debugging.md`.
+-   Blog publishing (`cashpw-blog`, `SPC m m b`):
+    `~/proj/dotfiles/config/doom/docs/publishing.md`.
+-   Local overlay (`~/.config/doom-local/`, when present):
+    `~/.config/doom-local/AGENTS.md`.
 
-Local source paths: Doom framework at `~/.config/emacs`, installed packages
-under `~/.config/emacs/.local/straight/repos/`, personal config symlinked at
-`~/.config/doom`, optional local overlay at `~/.config/doom-local/`. Prefer
-reading installed package source locally over guessing APIs.
+Read installed package source locally rather than guessing APIs:
 
-## Core Editing and Tangling Workflow
+-   Doom framework: `~/.config/emacs`
+-   Installed packages: `~/.config/emacs/.local/straight/repos/`
+-   Personal config symlink: `~/.config/doom`
+-   Optional local overlay: `~/.config/doom-local/`
 
-Never hand-edit tangled `.el` files (`config.el`, `init.el`, `packages.el`,
+## Core editing and tangling workflow
+
+Edit the owning `.org` source file and tangle from the top level; never
+hand-edit tangled `.el` files (`config.el`, `init.el`, `packages.el`,
 `config-personal.el`, `init-personal.el`, `packages-personal.el`, `tests.el`,
-`config-local.el`, `init-local.el`, `packages-local.el`, `tests-local.el`). Edit the
-owning `.org` source file and tangle from the top level:
+`config-local.el`, `init-local.el`, `packages-local.el`, `tests-local.el`):
 
 ```bash
 # Personal config (recursively expands #+INCLUDE: from config-personal.org)
@@ -46,21 +55,21 @@ emacs --batch -Q -l org --eval '(org-babel-tangle-file (expand-file-name "~/proj
 emacs --batch -Q -l org --eval '(org-babel-tangle-file (expand-file-name "~/.config/doom-local/config-local.org"))'
 ```
 
-## Headless Doom Sync and Diagnostics
+## Headless Doom sync and diagnostics
 
-Always pass `TERM=dumb`, `-!` (skip prompts), and `--pager cat` (avoid pagers):
+Pass `TERM=dumb`, `-!` (skip prompts), and `--pager cat` (avoid pagers):
 
 ```bash
 TERM=dumb ~/.config/emacs/bin/doom -! --pager cat sync
 TERM=dumb ~/.config/emacs/bin/doom -! --pager cat doctor
 ```
 
-Avoid running plain `emacs --batch -f batch-byte-compile` on tangled Doom
-configs (`config-personal.el` emits false positives on Doom macros like `map!`).
 Reserve batch byte-compilation (`byte-compile-error-on-warn t`) for standalone
-libraries under `lisp/*.el` and delete `.elc` outputs afterward.
+libraries under `lisp/*.el` and delete `.elc` outputs afterward. Skip plain
+`emacs --batch -f batch-byte-compile` on tangled Doom configs, because
+`config-personal.el` emits false positives on Doom macros like `map!`.
 
-## Testing Lisp Libraries (ERT)
+## Testing Lisp libraries (ERT)
 
 ```bash
 # Personal libraries (cashpw-blog, cashpw-time, cashpw-weather)
@@ -73,13 +82,13 @@ B="$(ls -d ~/.config/emacs/.local/straight/build-*/ | tail -n 1)" && emacs --bat
   -f ert-run-tests-batch-and-exit
 ```
 
-For optional local overlay test suites, use the commands in
-`~/.config/doom-local/AGENTS.md` (when present).
+Use the commands in `~/.config/doom-local/AGENTS.md` (when present) for optional
+local overlay test suites.
 
-## Isolated Daemon Verification
+## Isolated daemon verification
 
-When startup errors, UI/agenda hooks, or overlay interactions require a live
-Doom session without disturbing the user's daemon, launch an isolated socket
-(`TERM=xterm-256color emacs --daemon="verify-$$"`), inspect
-`*Messages*`/`*Warnings*` via `emacsclient --socket-name`, and always run
-`(kill-emacs)` on exit (see `~/proj/dotfiles/config/doom/docs/debugging.md`).
+Launch an isolated socket (`TERM=xterm-256color emacs --daemon="verify-$$"`),
+inspect `*Messages*` and `*Warnings*` via `emacsclient --socket-name`, and run
+`(kill-emacs)` on exit when startup errors, UI or agenda hooks, or overlay
+interactions require a live Doom session without disturbing the user's daemon
+(see `~/proj/dotfiles/config/doom/docs/debugging.md`).

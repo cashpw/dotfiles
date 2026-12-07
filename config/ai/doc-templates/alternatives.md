@@ -36,7 +36,7 @@ For full background and problem details, see the
 ## 2. Comparison
 
 > Compare the candidate approaches across the differentiating criteria from
-> Section 1.2, steady-state resource cost, engineering effort (`P50`–`P90`), and
+> Section 1.2, steady-state resource cost, engineering effort (P50-P90), and
 > cross-team coupling. Include `Status Quo / Do Nothing` (or a non-engineering
 > workaround) when relevant, and omit rows where all options perform
 > identically.
@@ -51,7 +51,7 @@ Criterion / Requirement | (Recommended) [Approach Name] | [Alternative Name] | [
 **[Key Constraint / SLO]** | <Impact> | <Impact> | <Impact>
 **Steady-State Resource / Quota Cost** | <Compute, storage, or quota impact> | <Compute, storage, or quota impact> | <Compute, storage, or quota impact>
 **Partner Team Coupling** | <None / Low / High> | <None / Low / High> | <None / Low / High>
-**Estimated Effort (`P50`–`P90`)** | <e.g., 3w – 5w> | <e.g., 6w – 10w> | <e.g., 0w (or ongoing toil)>
+**Estimated Effort (P50-P90)** | <e.g., 3w – 5w> | <e.g., 6w – 10w> | <e.g., 0w (or ongoing toil)>
 
 <!-- mdformat on -->
 

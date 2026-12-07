@@ -1,121 +1,124 @@
-# Writing for Agents
+# Writing for agents
 
-Use this guide for persistent repo rules, Buganizer `Agent instructions`, AI
+Use this guide for persistent repo rules, issue-tracker `Agent instructions`, AI
 working specs (`ai-spec.md`), and subagent or handoff briefs.
 
-## Four Agent Artifact Types
+## Four agent artifact types
 
-<!-- disableFinding(LINE_OVER_80) -->
-
-<!-- mdformat off(reason: standard GFM table rendering in Critique and Code Search) -->
-
-| Artifact | Consumer and Lifespan | Distinctive Focus |
+| Artifact | Consumer and lifespan | Distinctive focus |
 | :--- | :--- | :--- |
-| **Persistent rules (`AGENTS.md`, `GEMINI.md`, `_agents/rules/*.md`)** | Every session (`always_on`; months) | Thin hub under 24 KB: scope, toolchain commands (`blaze-for-agents`), cross-file traps (*cause → failure → rule*), and conditional spoke links. No symbol catalogs or topic guides. |
-| **Buganizer `Agent instructions`** | Single-commit (`one-bug-one-CL`) implementer | `<details><summary>Agent instructions</summary>` with observable `## Acceptance Criteria` (`- [ ]`) and `## Invariants & Boundaries`. |
-| **AI working specs (`ai-spec.md`)** | `cashpw-lead`, `cashpw-tasks`, wave workers | AI-only banner, starting target floor, pinned contracts, concurrency/rollback invariants, canary gates, 80/20 deferrals. |
-| **Subagent and handoff briefs** | Leaf subagent or next session (`scratch/state.md`) | Pointer-based brief (no pasted files): write scope, `scratch/` paths, verified vs. inferred state, dead ends, `<= 5` line `send_message`. |
+| Persistent rules (`AGENTS.md`, `GEMINI.md`, rule files) | Every session (always-on; months) | Thin hub under 24 KB: scope, toolchain commands, cross-file traps (cause, failure, and rule), and conditional spoke links (no symbol catalogs or topic guides). |
+| Issue-tracker `Agent instructions` | Single-commit implementer | `<details><summary>Agent instructions</summary>` with observable `## Acceptance Criteria` (`- [ ]`) and `## Invariants & Boundaries`. |
+| AI working specs (`ai-spec.md`) | Orchestrators, task planners, and workers | AI-only banner, starting target floor, pinned contracts, concurrency and rollback invariants, canary gates, and 80/20 deferrals. |
+| Subagent and handoff briefs | Leaf subagent or next session (`scratch/state.md`) | Pointer-based brief (no pasted files): write scope, `scratch/` paths, verified vs. inferred state, dead ends, and `<= 5` line status reply. |
 
-<!-- mdformat on -->
-
-<!-- enableFinding(LINE_OVER_80) -->
-
-## Hub-and-Spoke Agent Files
+## Hub-and-spoke agent files
 
 Treat `AGENTS.md` and `GEMINI.md` as thin routing hubs rather than monolithic
 manuals:
 
--   **Keep hubs lean and under the truncation cap**: Keep scope boundaries,
-    copy-paste toolchain commands, non-inferable cross-file traps, and
-    conditional spoke links in the hub so it stays well below Jetski's
-    `24,000`-byte per-file silent truncation limit (and keep startup/personal
-    hubs brief).
--   **Route deep topic guidance to spokes**:
+-   Keep hubs well below the 24,000-byte per-file silent truncation limit (and
+    keep startup or personal hubs brief):
+    -   Hold only scope boundaries, copy-paste toolchain commands, non-inferable
+        cross-file traps, and conditional spoke links in the hub.
+-   Route deep topic guidance to spokes instead of copying it into the hub:
     -   Put testing conventions, exemplar suites, architecture deep dives, and
-        runbooks in mixed-audience `g3doc/<topic>.md` pages (such as
-        `g3doc/testing.md`) or `CONTRIBUTING.md` so humans and agents share one
+        runbooks in mixed-audience `docs/<topic>.md` pages (such as
+        `docs/testing.md`) or `CONTRIBUTING.md` so humans and agents share one
         source of truth.
-    -   Put package-local traps in subdirectory `AGENTS.md` files, and put
-        multi-step procedures, scripts, or checklists in Agent Skills
-        (`_agents/skills/*/SKILL.md`).
--   **Write conditional signposts, not copies**: State *when* an agent should
-    open a spoke (e.g., *"When writing or refactoring tests, read
-    `g3doc/testing.md`"*), and explain each rule in one canonical owner file.
--   **Link on demand instead of splicing**: Use standard Markdown links
-    (`[g3doc/testing.md](g3doc/testing.md)`) or bare `@path` pointers so spokes
-    cost zero resting tokens; avoid `@[label](path)` includes in rules because
-    they inline raw text into the `24 KB` cap.
+    -   Put package-local traps in subdirectory `AGENTS.md` files.
+    -   Put multi-step procedures, scripts, or checklists in reusable skills
+        (`skills/*/SKILL.md`).
+-   Write conditional signposts rather than duplicated summaries:
+    -   State *when* an agent should open a spoke (for example: *"When writing
+        or refactoring tests, read `docs/testing.md`"*).
+    -   Explain each rule in one canonical owner file.
+-   Link spokes on demand instead of splicing them in:
+    -   Use standard Markdown links (`[docs/testing.md](docs/testing.md)`) or
+        bare `@path` pointers so spokes cost zero resting tokens.
+    -   Avoid `@[label](path)` includes in rules because they inline raw text
+        into the 24 KB cap.
 
-## Minimum Verification Floor Plus Discovery
+## Minimum verification floor plus discovery
 
 Closed target lists miss newly broken callers, while vague `"ensure tests pass"`
-prompts miss silent traps. Pin one-way contracts and traps concretely; leave
+prompts miss silent traps. Pin one-way contracts and traps concretely, and leave
 caller discovery and private mechanics open.
 
-### What to Pin
+### What to pin
 
--   **Observable outcomes and coupled checks**: External behavior, error
-    semantics, and obligations enforced externally (`BUILD` visibility
-    narrowing, codegen like `kindgen`, catalog updates, `jj piper rename`).
--   **Public contracts**: Exact proto, package, and field names, defaults, RPC
-    status codes, CLI flags, config keys, and compatibility windows.
--   **Traps and verification floors**: Checks a local editor would miss (golden
-    rebuilds, `audit_rules.py`, `validate_skill_test`, difftests, canary
-    scripts), phrased as *"at minimum run `<floor>`, plus all affected
-    targets"*.
--   **Untouched boundaries and siblings**: Adjacent code or locales kept intact,
-    plus `issues readonly list-children <parent_id>` before editing.
--   **Verified pointers and epistemic split**: Verify `http://google3/...` paths
-    and `?q=symbol:<Symbol>` anchors at `HEAD` (never bare line numbers); split
-    verified facts from guesses and dead ends.
+-   Pin observable outcomes, externally enforced obligations, and public
+    contracts:
+    -   Specify external behavior, error semantics, and obligations enforced
+        outside the edited package (for example: package visibility rules, code
+        generation, catalog updates, or tracked file renames).
+    -   Name exact schema, package, and field names, defaults, status codes, CLI
+        flags, config keys, and compatibility windows.
+-   Pin non-obvious traps and verification floors a local editor would miss (for
+    example: golden rebuilds, rule auditors, schema validators, diff tests, or
+    canary scripts):
+    -   Phrase floors as *"at minimum run `<floor>`, plus all affected
+        targets"*.
+-   Pin untouched boundaries and sibling scopes so edits stay contained:
+    -   List adjacent code or locales that must remain intact.
+    -   Check sibling tasks on the parent issue before editing in a multi-task
+        hierarchy.
+-   Pin verified pointers and split verified facts from guesses and dead ends:
+    -   Verify repo paths and symbol anchors at `HEAD` instead of citing bare
+        line numbers.
 
-### What to Leave Open
+### What to leave open
 
--   **Caller and target discovery**: Require `HEAD` caller (`cs`) and target
-    (`test-selector`, `rdeps`) discovery instead of closed lists; narrow paths
-    only for stacked go/small-cls slices.
--   **Private factoring and routine hygiene**: Omit private helpers, local
-    variables, regexes, edit recipes, and routine `jj fix` or unit-test
-    checkboxes (keep universal rules in `AGENTS.md` and skills).
--   **Bounded `HEAD`-drift escalation**: Adapt private mechanics and callers
-    within invariants; escalate via `[NEEDS HUMAN INPUT]` or a bug comment only
-    when public contracts, sibling scopes, or feasibility break.
+-   Require `HEAD` caller discovery (code search) and affected-target discovery
+    instead of closed target lists:
+    -   Narrow paths only when isolating stacked small-PR slices.
+-   Omit private helpers, local variables, regexes, edit recipes, and routine
+    formatter or unit-test checkboxes:
+    -   Keep universal hygiene rules in `AGENTS.md` and skills instead of
+        repeating them per task.
+-   Let agents adapt private mechanics and callers when `HEAD` drifts within the
+    pinned invariants:
+    -   Escalate via `[NEEDS HUMAN INPUT]` or an issue comment only when public
+        contracts, sibling scopes, or feasibility break.
 
-## Citations and Channel Fences
+## Citations and channel fences
 
--   **Verify before citing**: Check paths and symbols at `HEAD`; wrap linked
-    symbols with backticks inside brackets
-    (``[`Symbol`](http://google3/path/file.h?q=symbol:Symbol)``).
--   **One-way citation fence**: `ai-spec.md` may link human design docs (go/
-    shortlinks or `design.md`), never vice versa.
--   **No agent-prose bleed**: Keep `ai-spec.md`, `experimental/.../design.md`,
-    internal task IDs (`T1`, `W1`), and prompt mechanics out of human docs, CLs,
-    Chat, status updates, and above-`<details>` bug text.
+-   Verify file paths and symbols at `HEAD` before citing them:
+    -   Wrap linked symbols with backticks inside brackets
+        (``[`Symbol`](path/file.h#Symbol)``).
+-   Keep citations one-way: `ai-spec.md` may link human design docs
+    (`design.md`), never vice versa.
+-   Keep agent prose out of human surfaces:
+    -   Leave `ai-spec.md`, draft scratch docs, internal task IDs (`T1`, `W1`),
+        and prompt mechanics out of human docs, PRs, team chat, status updates,
+        and top-level issue text.
 
 ## Examples
 
-### Package Guardrails (`AGENTS.md`)
+### Package guardrails (`AGENTS.md`)
 
--   **Bad**: Listing 60+ exported functions and fields across `shared/`.
--   **Good**:
+Bad: cataloging exported functions and fields across a package (for example:
+dumping every public symbol in `shared/`).
+
+Good:
 
 ```markdown
-- `shared/statusfile/`: Atomic `$AGENT_RUN_DIR/tmp/status` reporting (`WriteAtomic`).
-  - **Trap**: Remote Capsule stars lack host SQLite `state.db` and `~/.config/runner/config.json`; emit status via `statusfile` instead of DB writes.
-- Run `blaze-for-agents test` (never bare `blaze`) and `glaze`; discover callers via `test-selector`.
-- When writing or refactoring tests, read [g3doc/testing.md](g3doc/testing.md) for harness contracts and exemplar suites.
+- `shared/statusfile/`: atomic `$AGENT_RUN_DIR/tmp/status` reporting via `WriteAtomic`.
+  - Remote container workers lack host SQLite `state.db` and `~/.config/runner/config.json`, so write status through `statusfile` instead of the DB.
+- Run the repo test runner and build-file generator after edits.
+- Discover affected callers and tests before finalizing.
+- When writing or refactoring tests, read [docs/testing.md](docs/testing.md) for harness contracts and exemplar suites.
 ```
 
-### Subagent Brief
+### Subagent brief
 
--   **Bad**: "Edit lines 42-68 of `route_generator.go` to add
-    `CheckDescriptor(ctx)`, then run
-    `blaze-for-agents test //net/xds:route_generator_test`."
--   **Good**: "Goal: Reject configured services missing from compiled proto
+-   Bad: "Edit lines 42-68 of `route_generator.go` to add
+    `CheckDescriptor(ctx)`, then run `go test ./pkg/routing -run
+    TestRouteGenerator`."
+-   Good: "Goal: Reject configured services missing from compiled schema
     descriptors at YAML build time. Start at
-    [`GenerateRoutes`](http://google3/net/xds/generator/route_generator.go?q=symbol:GenerateRoutes);
-    leave runtime auth untouched. Scope: `//net/xds/generator/...` (stop with
-    `[NEEDS HUMAN INPUT]` if public contracts shift). Floor:
-    `//net/xds/generator/...`, `test-selector`/`rdeps` targets, and
-    `scripts/verify_xds_e2e.sh` if present. Report to `<scratch/path>` and reply
-    in `<= 5` lines via `send_message`."
+    [`GenerateRoutes`](pkg/routing/route_generator.go#GenerateRoutes); leave
+    runtime auth untouched. Scope: `pkg/routing/...` (stop with
+    `[NEEDS HUMAN INPUT]` if public contracts shift). Floor: `pkg/routing/...`,
+    affected caller tests, and `scripts/verify_routing_e2e.sh` if present.
+    Report to `<scratch/path>` and reply in `<= 5` lines."

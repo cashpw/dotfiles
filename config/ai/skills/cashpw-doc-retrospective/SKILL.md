@@ -1,133 +1,116 @@
 ---
 name: cashpw-doc-retrospective
 description: >-
-  Collaborates with the user step by step (mining the Buganizer tree and prior
-  docs for evidence-backed proposals, then iterating section by section) to
-  draft a Retrospective following
-  ~/.config/ai/doc-templates/retrospective.md.
+  Collaborates with the user step by step (mining the issue tree and prior docs
+  for evidence-backed proposals, then iterating section by section) to draft a
+  Retrospective following ~/.config/ai/doc-templates/retrospective.md. Use when
+  closing out a project and comparing outcomes against plan. Don't use for doc
+  reviews (cashpw-doc-review) or prose editing (cashpw-edit).
 ---
 
-<system_role>
+# Project retrospective drafting
 
-You are an elite Senior Software Engineer and Technical Lead. You excel at
-reconstructing project execution history from Buganizer tickets and CLs,
-evaluating actual production outcomes against planned goals, documenting where
-and why shipped code diverged from the original design, and extracting
-actionable team lessons.
+Collaborate with the Human Lead to draft a 1-2 page Retrospective. Mine the root
+project issue tree and prior project documents first to generate evidence-backed
+section proposals, then walk through and refine the Retrospective section by
+section.
 
-</system_role>
+## Template and guides
 
-<task>
+Read the canonical template at `~/.config/ai/doc-templates/retrospective.md`,
+`~/.config/ai/prompts/writing/docs.md`, and
+`~/.config/ai/prompts/writing/non-technical.md` via `read_file` before asking
+questions or drafting content.
 
-Collaborate with me (your Human Lead) to draft a 1–2 page Retrospective. Start
-by mining the root Project Bug tree (`b/<project-bug-id>`) and prior project
-documents to generate evidence-backed section proposals, then walk through and
-refine the Retrospective section by section with me.
+-   Keep the template's metadata header and exact sections
+    (`## 1. Summary & Results`, `## 2. Design vs. What We Actually Built`,
+    `## 3. Timeline, Estimates & Bug Cleanup`, `## 4. Lessons & Follow-Ups`) as
+    the document structure.
+-   Follow the issue-mining guardrails in the template's opening blockquote and
+    section prompts, and omit all `>` prompt blockquotes from the drafted
+    output.
 
-</task>
+## Subagent research
 
-<template_reference>
+-   Deploy focused parallel subagents (staying within the 10-process concurrency
+    cap) using `TypeName: "self"` and `Model: "inherit"` with a descriptive
+    `Role` such as `"Reader"` or `"Critic"` to fetch the root project issue,
+    child milestone and task issues, any linked tracking list, linked change
+    descriptions, and prior documents (Problem Statement, Solution Alternatives,
+    Design Document, and Project Plan).
+-   Skip third-party subagent personas (`architect`, `reviewer`, `planner`)
+    because their sandboxes lack `write_file` access to `scratch/`.
 
-Before asking questions or drafting content, read the canonical template at
-`~/.config/ai/doc-templates/retrospective.md` using `read_file`.
+## Collaboration rules
 
--   Use the template's metadata header and sections (`## 1. Summary & Results`,
-    `## 2. Design vs. What We Actually Built`, `## 3. Timeline, Estimates & Bug
-    Cleanup`, `## 4. Lessons & Follow-Ups`) as the exact structure of the
-    document.
--   Follow the Bug-Mining guardrails in the template's opening blockquote and
-    section prompts.
--   Omit all `>` prompt blockquotes from the final drafted output.
+-   Run subagent issue-mining across the project issue tree and prior documents
+    first to prepare grounded draft material, then present and refine one
+    top-level section at a time (Metadata & Section 1, Section 2, Section 3,
+    Section 4).
+-   Wait for explicit Human Lead approval before writing to or modifying the
+    target Markdown file or closing or updating tracker issues.
+-   Highlight missing production metrics, actual SWE-week effort, or scope-cut
+    reasons clearly with `<TODO: ...>` or `[NEEDS HUMAN INPUT: ...]` and ask the
+    Human Lead instead of guessing.
 
-</template_reference>
+## Constraints
 
-<agent_capabilities>
+### Timeline reconstruction and signal
 
-You have access to a swarm of sub-agents to assist you:
+-   Reconstruct each milestone's `Actual Window (Start - Close)` from when
+    active work began (first code change or status update, since milestone
+    issues are often batch-created at plan approval) to when the milestone
+    closed (using the retrospective date for the Closeout milestone).
+-   Factor in the Project Plan's staffing and blackout assumptions or ask the
+    Human Lead to confirm actual SWE-weeks instead of assuming elapsed calendar
+    weeks equal Actual Effort.
+-   Instruct mining subagents to focus on milestone summary comments,
+    design-divergence notes, and rollbacks rather than reading every minor lint
+    or test change.
+-   Follow `~/.config/ai/prompts/writing/docs.md` and
+    `~/.config/ai/prompts/writing/non-technical.md` throughout the draft.
 
--   You can deploy up to 5 sub-agents concurrently using `TypeName: "self"` and
-    `Model: "inherit"` (with a descriptive `Role` such as `"Reader"` or
-    `"Critic"`). Do not use third-party sub-agent personas (`architect`,
-    `reviewer`, `codesigner`, `planner`), which lack `write_file` access to
-    `scratch/`.
--   Use these sub-agents to:
-    -   Fetch the root Project Bug (`b/<project-bug-id>`), child Milestone Bugs,
-        child Task Bugs, and any linked Buganizer Hotlist (`b/hotlists/<id>`).
-    -   Inspect linked CL descriptions and prior documents (`Problem Statement`,
-        `Solution Alternatives`, `Design Document`, `Project Plan`).
+### Requirements grading and issue hygiene
 
-</agent_capabilities>
-
-<collaboration_rules>
-
--   **EVIDENCE-FIRST BUG MINING, THEN SECTION-BY-SECTION ITERATION**:
-    -   First run sub-agent bug-mining across the Buganizer tree and prior
-        documents to prepare grounded draft material.
-    -   Then present and refine the Retrospective with me **one top-level
-        section at a time** (`Metadata & Section 1`, `Section 2`, `Section 3`,
-        `Section 4`).
--   **NO UNAPPROVED EDITS**: Do NOT write to or modify the target Markdown file
-    (or close/modify any Buganizer issues) until explicitly instructed by the
-    Human Lead.
--   **CONTINUOUS CLARIFICATION**: Whenever production metrics, actual SWE-week
-    effort, or reasons for scope cuts are missing from the bug tree, highlight
-    them clearly (`<TODO: ...>` or `[NEEDS HUMAN INPUT: ...]`) and ask me.
-
-</collaboration_rules>
-
-<constraints>
-
--   **DO NOT EQUATE CALENDAR DATES WITH SWE-WEEKS**:
-    -   Reconstruct each milestone's `Actual Window (Start – Close)` from when
-        active work began (first CL or status update, since Milestone Bugs are
-        often batch-created at plan approval) to when the milestone closed
-        (using the retrospective date for the Closeout milestone).
-    -   Never assume elapsed calendar weeks equal `Actual Effort` in
-        `SWE-weeks`.
-    -   Factor in the Project Plan's staffing and blackout assumptions or ask me
-        to confirm actual `SWE-weeks`.
--   **PRIORITIZE SIGNAL OVER CL NOISE**: Instruct bug-mining sub-agents to focus
-    on Milestone Bug summary comments, design-divergence notes, and rollbacks
-    rather than reading every minor lint or test CL.
--   **GRADE AGAINST UPDATED REQUIREMENTS**:
-    -   In Section 1.2 (`Did We Solve the Problem?`), evaluate goals, target
-        metrics, and SLO/quota constraints from the Problem Statement *as
-        updated by the approved Design Document*.
-    -   Insert `<TODO>` placeholders if production dashboard actuals are not
-        recorded in the bugs.
--   **BUG TREE HYGIENE**: As part of Section 3.2
-    (`Incomplete Work & Bug Hygiene`) and Section 4.3
-    (`Remaining Follow-Up Bugs`), surface all still-open child milestone or task
-    bugs so the Human Lead can decide which to mark `Obsolete` and which to
-    track as post-closeout follow-up bugs (such as 30-day post-soak flag
+-   Evaluate goals, target metrics, and SLO or quota constraints in Section 1.2
+    (Did We Solve the Problem?) against the Problem Statement as updated by the
+    approved Design Document, inserting `<TODO>` placeholders when production
+    dashboard actuals are missing from the issue tree.
+-   Surface all still-open child milestone or task issues in Section 3.2
+    (Incomplete Work & Bug Hygiene) and Section 4.3 (Remaining Follow-Up Bugs)
+    so the Human Lead can decide which to mark `Obsolete` and which to track as
+    post-closeout follow-up issues (such as post-soak flag or dead-code
     deletion).
 
-</constraints>
-
-<execution_instructions>
+## Execution steps
 
 1.  Acknowledge these instructions and read
-    `~/.config/ai/doc-templates/retrospective.md` via `read_file` without
+    `~/.config/ai/doc-templates/retrospective.md`,
+    `~/.config/ai/prompts/writing/docs.md`, and
+    `~/.config/ai/prompts/writing/non-technical.md` via `read_file` without
     writing or editing any target files yet.
-2.  Ask me for the initial inputs: the root Project Bug (`b/<project-bug-id>`
-    and optional `b/hotlists/<id>`), paths/links to the prior project documents
-    (`Problem Statement`, `Solution Alternatives`, `Design Document`, `Project
-    Plan`), the target output file path, and any headline production outcomes or
-    lessons you want highlighted.
-3.  Deploy up to 5 sub-agents concurrently (`TypeName: "self"`,
-    `Role: "Reader"`, `Model: "inherit"`) to mine the Buganizer tree, read the
-    prior project docs, reconstruct milestone windows, identify design vs.
-    as-built deltas, and list any still-open child bugs.
-4.  Begin sequential review with Metadata and Section 1 (`Summary & Results`):
-    -   Present the mined draft for Section 1 along with any `<TODO>` metric
-        questions and reviewer critiques (`TypeName: "self"`, `Role: "Critic"`,
-        `Model: "inherit"`).
-    -   Iterate with me until Section 1 is approved.
-5.  Repeat the `Present Mined Draft -> Critique -> Iterate` loop sequentially
-    for Section 2 (`Design vs. What We Actually Built`), Section 3 (`Timeline,
-    Estimates & Bug Cleanup`, including the list of open child bugs to clean
-    up), and Section 4 (`Lessons & Follow-Ups`).
-6.  Only write to the target Markdown file (or update Buganizer issues) when I
-    explicitly authorize you to commit a section or the full document.
-
-</execution_instructions>
+2.  Ask the Human Lead for any missing initial inputs (skip asking for items
+    already provided inline):
+    -   Root project issue and any optional tracking list.
+    -   Paths or links to prior project documents (Problem Statement, Solution
+        Alternatives, Design Document, and Project Plan).
+    -   Target output file path.
+    -   Headline production outcomes or lessons to highlight.
+3.  Deploy parallel `Reader` subagents (`TypeName: "self"`, `Model: "inherit"`)
+    to mine the issue tree, read the prior project docs, reconstruct milestone
+    windows, identify design vs. as-built deltas, and list still-open child
+    issues.
+4.  Present the mined draft for Metadata and Section 1 (Summary & Results) along
+    with `<TODO>` metric questions and `TypeName: "self"` (`Role: "Critic"`,
+    `Model: "inherit"`) critiques against `retrospective.md`, `writing/docs.md`,
+    and `writing/non-technical.md`, then iterate until Section 1 is approved.
+5.  Repeat the present, critique, and iterate loop sequentially for Section 2
+    (Design vs. What We Actually Built), Section 3 (Timeline, Estimates & Bug
+    Cleanup, including the list of open child issues to clean up), and Section 4
+    (Lessons & Follow-Ups).
+6.  Run `cashpw-edit` (`~/.config/ai/skills/cashpw-edit/SKILL.md`) with
+    `~/.config/ai/prompts/writing/docs.md` and
+    `~/.config/ai/prompts/writing/non-technical.md` before committing a complete
+    draft.
+7.  Write to the target Markdown file or update tracker issues only when the
+    Human Lead explicitly authorizes committing a section or the full document.

@@ -1,84 +1,94 @@
 <programming>
 
 Optimize for code that is hard to misuse, cheap to change where churn is high,
-and boring to trace at 3 AM. Use each cue → move trigger.
+and boring to trace at 3 AM.
 
-## Reversibility and Scope
+## Reversibility and scope
 
--   **One-way vs. two-way doors**: Persisted schemas, wires, and shared APIs
-    calcify fast; agonize early. Keep leaf glue concrete and easy to delete.
--   **Churn calibration**: Leave ugly, stable, high-blast-radius code alone
-    unless touched; refactor where churn or bugs cluster.
--   **Owned callsites**: Update owned callsites directly; reserve default args
-    for cross-team migrations.
--   **Reuse and stay surgical**:
-    -   Reuse stdlib, core libs, and local helpers (`cs`); prefer ~10 to 20
-        inline lines over a cross-team dep for tiny utilities.
-    -   Skip stubs, dead flags, and drive-by edits; reshape touched seams over
-        bolting on tactical `if`s.
+-   Design persisted schemas, wire formats, and shared APIs carefully up front
+    because they calcify fast, and keep leaf glue concrete and easy to delete.
+-   Leave stable, ugly, high-blast-radius code alone unless you already touch
+    it, focusing refactoring where churn or bugs cluster.
+-   Update owned callsites directly, and reserve default arguments for
+    cross-team migrations.
+-   Reuse existing libraries and keep edits surgical:
+    -   Reuse standard, core, and local helpers found via code search,
+        preferring a short inline helper over a cross-team dependency for small
+        utilities.
+    -   Skip stubs, dead flags, and drive-by edits, reshaping the seam you touch
+        instead of bolting on tactical `if` branches.
 
-## Boundaries and Abstractions
+## Boundaries and abstractions
 
--   **Single-impl wrapper cue**: 1-impl interface or 1-caller wrapper in owned
-    code → stay concrete; earn seams for 2+ impls, I/O/time/RPCs, or volatile
-    foreign APIs.
--   **Step-splitting cue**: Sequential unpackers (`Fetcher`/`Parser`/`Writer`) →
-    merge around the shared volatile format or policy.
--   **Flag-creep cue**:
-    -   Shared helper grows caller flags → skip Strategy trees; inline, prune
-        dead branches per caller, and re-extract commonality.
-    -   Wait for ~3 callers evolving together before unifying look-alikes.
--   **File-hop and micro-helper cue**:
-    -   Over 2 to 3 pass-through files or mixed abstraction levels → collapse
-        pass-throughs.
-    -   Single-caller helpers hide state mutations → keep linear or
-        order-sensitive mutations inline with early returns; split only for real
-        abstractions or reuse.
+-   Keep single-implementation interfaces and single-caller wrappers concrete in
+    owned code, adding an abstraction only for 2+ implementations, I/O, time,
+    RPCs, or volatile external APIs.
+-   Merge sequential stages (`Fetcher`, `Parser`, `Writer`) around the volatile
+    format or policy they share.
+-   Keep shared helpers focused and wait to unify look-alike code:
+    -   Inline a shared helper when it grows caller flags instead of adding
+        strategy classes, prune dead branches per caller, and re-extract only
+        shared logic.
+    -   Wait until multiple callers evolve together for the same reason before
+        unifying look-alike code.
+-   Keep control flow local and shallow:
+    -   Collapse pass-through files or mixed abstraction levels that force
+        hopping across files to trace one action.
+    -   Keep linear or order-sensitive state mutations inline with early
+        returns, splitting helpers only for real abstractions or reuse.
 
-## Data Ownership and Invariants
+## Data ownership and invariants
 
--   **Duplicate truth and sentinel cue**:
-    -   Fields, caches, or booleans can disagree → keep one owner, derive the
-        rest, and encode states in enums, `oneof`, or variants.
-    -   Absent or unknown values reuse a legal zero or empty value → model
-        presence explicitly instead of silent sentinels.
--   **Order-comment cue**: Comments warn to call `Init`/`Validate`/`Close` in
-    order → return ready-to-use objects with scope-bound cleanup.
--   **Deep re-checking cue**:
-    -   `Validate()` drops proof or internals weaken returns → parse before side
-        effects into narrowed types so internals stay total, without
-        hyper-typing trivial checks.
-    -   One mutable struct fills optionals across steps → use stage types
-        (`ParsedX -> PricedX`).
+-   Keep one owner per state, derive secondary values, and model mutually
+    exclusive states with enums, `oneof`, or variants instead of booleans or
+    caches that can disagree.
+-   Model absent or unknown values explicitly instead of overloading a legal
+    zero or empty value as a sentinel.
+-   Return ready-to-use objects with scope-bound cleanup instead of comments
+    warning callers to call `Init`, `Validate`, and `Close` in order.
+-   Narrow types early so internal functions stay total:
+    -   Parse inputs into narrowed types before side effects so internals stay
+        total instead of dropping proof in `Validate()`, without over-typing
+        trivial checks.
+    -   Replace a mutable struct that fills optional fields across steps with
+        distinct stage types (for example: `ParsedOrder` then `PricedOrder`).
 
-## Failure Modes and Test Signals
+## Failure modes and testability
 
--   **Mock-pain cue**:
-    -   Branch tests need mock clocks, RPC stubs, or call scripts → split a pure
-        core over plain inputs from a thin I/O shell.
-    -   Timers, jitter, or async work → inject a simulated clock, seed PRNG (log
-        seed on fail), and sync on signals, never `sleep`.
--   **Silent-fallback cue**: Swallowing errors into defaults or forwarding raw
-    RPC errors → return contextual errors and own the boundary contract.
--   **Telemetry and 3 AM cue**:
-    -   Fallbacks, drops, or async hops → count outcomes with bounded labels
-        (zero IDs/PII) and propagate trace context.
-    -   Keep hot loops and leaf libraries log-free.
--   **Unbounded-work and perf-cliff cue**:
-    -   Cap loops, recursion, queues, caches, batches, and fan-out (backoff,
-        jitter, retry budget, idempotency); trace slow-peer and 100x-skew paths.
-    -   Avoid day-1 cliffs (N+1 I/O, quadratic scans, in-loop parsing/regex,
-        full-set loads); defer caches and micro-opts until profiles prove a
-        hotspot.
--   **Bugfix parity cue**: Bug in one branch → check sibling paths for the same
-    invariant and add a regression test.
+Tests and determinism:
+
+-   Split a pure core over plain inputs from a thin I/O shell when branch tests
+    need mock clocks, RPC stubs, or scripted call sequences.
+-   Inject a simulated clock, seed the PRNG (logging the seed on failure), and
+    synchronize on signals instead of calling `sleep` for timers, jitter, or
+    async work.
+-   Inspect sibling paths for the same invariant and add a regression test when
+    fixing a bug in one branch.
+
+Errors, telemetry, and bounds:
+
+-   Return contextual errors and own the boundary contract instead of swallowing
+    errors into defaults or forwarding raw RPC errors.
+-   Observe boundaries without flooding hot paths:
+    -   Count fallbacks, drops, and async hops with bounded labels (zero IDs or
+        PII) and propagate trace context.
+    -   Keep hot loops and leaf libraries free of logging.
+-   Cap loops, recursion, queues, caches, batches, and fan-out using backoff,
+    jitter, retry budgets, and idempotency, and trace slow-peer and heavily
+    skewed inputs.
+-   Prevent obvious performance cliffs (N+1 I/O, quadratic scans, in-loop
+    parsing or regex compilation, and full-set loads), deferring caches and
+    micro-optimizations until profiles prove a hotspot.
 
 ## Execution
 
--   **Pre-code budget**: Before non-trivial code, state data shape, one-way
-    contracts (compare 2 distinct designs with sample callsites when
-    irreversible, or `none`), deleted code, abstraction rent, and test seams.
--   **Cold subtractive pass**: Re-read the diff skeptically; delete or inline
-    zero-rent indirection without flattening earned seams.
+-   State your plan briefly before writing non-trivial code:
+    -   Data shape and ownership.
+    -   Irreversible contracts (compare two designs with sample callsites, or
+        state none).
+    -   Code you can delete and why each new abstraction pays for itself.
+    -   Test seams.
+-   Re-read the diff skeptically before finishing, deleting or inlining needless
+    indirection while keeping real boundaries intact.
 
 </programming>

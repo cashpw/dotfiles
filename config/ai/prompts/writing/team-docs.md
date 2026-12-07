@@ -1,42 +1,49 @@
-# Evergreen Team Documentation
+# Evergreen team documentation
 
-Use this guide for `README.md`, `ARCHITECTURE.md`, `g3doc/` guides, oncall
-runbooks, and YAQS-style team references.
+Use this guide for `README.md`, `ARCHITECTURE.md`, `docs/` guides, oncall
+runbooks, and internal Q&A team references.
 
-## Evergreen System Truth Only
+## Evergreen system truth only
 
 Write for a cold teammate, partner caller, or oncaller six months from now:
 
--   **Describe what runs today**: Omit proposal debates (*"we considered Option
-    B"*), migration diaries, and Task bug checklists.
--   **Write for an adjacent-team reader**: Lead with plain roles and expand
-    domain acronyms; admit exact commands, flags, or interfaces only for
-    copy-paste or boundary clarity.
--   **Keep each file to one job**:
-    -   `README.md`: package purpose, layout, entry points, and Blaze commands.
-    -   `ARCHITECTURE.md`: boundaries, ownership, data flow, and durable
-        invariants without shifting line numbers.
-    -   `g3doc/`, `CONTRIBUTING.md`, and runbooks: partner guides,
-        mixed-audience testing and contributor guides (such as
-        `g3doc/testing.md`), and oncall mitigation (*alert trigger → fast check
-        → safe mitigation*), without decorative emojis.
-    -   `AGENTS.md` and `GEMINI.md`: thin hub of non-obvious agent traps,
-        toolchain overrides, and conditional signposts to `g3doc/` or
-        `CONTRIBUTING.md` spokes (see `writing/for-agents.md`).
--   **Keep g3doc scannable**: Cap nested lists at 2 levels with scannable
-    parents, and use `<section class="zippy" markdown="1">` for deep-dive or
-    agent details in g3doc pages (never in `README.md` or index pages), one
-    topic per block.
+-   Describe what runs today, leaving out proposal debates (*"we considered
+    Option B"*), migration diaries, and task checklists.
+-   Write for an adjacent-team reader:
+    -   Lead with plain roles and expand domain acronyms.
+    -   Include exact commands, flags, or interfaces only for copy-paste or
+        boundary clarity.
+-   Keep `docs/` pages scannable:
+    -   Cap nested lists at 2 levels with scannable parents.
+    -   Leave decorative emojis out of guides and runbooks.
+    -   Fold deep-dive or agent details into collapsible sections (one topic per
+        block), keeping them out of `README.md` and index pages.
 
-## Mental-Model Answers (YAQS Style)
+### One job per file
 
-1.  **Working answer in sentence 1**: Lead with the direct solution or rule in
-    plain English, plus a clickable google3 or cl/ example.
-2.  **Mental model in 2 or 3 sentences**: Explain *why* the system behaves that
-    way so callers avoid repeating the mistake (e.g., *"Upstream/downstream in
-    Mendel is only about system topology. Ramping the downstream experiment to
+-   `README.md`: package purpose, layout, entry points, and build or test
+    commands.
+-   `ARCHITECTURE.md`: boundaries, ownership, data flow, and durable invariants
+    without shifting line numbers.
+-   `docs/`, `CONTRIBUTING.md`, and runbooks:
+    -   Partner guides plus mixed-audience testing and contributor guides (such
+        as `docs/testing.md`).
+    -   Oncall runbooks that move from alert trigger to fast diagnostic checks
+        to safe mitigation steps.
+-   `AGENTS.md` and `GEMINI.md`: thin hub of non-obvious agent traps, toolchain
+    overrides, and conditional signposts to `docs/` or `CONTRIBUTING.md` spokes
+    (see `writing/for-agents.md`).
+
+## Mental-model answers (Q&A style)
+
+1.  Lead with the working answer in sentence 1: state the direct solution or
+    rule in plain English, plus a clickable code or PR example.
+2.  Explain *why* the system behaves that way in 2 or 3 sentences so callers
+    avoid repeating the mistake (for example: *"Upstream and downstream in
+    feature flags reflect only request topology. Ramping the downstream flag to
     100% does not change runtime behavior until the upstream trigger ramps,
     which is why we always ramp downstream first."*).
-3.  **Skip support-speak**: Avoid *"Thank you for bringing this issue to our
-    attention"*; when ownership lies elsewhere, name the exact owning team, tag,
-    or code path.
+3.  Skip support-speak such as *"Thank you for bringing this issue to our
+    attention"*:
+    -   When ownership lies elsewhere, name the exact owning team, tag, or code
+        path.

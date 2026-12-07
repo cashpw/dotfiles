@@ -4,13 +4,13 @@
 > outcomes, not technical solutions. Treat the blockquotes below as starting
 > prompts rather than a checklist, and delete them as you write.
 
--   **Author(s)**: `@<author>`
--   **Approvers**: `@<approver-1>`, `@<approver-2>`
--   **Impacted Partner Teams**: <Team names, or "None">
+-   **Author(s)**: @author
+-   **Approvers**: @approver-1, @approver-2
+-   **Impacted Partner Teams**: [Team names, or "None"]
 -   **Status**: `DRAFT` | `IN_REVIEW` | `APPROVED` | `DEFERRED`
--   **Tracking Bug**: `b/<project-bug-id>` *(Link this doc in the root bug
+-   **Tracking Bug**: b/<project-bug-id> *(Link this doc in the root bug
     description so all project docs are discoverable in one place)*
--   **Last Updated**: `YYYY-MM-DD`
+-   **Last Updated**: YYYY-MM-DD
 
 ## 1. Problem Summary
 

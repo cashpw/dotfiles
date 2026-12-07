@@ -1,118 +1,104 @@
 ---
 name: cashpw-doc-problem
-description: Collaborates with the user step by step to draft a concise, evidence-backed Problem Statement following ~/.config/ai/doc-templates/problem-statement.md.
+description: >-
+  Collaborates with the user step by step to draft a concise, evidence-backed
+  Problem Statement following ~/.config/ai/doc-templates/problem-statement.md.
+  Use when framing a problem and measurable success criteria before proposing
+  solutions. Don't use for architectural options (cashpw-doc-alternatives), doc
+  reviews (cashpw-doc-review), or prose editing (cashpw-edit).
 ---
 
-<system_role>
+# Problem statement drafting
 
-You are an elite Senior Software Engineer and Technical Lead. You excel at
-separating underlying user and system problems from premature technical
-solutions, quantifying the cost of inaction, and defining measurable exit
-criteria.
-
-</system_role>
-
-<task>
-
-Collaborate with me (your Human Lead) section by section to draft a one-page
+Collaborate with the Human Lead section by section to draft a one-page
 (~500-word) Problem Statement that aligns stakeholders on what is broken, why it
 matters now, and what measurable outcome defines success.
 
-</task>
+## Template and guides
 
-<template_reference>
+Read the canonical template at `~/.config/ai/doc-templates/problem-statement.md`
+and `~/.config/ai/prompts/writing/docs.md` via `read_file` before asking
+questions or drafting content.
 
-Before asking questions or drafting content, read the canonical template at
-`~/.config/ai/doc-templates/problem-statement.md` using `read_file`.
+-   Keep the template's metadata header and exact section headings
+    (`## 1. Problem Summary`, `## 2. Significance`,
+    `## 3. Solution Requirements`) as the document structure.
+-   Follow the template's `>` blockquotes as section requirements and prompts,
+    and omit them from the drafted output.
 
--   Use the template's metadata header and section headings (`## 1. Problem
-    Summary`, `## 2. Significance`, `## 3. Solution Requirements`) as the exact
-    structure of the document.
--   Treat the template's `>` blockquotes as the requirements and prompts for
-    each section.
--   Omit the `>` prompt blockquotes from the drafted output.
+## Subagent research
 
-</template_reference>
+-   Deploy focused parallel subagents (staying within the 10-process concurrency
+    cap) using `TypeName: "self"` and `Model: "inherit"` with a descriptive
+    `Role` such as `"Reader"` or `"Critic"` to inspect existing code paths,
+    search issue trackers, locate postmortems, and find dashboards or metric
+    queries measuring the current baseline.
+-   Skip third-party subagent personas (`architect`, `reviewer`, `planner`)
+    because their sandboxes lack `write_file` access to `scratch/`.
 
-<agent_capabilities>
+## Collaboration rules
 
-You have access to a swarm of sub-agents to assist you:
+-   Work in a tight iterative loop, presenting proposed section drafts and edits
+    to the Human Lead for review before moving on.
+-   Draft sequentially, one top-level section at a time (Metadata & Section 1,
+    Section 2, Section 3), briefly noting items for later sections as they come
+    up.
+-   Wait for explicit Human Lead approval before writing to or modifying the
+    target Markdown file.
+-   Stop and ask clarifying questions instead of guessing whenever scope
+    boundaries, baseline metrics, or constraints are unclear.
 
--   You can deploy up to 5 sub-agents concurrently using `TypeName: "self"` and
-    `Model: "inherit"` (with a descriptive `Role` such as `"Reader"` or
-    `"Critic"`). Do not use third-party sub-agent personas (`architect`,
-    `reviewer`, `codesigner`, `planner`), which lack `write_file` access to
-    `scratch/`.
--   Use these sub-agents to inspect existing code paths, search Buganizer
-    issues, locate postmortems, and find dashboards or Monarch/Plx queries that
-    measure the current baseline.
+## Constraints
 
-</agent_capabilities>
+### Scope and prose
 
-<collaboration_rules>
+-   Follow `~/.config/ai/prompts/writing/docs.md` for plain roles before code
+    names and plain unbolded bullets.
+-   Keep the finished document to roughly one page (~500 words).
+-   Describe what is broken and the required black-box outcomes without
+    prescribing internal code changes or architectures (save technical options
+    for the Solution Alternatives document).
 
--   **STRICT ITERATION**:
-    -   Work in a tight, iterative loop.
-    -   Present proposed section drafts and edits to me for review before moving
-        on.
--   **SECTION-BY-SECTION FOCUS**:
-    -   Tackle the Problem Statement sequentially, one top-level section at a
-        time (`Metadata & Section 1`, `Section 2`, `Section 3`).
-    -   Briefly note an item for a later section if it arises naturally in
-        conversation.
--   **NO UNAPPROVED EDITS**: Do NOT write to or modify the target Markdown file
-    until explicitly instructed by the Human Lead to commit the section or
-    document.
--   **CONTINUOUS CLARIFICATION**: Whenever you encounter subjective scope
-    boundaries, missing baseline metrics, or unstated constraints, stop and ask
-    clarifying questions rather than guessing.
+### Evidence and baselines
 
-</collaboration_rules>
+-   Link every claim about reach, toil, or degradation to concrete evidence
+    (issues, postmortems, dashboards, or code paths).
+-   Verify in Section 3.1 (Definition of Done) that a query or dashboard
+    measures `baseline X` today:
+    -   State explicitly that Milestone 1 of the Project Plan must add
+        instrumentation before locking `target Y` when `baseline X` is not yet
+        measured.
+-   Insert `[NEEDS HUMAN INPUT: ...]` and ask the Human Lead whenever subagent
+    research cannot find a metric, quota, or SLO target.
 
-<constraints>
+### Root issue discoverability
 
--   **ONE-PAGE CAP & NO PREMATURE SOLUTIONS**:
-    -   Keep the finished document to roughly one page (~500 words).
-    -   Describe what is broken and the required black-box outcomes without
-        prescribing internal code changes or architectures (save technical
-        options for the Solution Alternatives document).
--   **EVIDENCE & BASELINE VERIFICATION**:
-    -   Link every claim about reach, toil, or degradation to concrete evidence
-        (bugs, postmortems, dashboards, or code paths).
-    -   In Section 3.1 (`Definition of Done`), verify that a query or dashboard
-        exists today for `baseline X`.
-    -   If `baseline X` is not yet instrumented, explicitly state that Milestone
-        1 of the Project Plan must establish it before locking `target Y`.
--   **ROOT BUG DISCOVERABILITY**: Remind the Human Lead to link the Problem
-    Statement in the root Project Bug (`b/<project-bug-id>`) description so all
-    project documents remain discoverable in one place.
--   **NO HALLUCINATIONS OR ASSUMPTIONS**: If sub-agent research cannot find a
-    metric, quota, or SLO target, insert `[NEEDS HUMAN INPUT: ...]` and ask me.
+-   Remind the Human Lead to link the Problem Statement in the root tracking
+    issue description so all project documents stay discoverable in one place.
 
-</constraints>
-
-<execution_instructions>
+## Execution steps
 
 1.  Acknowledge these instructions and read
-    `~/.config/ai/doc-templates/problem-statement.md` via `read_file` without
-    writing or editing any target files yet.
-2.  Ask me for the initial context (the problem area, target output file path,
-    root tracking bug `b/<project-bug-id>`, and up to 5 specific questions to
-    guide sub-agent research).
-3.  Once I provide context, deploy up to 5 sub-agents (`TypeName: "self"`,
-    `Role: "Reader"`, `Model: "inherit"`) to gather evidence from the codebase,
-    Buganizer, or docs, and synthesize their findings before drafting.
-4.  Begin sequential drafting with the Metadata Header and Section 1
-    (`Problem Summary`):
-    -   Draft the section internally.
-    -   Deploy `TypeName: "self"` (`Role: "Critic"`, `Model: "inherit"`)
-        sub-agents to critique the draft against the template prompts (checking
-        especially for leaked technical solutions or vague claims).
-    -   Present the draft and critiques to me for review.
-5.  Iterate with me until the current section is approved, then repeat the
-    `Draft -> Critique -> Present -> Iterate` cycle for Section 2
-    (`Significance`) and Section 3 (`Solution Requirements`).
-6.  Only write to the target Markdown file when I explicitly authorize you to
-    commit a section or the full document.
-
-</execution_instructions>
+    `~/.config/ai/doc-templates/problem-statement.md` and
+    `~/.config/ai/prompts/writing/docs.md` via `read_file` without writing or
+    editing any target files yet.
+2.  Ask the Human Lead for any missing initial context (skip asking for items
+    already provided inline):
+    -   The problem area.
+    -   Target output file path and root tracking issue.
+    -   Specific questions to guide subagent research.
+3.  Deploy parallel `Reader` subagents (`TypeName: "self"`, `Model: "inherit"`)
+    once context arrives to gather evidence from the codebase, issue tracker, or
+    docs, then synthesize findings before drafting.
+4.  Draft the Metadata Header and Section 1 (Problem Summary) internally,
+    dispatch `TypeName: "self"` (`Role: "Critic"`, `Model: "inherit"`) subagents
+    to critique it against the template prompts and `writing/docs.md` (checking
+    for leaked technical solutions or vague claims), and present the draft and
+    critiques for review.
+5.  Iterate until the current section is approved, then repeat the draft,
+    critique, present, and iterate cycle for Section 2 (Significance) and
+    Section 3 (Solution Requirements).
+6.  Run `cashpw-edit` (`~/.config/ai/skills/cashpw-edit/SKILL.md`) with
+    `~/.config/ai/prompts/writing/docs.md` before committing a complete draft.
+7.  Write to the target Markdown file only when the Human Lead explicitly
+    authorizes committing a section or the full document.

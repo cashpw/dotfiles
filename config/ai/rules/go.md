@@ -1,54 +1,69 @@
 ---
 trigger: model_decision
 description: >-
-  Use alongside go-readability when writing, editing, refactoring, or reviewing
-  Google3 Go (.go) code, tests, or Go BUILD targets (adds personal conventions
-  and Bad-to-Good contrasts). Skip for read-only lookups or build-only runs.
+  Use when writing, editing, refactoring, or reviewing Go (.go) code or tests
+  (adds personal conventions and Bad-to-Good contrasts). Skip for read-only
+  lookups or build-only runs.
 ---
 
 <go_rules>
 
-## Google3 Go Conventions
+## Go conventions
 
--   Follow go/go-style and manage Go `BUILD` dependencies with `glaze <pkg>`.
--   Import `"google3/base/go/flag"` instead of stdlib `"flag"`.
--   Return concrete types from producer packages by default (defining small
-    1-to-2 method consumer interfaces to decouple boundaries), returning an
-    interface deliberately when hiding hazardous orchestration methods (e.g.,
-    `Refill()` behind `io.Reader`).
--   If callers must import two packages together to use either meaningfully,
-    merge them into one cohesive package so internals stay unexported.
--   Avoid in-band sentinel returns like `-1` or `""` (return `(val, bool)` or
-    `(val, error)` instead), and declare error returns as `error`, not a
-    concrete pointer type, so callers never receive a typed-nil `error`.
--   Use `time.Duration` over raw integer `_ms` or `_sec` variables.
+### Packages, types, and interfaces
+
+-   Return concrete types from producer packages by default:
+    -   Define small 1-2 method consumer interfaces to decouple boundaries.
+    -   Return an interface deliberately when hiding hazardous orchestration
+        methods (for example: `Refill()` behind `io.Reader`).
+-   Merge packages into one cohesive package whenever callers must import both
+    together to use either meaningfully, so internals stay unexported.
+-   Use `time.Duration` instead of raw integer `_ms` or `_sec` variables.
+
+### Error handling and control flow
+
+-   Return `(val, bool)` or `(val, error)` instead of in-band sentinels like
+    `-1` or `""`.
+-   Declare error returns as `error` rather than a concrete pointer type so
+    callers never receive a typed-nil `error`.
 -   Format errors with `%v` across RPC or public boundaries so downstream error
-    types stay internal; reserve `%w` for documented sentinel contracts callers
-    inspect with `errors.Is` or `errors.As`.
--   Keep error paths flat with early guard clauses.
--   Keep Go functions under cognitive complexity 15 by extracting focused
-    helpers rather than deeply nesting branches or loops.
--   Handle `Close()` errors explicitly (including in `*_test.go`, e.g., in
+    types stay internal:
+    -   Reserve `%w` for documented sentinel contracts that callers inspect with
+        `errors.Is` or `errors.As`.
+-   Keep error paths flat with early guard clauses, and extract focused helpers
+    whenever nested branches or loops make control flow hard to follow.
+-   Handle `Close()` errors explicitly (including in `*_test.go`, for example in
     `t.Cleanup` or a helper) instead of discarding them silently.
--   Keep mutexes off I/O, RPCs, and callbacks, and ensure every spawned
-    goroutine has a cancellation trigger and join (`errgroup` or
-    `sync.WaitGroup`) before teardown.
--   Structure tests by shared behavior: use separate success and error
-    table-driven loops (`for _, tc := range tests { t.Run(tc.name, ...) }`) for
-    shared logic (avoiding hybrid `if wantErr` tables) and separate top-level
-    `Test*` functions for distinct scenarios, reserving sequential `t.Run`
-    blocks for distinct logic sharing non-trivial setup.
+
+### Concurrency
+
+-   Keep mutexes off I/O, RPCs, and callbacks.
+-   Give every spawned goroutine a cancellation trigger and a join (`errgroup`
+    or `sync.WaitGroup`) before teardown.
+
+### Testing
+
+-   Structure tests by shared behavior:
+    -   Use separate success and error table-driven loops
+        (`for _, tc := range tests { t.Run(tc.name, ...) }`) for shared logic
+        rather than hybrid `if wantErr` tables.
+    -   Use separate top-level `Test*` functions for distinct scenarios, and
+        reserve sequential `t.Run` blocks for distinct logic sharing non-trivial
+        setup.
 -   Format `t.Errorf` and `t.Fatalf` messages with the function under test,
     short inputs (or `tc.name` when inputs are large), and `got` before `want`
-    (`Func(in) = %v, want %v`); use `cmp.Diff(want, got)` with `(-want +got)`
-    for structs and slices, and direct equality for scalars.
--   Sync async test checks with channels or signals instead of `time.Sleep`.
+    (`Func(in) = %v, want %v`):
+    -   Use `cmp.Diff(want, got)` with `(-want +got)` for structs and slices,
+        and direct equality for scalars.
+-   Synchronize asynchronous test checks with channels or signals instead of
+    `time.Sleep`.
 -   Verify error semantics with `errors.Is`, `errors.As`, or `wantErr bool`
-    instead of matching `err.Error()` substrings; skip matching external package
-    error wording, reserve string checks for documented own-package message
-    properties, and skip test-only sentinels when `wantErr bool` suffices.
+    instead of matching `err.Error()` substrings:
+    -   Reserve string checks for documented own-package message properties
+        rather than external package error wording, and use `wantErr bool`
+        directly instead of introducing test-only sentinels.
 
-## Pattern Contrasts (Bad → Good)
+## Pattern contrasts (Bad and Good)
 
 ### Small consumer interface over fat producer interface
 
@@ -60,7 +75,7 @@ type Store interface {
     Delete(ctx context.Context, id string) error
 }
 
-// Good: producer returns concrete *SpannerStore; consumer narrows what it uses.
+// Good: producer returns concrete *RecordStore; consumer narrows what it uses.
 type recordReader interface {
     Lookup(ctx context.Context, id string) (*Record, error)
 }

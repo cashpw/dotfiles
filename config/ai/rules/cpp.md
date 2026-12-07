@@ -1,65 +1,81 @@
 ---
 trigger: model_decision
 description: >-
-  Use alongside cc-readability when writing, editing, refactoring, or reviewing
-  Google3 C++ (.cc, .h) code or GoogleTest suites (adds personal conventions and
-  Bad-to-Good contrasts). Skip for read-only lookups or build-only runs.
+  Use when writing, editing, refactoring, or reviewing C++ (.cc, .h) code or
+  GoogleTest suites (adds personal conventions and Bad-to-Good contrasts). Skip
+  for read-only lookups or build-only runs.
 ---
 
 <cpp_rules>
 
-## Google3 C++ Conventions
+## C++ conventions
 
--   Treat container selection as semantic intent: default to
-    `absl::flat_hash_map` / `absl::flat_hash_set`, use `absl::node_hash_map`
-    only when pointer stability is required (or
-    `flat_hash_map<K, std::unique_ptr<V>>` for value stability), and use
-    `absl::btree_map` for ordered traversal or compact storage.
+### Containers, types, and error handling
+
+-   Treat container selection as semantic intent:
+    -   Default to `absl::flat_hash_map` and `absl::flat_hash_set`.
+    -   Use `absl::node_hash_map` only when pointer stability is required (or
+        `flat_hash_map<K, std::unique_ptr<V>>` for value stability).
+    -   Use `absl::btree_map` for ordered traversal or compact storage.
 -   Return `absl::Status`, `absl::StatusOr`, or an explicit non-zero exit code
-    in `main()` (plus an anomaly counter on serving paths) over non-test crash
-    assertions (`CHECK`, `DCHECK`, `QCHECK`, `ABSL_DIE_IF_NULL`, unchecked
-    `.value()`; death-test suites exempt), and never place side effects inside
-    `DCHECK`.
--   Annotate locks (`ABSL_GUARDED_BY`, `ABSL_LOCKS_EXCLUDED`), guard `mutable`
-    caches, and keep locks off I/O, RPCs, and callbacks.
--   Assume user callbacks may re-enter or synchronously destroy `this`: snapshot
-    or clear member state into locals before invoking callbacks, and invoke
-    callbacks last with locks released.
+    in `main()` (plus an anomaly counter on serving paths) instead of non-test
+    crash assertions (`CHECK`, `DCHECK`, `QCHECK`, `ABSL_DIE_IF_NULL`, or
+    unchecked `.value()`, with death-test suites exempt):
+    -   Keep side effects out of `DCHECK` expressions so release builds do not
+        strip required logic.
 -   Annotate mandatory fields on aggregate options structs with
     `ABSL_REQUIRE_EXPLICIT_INIT` so callers cannot omit required settings.
--   Avoid per-call regex compilation (`absl::StartsWith` for prefixes, `LazyRE2`
-    for static patterns).
--   Avoid `EXPECT_DEBUG_DEATH` and `ASSERT_DEBUG_DEATH` (they flake or fail in
-    `-c opt` TAP presubmits).
--   Use simulated clocks and `absl::Notification` over `absl::SleepFor` in async
-    tests, and `FUZZ_TEST` for parser, codec, or state-machine invariants.
--   Spell out non-obvious types over `auto` (return values, repeated-proto
-    loops), and use inline `/*param_name=*/` for opaque literal arguments.
+-   Compile regex patterns once rather than per call (`absl::StartsWith` for
+    prefixes and `LazyRE2` for static patterns).
+
+### Concurrency and callbacks
+
+-   Annotate locks with `ABSL_GUARDED_BY` and `ABSL_LOCKS_EXCLUDED`, guard
+    `mutable` caches, and keep locks off I/O, RPCs, and callbacks.
+-   Snapshot or clear member state into locals before invoking user callbacks
+    and invoke them last with locks released, because callbacks may re-enter or
+    synchronously destroy `this`.
+
+### Readability, parameters, and type safety
+
+-   Spell out non-obvious types instead of using `auto` (for example: return
+    values and repeated-proto loops), and add inline `/*param_name=*/` comments
+    for opaque literal arguments.
 -   Use explicit comparisons (`!= 0`, `> 0`, `!= nullptr`) and `if` branches
-    over bool-to-int math (`count += (x > y)`), comma-operator sequencing, or
-    side-effect and nested ternaries.
--   Return values directly; prefer `T&` over `T*` for non-null out or in-out
-    parameters, and annotate raw pointers `absl_nonnull` or `absl_nullable`.
--   Pass narrow views (`const T&`, `absl::string_view`, `absl::Span<const T>`)
-    and typed `absl::Duration` instead of `(container, index)` or raw `_ms`
-    integers.
+    instead of bool-to-int math (`count += (x > y)`), comma-operator sequencing,
+    or side-effect and nested ternaries.
+-   Keep parameter and return contracts narrow and explicit:
+    -   Return values directly, prefer `T&` over `T*` for non-null out or in-out
+        parameters, and annotate raw pointers with `absl_nonnull` or
+        `absl_nullable`.
+    -   Pass narrow views (`const T&`, `absl::string_view`,
+        `absl::Span<const T>`) and typed `absl::Duration` instead of
+        `(container, index)` pairs or raw `_ms` integers.
 -   Fix underlying warnings and type mismatches instead of adding `NOLINT*`,
-    diagnostic pragmas, `-Wno-` flags, `reinterpret_cast`, or `const_cast`;
-    prefer `std::bit_cast`, value storage, or `std::make_unique`
-    (`absl::WrapUnique(new ...)` only for private-constructor factories), and
-    add a brief `why` comment when an escape or suppression is unavoidable.
--   Keep unit tests linear and DAMP (`TEST_P` or gMock `Each(...)` over loops,
-    `if`, or `switch`), and put actual values first
-    (`EXPECT_EQ(actual, expected)`, `ASSERT_EQ(actual, expected)` per
-    go/noyoda).
+    diagnostic pragmas, `-Wno-` flags, `reinterpret_cast`, or `const_cast`:
+    -   Prefer `std::bit_cast`, value storage, or `std::make_unique` (reserving
+        `absl::WrapUnique(new ...)` for private-constructor factories).
+    -   Add a brief `why` comment when an escape or suppression is unavoidable.
+
+### Testing
+
+-   Skip `EXPECT_DEBUG_DEATH` and `ASSERT_DEBUG_DEATH`, which flake or fail in
+    optimized release builds.
+-   Use simulated clocks and `absl::Notification` instead of `absl::SleepFor` in
+    asynchronous tests, and use `FUZZ_TEST` for parser, codec, or state-machine
+    invariants.
+-   Keep unit tests linear and DAMP (Descriptive And Meaningful Phrases):
+    -   Prefer `TEST_P` or gMock `Each(...)` over loops, `if`, or `switch`.
+    -   Put actual values first (`EXPECT_EQ(actual, expected)` and
+        `ASSERT_EQ(actual, expected)`).
 -   Construct modern target abstractions directly in tests rather than using
     helpers or fixtures that bridge deprecated types or legacy IDs.
 -   Inline single-use test helpers and omit checks redundant with `EqualsProto`,
     `IsOkAndHolds`, or `StatusIs`.
 
-## Pattern Contrasts (Bad → Good)
+## Pattern contrasts (Bad and Good)
 
-### Validated ingress value type over two-phase init
+### Validated ingress value type over two-phase initialization
 
 ```cpp
 // Bad: skipped Init() leaks half-valid state.
@@ -106,10 +122,10 @@ struct CacheMiss {};
 using LookupResult = std::variant<CacheHit, CacheMiss, absl::Status>;
 ```
 
-### Concrete function over single-impl virtual wrapper
+### Concrete function over single-implementation virtual wrapper
 
 ```cpp
-// Bad: single-impl virtual wrapper around pure logic.
+// Bad: single-implementation virtual wrapper around pure logic.
 class QuotePricer {
  public:
   virtual ~QuotePricer() = default;
@@ -117,7 +133,7 @@ class QuotePricer {
 };
 class QuotePricerImpl final : public QuotePricer { ... };
 
-// Good: concrete function; reserve seams for I/O, RPC, or 2+ impls.
+// Good: concrete function; reserve seams for I/O, RPC, or 2+ implementations.
 absl::StatusOr<int64_t> ComputeQuoteCents(const Order& order) {
   if (order.items().empty()) return absl::InvalidArgumentError("no items");
   int64_t subtotal_cents = SumItemsCents(order.items());

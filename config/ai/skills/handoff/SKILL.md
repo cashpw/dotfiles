@@ -4,104 +4,128 @@ description: >-
   Compacts session state, decisions, and next steps into a self-contained
   handoff outside the repo. Use when ending or pausing a session, hitting
   context limits, or transferring work. Don't use for same-session /compact prep
-  (cashpw-checkpoint), overseer prompts (cashpw-long-horizon), or CLs and bugs.
+  (cashpw-checkpoint), long-running orchestrator prompts, or pull requests and
+  issues.
 ---
 
-# Session Handoff
+# Session handoff
 
-Captures conversation state, decisions, and exact next steps into an
+Capture conversation state, decisions, and exact next steps into an
 authoritative, self-contained document so a fresh agent can resume work with
 zero prior context.
 
-## Core Rules
+## Core rules
 
-1.  **Storage Location**:
-    -   Save handoffs to private local state at
-        `~/.local/state/jetski/handoffs/<slug>-handoff.md` (or
-        `~/.local/state/jetski/handoffs/<slug>-handoff/HANDOFF.md` for
-        multi-file bundles). Create the directory with
-        `mkdir -p -m 0700 ~/.local/state/jetski/handoffs` and set file
-        permissions to `0600`.
-    -   Keep the `*-handoff.md` filename suffix so `weekly_review` can discover
-        handoff files.
-    -   Do not write handoffs into CitC workspaces (it pollutes CitC snapshots
-        and working copy status) or into another or older session's
-        `brain/<old_uuid>/` directory (Jetski's `write_file` ownership check
-        blocks cross-session artifact writes).
-    -   Always output the resolved full path as a raw inline code snippet (e.g.,
-        `~/.local/state/jetski/handoffs/<slug>-handoff.md`), never as a markdown
-        link or link text.
-2.  **Authority and Independence**: Write self-contained, explicit guidance so
-    the incoming agent only needs this document and repository files by default,
-    while keeping linked source session and scratch paths available for targeted
-    lookup if a needed detail was omitted.
-3.  **No Unnecessary Duplication**: Do not copy full files, plans, or diffs.
-    Reference existing specs, bugs, and documentation using paths or URLs.
-4.  **Capture Nuance and Negative Results**: Explicitly document invalid
-    assumptions, failed attempts, and subtle edge cases so future agents do not
-    repeat dead ends.
-5.  **Argument Tailoring**: If arguments are provided with `/handoff`, treat
-    them as the primary focus and goal of the upcoming session.
+### Storage and permissions
 
-## Handoff Structure (Core Spine + Modules)
+-   Save handoffs to private local state at
+    `~/.local/state/ai/handoffs/<slug>-handoff.md` (for multi-file bundles, keep
+    the primary entry point at `<slug>-handoff.md` and link companion files
+    under `~/.local/state/ai/handoffs/<slug>-handoff/`), creating the directory
+    with `mkdir -p -m 0700 ~/.local/state/ai/handoffs` and setting file
+    permissions to `0600`.
+-   Keep the `*-handoff.md` filename suffix at the handoffs root so handoff
+    discovery tools find both single-file handoffs and multi-file bundles
+    automatically.
+-   Keep handoffs out of repository working trees to avoid polluting working
+    copy status, and out of another or older session's `brain/<old_uuid>/`
+    directory (where `write_file` ownership checks block cross-session artifact
+    writes).
+-   Output the resolved full path as a raw inline code snippet (for example:
+    `/home/<user>/.local/state/ai/handoffs/<slug>-handoff.md`), never as a
+    Markdown link or link text.
 
-Every handoff must contain the five Core Spine sections, followed by relevant
-Contextual Modules based on the nature of the work.
+### Authority, brevity, and tailoring
 
-### Mandatory Core Spine
+-   Write self-contained, explicit guidance so the incoming agent needs only
+    this document and repository files by default, while keeping linked source
+    session and scratch paths available for targeted lookup when a detail was
+    omitted.
+-   Reference existing specs, issues, and documentation using paths or URLs
+    instead of copying full files, plans, or diffs.
+-   Document invalid assumptions, failed attempts, and subtle edge cases
+    explicitly so future agents do not repeat dead ends.
+-   Treat any arguments supplied with `/handoff` as the primary focus and goal
+    of the upcoming session.
 
-1.  **Workspace & Context Anchor**:
-    -   Workspace: `<workspace-or-repo-path>`
-    -   Jujutsu State: Active change ID (`@`), commit hash, and parent (`@-`)
-    -   Tracking Items: Buganizer bug IDs (`b/...`), Critique CL numbers
-        (`cl/...`)
-    -   Conversation ID: `<conversation-id>` (source session provenance)
-    -   Session Artifact Dir: `<appDataDir>/brain/<conversation-id>/` (read-only
-        reference)
-    -   Scratch Dir: `<appDataDir>/brain/<conversation-id>/scratch/` (list key
-        surviving notes or reports, or `none`)
-2.  **Goal & Intent**:
-    -   Plain-language explanation of what problem is being solved and why.
-3.  **Current State & Progress Accounting**:
-    -   Verified changes: Built targets, passing tests, and confirmed behaviors.
-    -   In-flight or unverified changes: Incomplete edits, pending runs, or
-        known breaks.
-4.  **Immediate Next Steps**:
-    -   Numbered, prioritized action list. Step 1 must be immediately
-        executable.
-5.  **Suggested Skills**:
-    -   Concrete list of skills the incoming agent should load.
+## Handoff structure
 
-### Contextual Modules (Include as Applicable)
+Include all five required core sections, followed by whichever contextual
+modules fit the work.
 
--   **Code & Implementation Module**:
-    -   Key architectural seams and modified source files.
-    -   Proposed commit breakdown (for atomic Jujutsu or Git changes).
-    -   Validation commands (`blaze-for-agents test <targets>`).
--   **Research, Decisions & Options Module**:
-    -   Evaluated approaches (e.g., Option 1 vs. Option 2) with explicit
-        trade-offs.
-    -   Recommended path (favoring an 80/20 balance of simplicity and
-        functionality).
-    -   Unresolved open questions requiring user decisions.
--   **Runtime & Environment Module**:
-    -   Running background processes, Borg jobs, and BNS paths.
-    -   Active ports, test servers, or Hotswap configurations.
--   **Multi-File Bundle Manifest**:
-    -   Markdown table listing generated companion files, byte sizes, and roles.
+### Required core spine
 
-## Verification & Output Gate
+#### 1. Workspace and context anchor
 
-Before completing the turn, the agent must:
+Record repository and tracking context:
 
-1.  Confirm the file was written to disk using direct inspection.
-2.  Check that all referenced file paths exist.
-3.  Ensure private permissions on the handoff directory (`chmod 0700` on
-    `~/.local/state/jetski/handoffs`) and file (`chmod 0600`).
+-   Workspace: `<workspace-or-repo-path>`
+-   VCS state: active change ID or branch (`@`), commit hash, and parent (`@-`)
+-   Tracking items: issue IDs, pull requests, or tracking links
+
+Record source session provenance:
+
+-   Conversation ID: `<conversation-id>`
+-   Session artifact dir: `<appDataDir>/brain/<conversation-id>/` (read-only
+    reference)
+-   Scratch dir: `<appDataDir>/brain/<conversation-id>/scratch/` (key surviving
+    notes or reports, or `none`)
+
+#### 2. Goal and intent
+
+-   Explain in plain language what problem this work solves and why.
+
+#### 3. Current state and progress accounting
+
+-   Verified changes: built targets, passing tests, and confirmed behaviors.
+-   In-flight or unverified changes: incomplete edits, pending runs, or known
+    breaks.
+
+#### 4. Immediate next steps
+
+-   Write a numbered, prioritized action list whose Step 1 is immediately
+    executable.
+
+#### 5. Suggested skills
+
+-   List the concrete skills the incoming agent should load.
+
+### Contextual modules
+
+#### Code and implementation
+
+-   Key architectural seams and modified source files.
+-   Proposed commit breakdown for atomic Jujutsu or Git changes.
+-   Validation commands (tests, builds, and linters).
+
+#### Research, decisions, and options
+
+-   Evaluated approaches (for example: Option 1 vs. Option 2) with explicit
+    trade-offs.
+-   Recommended path favoring an 80/20 balance of simplicity and functionality.
+-   Unresolved open questions requiring user decisions.
+
+#### Runtime and environment
+
+-   Running background processes, services, or remote jobs.
+-   Active ports, test servers, or local development configurations.
+
+#### Multi-file bundle manifest
+
+-   Markdown table listing generated companion files, byte sizes, and roles.
+
+## Verification and output gate
+
+Complete all four checks before ending the turn:
+
+1.  Confirm the handoff file exists on disk via direct inspection.
+2.  Verify every referenced file path exists.
+3.  Confirm private permissions on `~/.local/state/ai/handoffs` (`chmod 0700`)
+    and the handoff file (`chmod 0600`).
 4.  Output a summary containing:
-    -   Full file path: `~/.local/state/jetski/handoffs/<slug>-handoff.md` (raw
-        inline code snippet of the resolved full path, never a markdown link or
-        link text).
+    -   Resolved full file path as a raw inline code snippet
+        (`/home/<user>/.local/state/ai/handoffs/<slug>-handoff.md`), never a
+        Markdown link or link text.
     -   Verified line count and byte size.
-    -   Recommended resumption command for the user (e.g.,
-        `/cashpw-lead Read ~/.local/state/jetski/handoffs/<slug>-handoff.md`).
+    -   Recommended resumption command for the user (for example: `/cashpw-lead
+        Read /home/<user>/.local/state/ai/handoffs/<slug>-handoff.md`).
