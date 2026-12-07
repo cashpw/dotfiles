@@ -30,6 +30,10 @@ embody the style it asks for.
     boundary requires it.
 -   Prefer qualitative criteria and clear mental models over arbitrary numeric
     thresholds or exhaustive edge-case lists that break on unseen inputs.
+-   Label non-exhaustive lists as starting points and direct the agent to look
+    beyond them, because agents otherwise anchor on only the listed items:
+    -   Mark a list explicitly as a closed boundary when the agent must stay
+        strictly inside it.
 -   Pin one-way public contracts, untouched boundaries, and non-obvious
     verification floors (for example: code generation, golden rebuilds, custom
     linters, or canary gates):
