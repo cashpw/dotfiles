@@ -21,8 +21,8 @@ Writing review comments:
         simpler option works) without artificial prefixes (`nit:`, `minor:`).
     -   State directly when an issue blocks approval.
     -   State concrete invariants, risk, or follow-up issues (issue links)
-        neutrally rather than dismissing findings as noise, trivial, or
-        harmless.
+        neutrally rather than dismissing findings as noise, trivial, harmless,
+        benign, or safe to ignore.
 
 Replying to a human reviewer:
 

@@ -1,6 +1,6 @@
 # [Project Name]: Solution Alternatives
 
-> Keep this document to 1–2 pages. Use it to align stakeholders on a high-level
+> Keep this document to 1-2 pages. Use it to align stakeholders on a high-level
 > technical direction before writing a detailed Design Document. Because readers
 > rarely click through a chain of prior documents, make this document
 > self-contained: briefly summarize the problem upfront, highlight any
@@ -51,7 +51,7 @@ Criterion / Requirement | (Recommended) [Approach Name] | [Alternative Name] | [
 **[Key Constraint / SLO]** | <Impact> | <Impact> | <Impact>
 **Steady-State Resource / Quota Cost** | <Compute, storage, or quota impact> | <Compute, storage, or quota impact> | <Compute, storage, or quota impact>
 **Partner Team Coupling** | <None / Low / High> | <None / Low / High> | <None / Low / High>
-**Estimated Effort (P50-P90)** | <e.g., 3w – 5w> | <e.g., 6w – 10w> | <e.g., 0w (or ongoing toil)>
+**Estimated Effort (P50-P90)** | <e.g., 3w - 5w> | <e.g., 6w - 10w> | <e.g., 0w (or ongoing toil)>
 
 <!-- mdformat on -->
 

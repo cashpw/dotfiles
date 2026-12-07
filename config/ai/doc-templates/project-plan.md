@@ -1,6 +1,6 @@
 # [Project Name]: Project Plan
 
-> Keep this document to 1–2 pages. Give managers and stakeholders a bounded
+> Keep this document to 1-2 pages. Give managers and stakeholders a bounded
 > milestone timeline and a high-level map of the work, not an ordered list of
 > daily tasks or CLs. Stay one to two levels above individual tasks so readers
 > can track progress and schedule risk without getting lost in implementation
@@ -64,9 +64,9 @@ For full background and design details, see the
 
 > **How to Structure Milestones (Feedback Loops & Standalone Value)**:
 >
-> -   **Keep Milestones Short for Fast Feedback (4–6 SWE-Weeks Max)**: Whether
+> -   **Keep Milestones Short for Fast Feedback (4-6 SWE-Weeks Max)**: Whether
 >     you hit or miss your milestone estimates is the clearest feedback loop for
->     knowing if the project is on track. Cap each milestone at **4–6 SWE-weeks
+>     knowing if the project is on track. Cap each milestone at **4-6 SWE-weeks
 >     of effort** so schedule drift shows up early instead of hiding inside a
 >     multi-month phase.
 > -   **Deliver Standalone Value at Every Milestone**: Ideally, each milestone
@@ -90,7 +90,7 @@ For full background and design details, see the
 >     and `P90` (such as `2w` vs. `5w`) flags high technical uncertainty or
 >     external coupling that needs de-risking.
 >
-> **Common Estimation Foot-Guns to Factor Into Your `P50`–`P90` Ranges**:
+> **Common Estimation Foot-Guns to Factor Into Your `P50`-`P90` Ranges**:
 >
 > -   **Review & Approval Latency**: Waiting on readability reviews, cross-team
 >     `OWNERS` reviews, Security/Privacy/Launch approvals, or API and schema
@@ -116,13 +116,13 @@ For full background and design details, see the
 
 <!-- mdformat off(reason: standard GFM table rendering in Critique and Code Search) -->
 
-Milestone (Link Bug After Approval) | Owner(s) | Dependencies | Effort Range (`P50`–`P90` SWE-Weeks) | Target Calendar Window (`P50`–`P90`) | Verifiable Exit Criterion & Standalone Value
+Milestone (Link Bug After Approval) | Owner(s) | Dependencies | Effort Range (`P50`-`P90` SWE-Weeks) | Target Calendar Window (`P50`-`P90`) | Verifiable Exit Criterion & Standalone Value
 :---------------------------------- | :------- | :----------- | :----------------------------------- | :----------------------------------- | :-------------------------------------------
-**M1: [Core Foundation]** *(Bug: TBD after approval)* | @owner | `None` | <Xw – Yw> | <Start Date – End Date> | <What tangible, useful capability is complete and verified>
-**M2: [Feature Integration]** *(Bug: TBD after approval)* | @owner | `M1` | <Xw – Yw> | <Start Date – End Date> | <What tangible capability or metric proves M2 is done>
-**M3: [Parallel Workstream]** *(Bug: TBD after approval)* | @owner | `M1` *(parallel with M2)* | <Xw – Yw> | <Start Date – End Date> | <What tangible capability proves M3 is done>
-**M4: [Rollout, Docs & Closeout]** *(Bug: TBD after approval)* | @owner | `M2, M3` | <Xw – Yw> | <Start Date – End Date> | <100% prod ramp, docs & retro complete, and post-soak flag/code cleanup bugs filed>
-**Total Project Bounds** | All | *Critical Path: M1 -> M2 -> M4* | **<Total SWE-Weeks: Xw – Yw>** | **<Final Window: Date – Date>** | <Project Definition of Done & closeout complete>
+**M1: [Core Foundation]** *(Bug: TBD after approval)* | @owner | `None` | <Xw - Yw> | <Start Date - End Date> | <What tangible, useful capability is complete and verified>
+**M2: [Feature Integration]** *(Bug: TBD after approval)* | @owner | `M1` | <Xw - Yw> | <Start Date - End Date> | <What tangible capability or metric proves M2 is done>
+**M3: [Parallel Workstream]** *(Bug: TBD after approval)* | @owner | `M1` *(parallel with M2)* | <Xw - Yw> | <Start Date - End Date> | <What tangible capability proves M3 is done>
+**M4: [Rollout, Docs & Closeout]** *(Bug: TBD after approval)* | @owner | `M2, M3` | <Xw - Yw> | <Start Date - End Date> | <100% prod ramp, docs & retro complete, and post-soak flag/code cleanup bugs filed>
+**Total Project Bounds** | All | *Critical Path: M1 -> M2 -> M4* | **<Total SWE-Weeks: Xw - Yw>** | **<Final Window: Date - Date>** | <Project Definition of Done & closeout complete>
 
 <!-- mdformat on -->
 
@@ -140,18 +140,18 @@ Milestone (Link Bug After Approval) | Owner(s) | Dependencies | Effort Range (`P
 
 > Keep each breakdown one to two levels above individual tasks or CLs (exit
 > criteria and standalone value are already captured in Table 2.1). Group the
-> work into 2–4 major workstreams so readers can see *what* is being built and
+> work into 2-4 major workstreams so readers can see *what* is being built and
 > *why* the estimate range is narrow or wide.
 
 ### 3.1 M1: [Core Foundation] *(Bug: TBD after approval)*
 
 -   **High-Level Workstreams & Deliverables**:
     -   **[Workstream 1, e.g., Storage Schema & Dual-Write Adapter]**
-        (`P50: <Xw> / P90: <Yw>`): [1–2 sentences on the deliverable scope
+        (`P50: <Xw> / P90: <Yw>`): [1-2 sentences on the deliverable scope
         without listing individual CLs.]
     -   **[Workstream 2, e.g., Upstream RPC Handler & Validation]**
-        (`P50: <Xw> / P90: <Yw>`): [1–2 sentences on the deliverable scope.]
--   **Uncertainty & `P50`–`P90` Range Drivers**: [Key unknowns driving the gap
+        (`P50: <Xw> / P90: <Yw>`): [1-2 sentences on the deliverable scope.]
+-   **Uncertainty & `P50`-`P90` Range Drivers**: [Key unknowns driving the gap
     between `P50` and `P90` (such as legacy data quality, cross-team reviews, or
     on-call overlap).]
 
@@ -160,14 +160,14 @@ Milestone (Link Bug After Approval) | Owner(s) | Dependencies | Effort Range (`P
 -   **High-Level Workstreams & Deliverables**:
     -   **[Workstream 1]** (`P50: <Xw> / P90: <Yw>`): [Deliverable scope.]
     -   **[Workstream 2]** (`P50: <Xw> / P90: <Yw>`): [Deliverable scope.]
--   **Uncertainty & `P50`–`P90` Range Drivers**: [Why the range is narrow or
+-   **Uncertainty & `P50`-`P90` Range Drivers**: [Why the range is narrow or
     wide, and which assumptions carry the most schedule risk.]
 
 ### 3.3 M3: [Parallel Workstream] *(Bug: TBD after approval)*
 
 -   **High-Level Workstreams & Deliverables**:
     -   **[Workstream 1]** (`P50: <Xw> / P90: <Yw>`): [Deliverable scope.]
--   **Uncertainty & `P50`–`P90` Range Drivers**: [Why the range is narrow or
+-   **Uncertainty & `P50`-`P90` Range Drivers**: [Why the range is narrow or
     wide.]
 
 ### 3.4 M4: [Rollout, Docs & Closeout] *(Bug: TBD after approval)*
@@ -183,7 +183,7 @@ Milestone (Link Bug After Approval) | Owner(s) | Dependencies | Effort Range (`P
     -   **[Optional Polish After Launch]** (`P50: <Xw> / P90: <Yw>`): [Optional
         follow-up improvements listed in Section 4.2 that can be cut or deferred
         if needed.]
--   **Uncertainty & `P50`–`P90` Range Drivers**: [e.g., Release freezes,
+-   **Uncertainty & `P50`-`P90` Range Drivers**: [e.g., Release freezes,
     backfill duration, or prod tail-latency tuning during ramp.]
 
 ## 4. External Dependencies, Schedule Risks & De-Scoping Levers
@@ -214,7 +214,7 @@ Dependency / Partner Team | Blocks Milestone | Need-By Date | Status & Tracking 
 > 1.3) or non-essential post-launch items can be cut first if unexpected
 > complexity or interrupts push work past the `P90` bound.
 
--   **Primary Schedule Risks**: [Top 1–2 events most likely to push the project
+-   **Primary Schedule Risks**: [Top 1-2 events most likely to push the project
     past its `P90` bound (e.g., unexpected legacy data issues during M2
     backfill).]
 -   **De-Scoping Lever 1 (First Cut to Protect `P90` Date)**: [Which

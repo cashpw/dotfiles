@@ -358,8 +358,8 @@ passing only the task contract, `scratch/goal.md` constraints,
 
 #### Stopping based on severity (P0-P3)
 
--   P0 (blocker): happy-path or common breakage, crash, data loss, security
-    flaw, or build and test failure.
+-   P0 (blocker): happy-path or common breakage, crash, deadlock, data loss,
+    security flaw, or build and test failure.
 -   P1 (major): reachable silent bug, resource leak, contract break, or missing
     coverage on complex branching.
 -   P2 (minor): non-blocking edge case or doc drift; keep optional notes brief

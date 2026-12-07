@@ -18,10 +18,9 @@ collision-free, compact, and defensively structured.
 -   Require explicit enums with an `UNSPECIFIED = 0` variant instead of
     ambiguous schema defaults or optional booleans where an omitted field
     silently triggers an implicit policy choice.
--   Prefer clear fields whose names include units in configuration schemas (for
-    example: `timeout_minutes: 5` instead of `300`).
--   Require explicit unit suffixes (`_meters`, `_ms`, `_bytes`, `_degrees`) on
-    scalar numeric fields in schemas and configuration contracts to prevent
+-   Require explicit unit suffixes (`_meters`, `_ms`, `_bytes`, `_degrees`, or
+    `_minutes`, for example: `timeout_minutes: 5` instead of `300`) on scalar
+    numeric fields in schemas and configuration contracts to prevent
     unit-swapping defects.
 -   Prefix all enum variants with the enclosing enum type name (for example:
     `enum LaneScore { LANE_SCORE_UNSPECIFIED = 0; LANE_SCORE_LOW = 1; }`) to

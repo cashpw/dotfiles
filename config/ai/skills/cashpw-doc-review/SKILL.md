@@ -24,7 +24,7 @@ alignment with its canonical template.
     `~/.config/ai/prompts/writing_style.md` and the matching audience guide
     (loading the exact `>` prompt criteria for each section):
     -   Human docs: `~/.config/ai/prompts/writing/docs.md`
-    -   `project-plan.md` or leadership approvers:
+    -   `project-plan.md`, `retrospective.md`, or leadership approvers:
         `~/.config/ai/prompts/writing/non-technical.md`
     -   `ai-spec.md`: `~/.config/ai/prompts/writing/for-agents.md`
 3.  Dispatch a separate subagent (`TypeName: "self"`, `Role: "Critic"`,

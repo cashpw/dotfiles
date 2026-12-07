@@ -1,6 +1,6 @@
 # [Project Name]: Retrospective
 
-> Keep this document to 1–2 pages. Like the other documents in this series, each
+> Keep this document to 1-2 pages. Like the other documents in this series, each
 > doc reflects what was true at the time it was written. Rather than going back
 > and rewriting the Design Document or Project Plan after the project finishes,
 > use this retrospective to record what actually happened: whether we solved the
@@ -102,12 +102,12 @@ For earlier context, see the [Problem Statement](link-to-problem-statement),
 > milestone), and note what drove any major differences.
 
 <!-- mdformat off(reason: standard GFM table rendering in Critique and Code Search) -->
-Milestone Bug | Planned Effort (P50-P90) | Planned Window (P50-P90) | Actual Window (Start – Close) | Actual Effort & Why It Differed
+Milestone Bug | Planned Effort (P50-P90) | Planned Window (P50-P90) | Actual Window (Start - Close) | Actual Effort & Why It Differed
 :------------ | :--------------------------- | :--------------------------- | :---------------------------- | :------------------------------
-**[M1: Core Foundation](http://b/MILESTONE_BUG_ID)** | <Xw – Yw> | <Start Date – End Date> | <Start Date – End Date> | <Actual SWE-weeks & why it landed near P50 or differed>
-**[M2: Feature Integration](http://b/MILESTONE_BUG_ID)** | <Xw – Yw> | <Start Date – End Date> | <Start Date – End Date> | <Actual SWE-weeks & what drove any slip or speedup>
-**[M3: Closeout](http://b/MILESTONE_BUG_ID)** | <Xw – Yw> | <Start Date – End Date> | <Start Date – End Date> | <Actual SWE-weeks through retro completion>
-**Total Project** | **<Total Xw – Yw>** | **<Planned Window>** | **<Actual Window>** | <Summary of overall staffing & velocity vs. plan>
+**[M1: Core Foundation](http://b/MILESTONE_BUG_ID)** | <Xw - Yw> | <Start Date - End Date> | <Start Date - End Date> | <Actual SWE-weeks & why it landed near P50 or differed>
+**[M2: Feature Integration](http://b/MILESTONE_BUG_ID)** | <Xw - Yw> | <Start Date - End Date> | <Start Date - End Date> | <Actual SWE-weeks & what drove any slip or speedup>
+**[M3: Closeout](http://b/MILESTONE_BUG_ID)** | <Xw - Yw> | <Start Date - End Date> | <Start Date - End Date> | <Actual SWE-weeks through retro completion>
+**Total Project** | **<Total Xw - Yw>** | **<Planned Window>** | **<Actual Window>** | <Summary of overall staffing & velocity vs. plan>
 <!-- mdformat on -->
 
 ### 3.2 Incomplete Work & Bug Hygiene
@@ -129,13 +129,13 @@ Milestone Bug | Planned Effort (P50-P90) | Planned Window (P50-P90) | Actual Win
 
 ### 4.1 What Went Well
 
-> List 1–3 concrete practices, tools, or workflows worth repeating on the next
+> List 1-3 concrete practices, tools, or workflows worth repeating on the next
 > project (for example, an early prototype that caught a bad schema, or
 > milestone slicing that let us ship early value).
 
 ### 4.2 What Slowed Us Down
 
-> List 1–3 bottlenecks that hurt velocity (such as cross-team review latency,
+> List 1-3 bottlenecks that hurt velocity (such as cross-team review latency,
 > quota lead times, bad capacity assumptions, or missing test tooling) and state
 > how you will adjust P50-P90 estimates on future Project Plans as a result.
 

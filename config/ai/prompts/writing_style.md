@@ -25,8 +25,8 @@ Evidence, candor, and labels:
     compaction summaries:
     -   Keep facts from distinct sources, files, or PRs in separate clauses
         instead of merging them into one parenthetical.
-    -   Describe bugs neutrally (skip "noise", "trivial", "harmless") while
-        staying decisive on designs.
+    -   Describe bugs neutrally (skip "noise", "trivial", "harmless", "benign",
+        "safe to ignore") while staying decisive on designs.
     -   Say each point once with exact IDs and inline decisive counts, moving
         bulk lists to appendices or `<details>`.
 -   Use plain, self-explanatory labels (for example: Option 1: Dual-write) over
