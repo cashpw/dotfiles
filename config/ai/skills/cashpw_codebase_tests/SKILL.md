@@ -40,7 +40,7 @@ risk judgments anchor on verified journeys and contracts.
     `~/.config/ai/skills/cashpw_codebase_map/SKILL.md`) at the coordinator level
     when no valid map exists yet, update `scratch/goal.md` and
     `scratch/state.md` for test auditing, and proceed to Step 2 without a
-    separate map-only chat summary.
+    separate chat summary covering only the map.
 
 ## Step 2: orchestrate test audit via cashpw-lead
 
@@ -60,7 +60,7 @@ paths under `{skill_dir}/references/...` to spawned subagents.
     `TypeName: "self"` `Reader` subagent in leaf mode) over test manifests, CI
     configs, and VCS history:
     -   Gather test tags, skip or flaky markers, timeout tiers, CI workflow
-        inclusion, flake-tracker stability data (when available), build-vs-run
+        inclusion, flake-tracker stability data (when available), build vs. run
         timing, and recent bug-fix or revert commit diffstats (running
         build-tool queries serially per workspace and marking unavailable CI
         history `Unverified` per the rubric).
@@ -76,9 +76,9 @@ paths under `{skill_dir}/references/...` to spawned subagents.
         ([Test Health Rubric](references/test-health-rubric.md)).
 -   Use 1 `Critic` for a small single-package target, or split larger trees
     across 2-3 parallel `Critic` lenses:
-    -   Critical journey, irreversible seam, and bug-escape coverage.
-    -   Assertion strength, brittle implementation-coupled tests, fixtures, and
-        determinism.
+    -   Coverage for critical journeys, irreversible seams, and escaped bugs.
+    -   Assertion strength, brittle tests coupled to the implementation,
+        fixtures, and determinism.
     -   Inner-loop speed, test exclusion tags, CI inclusion, and flake drag.
 
 ## Step 3: synthesize, ground fixes, and deliver

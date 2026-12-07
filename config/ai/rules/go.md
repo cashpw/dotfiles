@@ -59,9 +59,9 @@ description: >-
     `time.Sleep`.
 -   Verify error semantics with `errors.Is`, `errors.As`, or `wantErr bool`
     instead of matching `err.Error()` substrings:
-    -   Reserve string checks for documented own-package message properties
-        rather than external package error wording, and use `wantErr bool`
-        directly instead of introducing test-only sentinels.
+    -   Reserve string checks for documented properties of messages from your
+        own package rather than external package error wording, and use
+        `wantErr bool` directly instead of introducing test-only sentinels.
 
 ## Pattern contrasts (Bad and Good)
 

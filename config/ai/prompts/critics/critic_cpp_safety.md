@@ -55,7 +55,7 @@ rules that go beyond standard repository readability profiles.
 
 -   Flag bitmasks or bit-twiddling when standard comparisons (`<`, `<=`, `==`)
     or range checks suffice.
--   Flag boolean-to-integer arithmetic coercion (for example:
+-   Flag coercing booleans to integers in arithmetic (for example:
     `count += (x > y)`) and require explicit `if` statements instead.
 -   Flag comma-operator (`,`) sequencing of statements or side effects.
 -   Flag ternary operators (`?:`) used for side effects or nested inside another

@@ -49,9 +49,9 @@ questions or drafting content.
     Section 4).
 -   Wait for explicit Human Lead approval before writing to or modifying the
     target Markdown file or closing or updating tracker issues.
--   Highlight missing production metrics, actual SWE-week effort, or scope-cut
-    reasons clearly with `<TODO: ...>` or `[NEEDS HUMAN INPUT: ...]` and ask the
-    Human Lead instead of guessing.
+-   Highlight missing production metrics, actual SWE-week effort, or reasons for
+    scope cuts clearly with `<TODO: ...>` or `[NEEDS HUMAN INPUT: ...]` and ask
+    the Human Lead instead of guessing.
 
 ## Constraints
 
@@ -64,9 +64,9 @@ questions or drafting content.
 -   Factor in the Project Plan's staffing and blackout assumptions or ask the
     Human Lead to confirm actual SWE-weeks instead of assuming elapsed calendar
     weeks equal Actual Effort.
--   Instruct mining subagents to focus on milestone summary comments,
-    design-divergence notes, and rollbacks rather than reading every minor lint
-    or test change.
+-   Instruct mining subagents to focus on milestone summary comments, notes on
+    design divergences, and rollbacks rather than reading every minor lint or
+    test change.
 -   Follow `~/.config/ai/prompts/writing/docs.md` and
     `~/.config/ai/prompts/writing/non-technical.md` throughout the draft.
 
@@ -79,7 +79,7 @@ questions or drafting content.
 -   Surface all still-open child milestone or task issues in Section 3.2
     (Incomplete Work & Bug Hygiene) and Section 4.3 (Remaining Follow-Up Bugs)
     so the Human Lead can decide which to mark `Obsolete` and which to track as
-    post-closeout follow-up issues (such as post-soak flag or dead-code
+    follow-up issues after closeout (such as post-soak flag or dead-code
     deletion).
 
 ## Execution steps

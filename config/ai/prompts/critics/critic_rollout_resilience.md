@@ -11,8 +11,8 @@ unintended production diffs.
 
 ## Review deferral
 
--   Defer silent poison-default returns and pure refactoring behavioral parity
-    to correctness review.
+-   Defer returns that silently substitute a bogus default and pure refactoring
+    behavioral parity to correctness review.
 -   Defer commit description quality to docs and VCS review.
 -   Defer test scenario ledgers and unit test quality to testing review.
 
@@ -38,11 +38,11 @@ unintended production diffs.
 
 ## Error handling and observability
 
--   Verify that client-actionable errors (malformed payloads, missing records,
-    invalid preconditions) return canonical non-retryable 4xx status codes
-    (`INVALID_ARGUMENT`, `NOT_FOUND`, `FAILED_PRECONDITION`), reserving 5xx
-    codes (`INTERNAL`, `UNAVAILABLE`) for transient infrastructure failures to
-    prevent retry storms.
+-   Verify that errors the client can act on (malformed payloads, missing
+    records, invalid preconditions) return canonical non-retryable 4xx status
+    codes (`INVALID_ARGUMENT`, `NOT_FOUND`, `FAILED_PRECONDITION`), reserving
+    5xx codes (`INTERNAL`, `UNAVAILABLE`) for transient infrastructure failures
+    to prevent retry storms.
 -   Verify that emergency bypasses, fallback fetchers, and degraded execution
     paths record full telemetry, counters, and monitoring metrics instead of
     skipping instrumentation.

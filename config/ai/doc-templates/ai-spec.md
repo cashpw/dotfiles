@@ -41,12 +41,12 @@
 
 ## 2. Verified Starting Target Manifest (Minimum Floor)
 
-> **Discovery mandate**: Treat this table as a `HEAD`-verified **starting
-> floor**, not a closed file list. Downstream agents must inspect current
-> callers (code search) and expand affected targets via bounded reverse
-> dependencies before editing (narrow paths explicitly only when slicing small
-> stacked PRs). Anchor pointers with symbol names or `#<heading>` anchors, never
-> bare line numbers.
+> **Discovery mandate**: Treat this table as a **starting floor** verified at
+> `HEAD`, not a closed file list. Downstream agents must inspect current callers
+> (code search) and expand affected targets via bounded reverse dependencies
+> before editing (narrow paths explicitly only when slicing small stacked PRs).
+> Anchor pointers with symbol names or `#<heading>` anchors, never bare line
+> numbers.
 
 <!-- disableFinding(LINE_OVER_80) -->
 

@@ -5,16 +5,17 @@ Apply this rubric when running as a `Critic` or synthesizing
 on critical paths before production, and giving humans and autonomous agents a
 fast, trustworthy local oracle. Stay silent on healthy areas.
 
-## 1. Journey and bug-escape coverage
+## 1. Coverage for journeys and escaped bugs
 
 ### Critical journeys and regression guardrails
 
 -   Cross-check each critical journey, external contract, and high-stakes seam
     in `codebase-map.md` against actual test assertions so unguarded behavior
     stands out beyond mere line execution:
-    -   Prioritize irreversible or high-blast-radius seams (for example: serving
-        ranking or routing logic, wire and schema parsers, ACL or privacy
-        checks, destructive mutations, and agent shell or tool boundaries).
+    -   Prioritize irreversible seams or seams with a large blast radius (for
+        example: serving ranking or routing logic, wire and schema parsers, ACL
+        or privacy checks, destructive mutations, and agent shell or tool
+        boundaries).
 -   Inspect recent rollback, revert, and bug-fix commits from recon to see
     whether fixes landed with durable regression tests:
     -   Flag components with repeat production fixes and no regression tests,
@@ -34,7 +35,7 @@ fast, trustworthy local oracle. Stay silent on healthy areas.
         mocks can quietly drift from live backends.
     -   Check whether parsers, codecs, normalizers, state machines, or optimized
         refactors pair example tests with round-trip, idempotency, conservation,
-        or reference-oracle property checks.
+        or property checks against a reference oracle.
     -   Verify deterministic orchestration, state transitions, and
         prompt-building logic in agent and developer-tooling repos sit behind
         faked CLI, subprocess, or LLM seams rather than relying only on live
@@ -123,11 +124,11 @@ fast, trustworthy local oracle. Stay silent on healthy areas.
     -   Flag directories where the only meaningful checks require long timeouts,
         external network access, or live backend fixtures.
 
-## 4. Prioritization and silence-first discipline
+## 4. Prioritization and discipline for defaulting to silence
 
 -   Weight findings by churn, stakes, and blast radius: rank missing guardrails
     on high-churn or irreversible paths and inner-loop drag on active packages
-    above ugly-but-stable tests on dormant code (route those to `Leave Alone`).
+    above ugly but stable tests on dormant code (route those to `Leave Alone`).
 -   Verify tag suppressions, assertion gaps, and fixture coupling directly in
     source and build manifests rather than guessing from target names or map
     prose.

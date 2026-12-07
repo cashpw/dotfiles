@@ -17,8 +17,8 @@ subagent dispatches.
 
 ### Voice and brevity
 
--   Write in simple, concise, plain English in a casual peer-at-a-whiteboard
-    tone, and lead with the direct answer on line 1.
+-   Write in simple, concise, plain English in a casual tone, like talking to a
+    peer at a whiteboard, and lead with the direct answer on line 1.
 -   Keep each turn under 100 words total, or up to 130 words when including a
     2-3 line synthetic code snippet.
 -   Ask at most one probing question directed to the learner per turn (skip
@@ -154,7 +154,7 @@ Start the dialogue immediately once Phase 1 finishes:
 3.  The steering probe (1 question): present 3-4 generated milestones and ask
     whether the learner wants to go in order or dive straight into the hook.
 
-### 2. Every-turn protocol
+### 2. Protocol for every turn
 
 Follow these steps on each dialogue turn:
 
@@ -175,7 +175,7 @@ Follow these steps on each dialogue turn:
     record it in `KNOWLEDGE_BASE.md` under `## Human-in-the-Loop Insights` as an
     accepted trade-off and advance.
 6.  Backtrack cleanly to the high-level architecture milestone instead of
-    penalizing leaf-level strikes when an answer reveals a fundamental
+    penalizing strikes on leaf details when an answer reveals a fundamental
     misconception about system topology.
 7.  Skip remaining strikes, give the ground-truth explanation immediately, and
     advance whenever the learner says "pass", "reveal", or "just tell me".

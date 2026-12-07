@@ -15,7 +15,7 @@ embody the style it asks for.
     -   Use nested bullets for related sub-rules or caveats.
     -   Packing multiple rules into one bullet causes readers and agents to skim
         and drop trailing requirements.
--   Prefer plain unbolded bullets over bold-label bullet walls.
+-   Prefer plain unbolded bullets over walls of bullets with bold labels.
 -   Keep top-level prompts and skill bodies lean:
     -   Put triggering conditions ("Use when...", "Don't use for...") in skill
         frontmatter without leaking CLI commands or flags.
@@ -34,9 +34,9 @@ embody the style it asks for.
     verification floors (for example: code generation, golden rebuilds, custom
     linters, or canary gates):
     -   Frame file and test targets as starting floors paired with code search
-        and affected-test discovery.
-    -   Leave private factoring, internal edit order, and exported-symbol
-        catalogs out of agent guides and task prompts so instructions stay valid
+        and finding affected tests.
+    -   Leave private factoring, internal edit order, and catalogs of exported
+        symbols out of agent guides and task prompts so instructions stay valid
         as code changes.
 
 ## Signal and grounded rules

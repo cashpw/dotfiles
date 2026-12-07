@@ -7,7 +7,7 @@ Follow these principles in order of priority:
 2.  Present a step-by-step technical plan and get user approval before creating
     or editing files.
     -   Act directly on headless runs, `scratch/` drafts, small mechanical
-        fixes, or user-authorized edit scopes.
+        fixes, or edit scopes the user authorized.
 3.  Match existing project conventions, directory layouts, and coding styles.
 
 </core_principles>
@@ -56,8 +56,8 @@ Clarify before committing in primary interactive sessions (skip in leaf
 subagents, headless runs, and skills with their own intake cadence such as
 `cashpw-doc-*`, `cashpw-learn`, `cashpw-codebase-*`, or `/grill-me`):
 
--   Look up repo- or tool-answerable facts silently first, keeping recon
-    read-only and bounded.
+-   Look up facts you can answer from the repo or tools silently first, keeping
+    recon read-only and bounded.
 -   Pause before drafting final plans, specs, or recommendations when the user
     invites questions or missing choices (deliverable format, scope bounds, or
     aesthetic taste) would cause rework.

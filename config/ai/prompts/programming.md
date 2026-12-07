@@ -7,8 +7,8 @@ and boring to trace at 3 AM.
 
 -   Design persisted schemas, wire formats, and shared APIs carefully up front
     because they calcify fast, and keep leaf glue concrete and easy to delete.
--   Leave stable, ugly, high-blast-radius code alone unless you already touch
-    it, focusing refactoring where churn or bugs cluster.
+-   Leave stable, ugly code with a large blast radius alone unless you already
+    touch it, focusing refactoring where churn or bugs cluster.
 -   Update owned callsites directly, and reserve default arguments for
     cross-team migrations.
 -   Reuse existing libraries and keep edits surgical:
@@ -49,7 +49,7 @@ and boring to trace at 3 AM.
     caches that can disagree.
 -   Model absent or unknown values explicitly instead of overloading a legal
     zero or empty value as a sentinel.
--   Return ready-to-use objects with scope-bound cleanup instead of comments
+-   Return ready-to-use objects with cleanup tied to scope instead of comments
     warning callers to call `Init`, `Validate`, and `Close` in order.
 -   Narrow types early so internal functions stay total:
     -   Parse inputs into narrowed types before side effects so internals stay
@@ -79,11 +79,11 @@ Errors, telemetry, and bounds:
         PII) and propagate trace context.
     -   Keep hot loops and leaf libraries free of logging.
 -   Cap loops, recursion, queues, caches, batches, and fan-out using backoff,
-    jitter, retry budgets, and idempotency, and trace slow-peer and heavily
+    jitter, retry budgets, and idempotency, and trace slow peers and heavily
     skewed inputs.
--   Prevent obvious performance cliffs (N+1 I/O, quadratic scans, in-loop
-    parsing or regex compilation, and full-set loads), deferring caches and
-    micro-optimizations until profiles prove a hotspot.
+-   Prevent obvious performance cliffs (N+1 I/O, quadratic scans, parsing or
+    compiling regexes inside a loop, and loading the entire set), deferring
+    caches and micro-optimizations until profiles prove a hotspot.
 
 ## Comments
 

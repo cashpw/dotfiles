@@ -1,16 +1,17 @@
 ---
 name: cashpw-codebase-cleanup
 description: >-
-  Audits a directory to build a caller-verified deletion and unwind hit list
-  using cashpw-lead. Use when sweeping for dead code, stale flags, deprecated
-  protos, unused build dependencies, or orphaned testdata. Don't use for
-  architecture critique, single-commit dependency cleanup, or direct deletion.
+  Audits a directory to build a deletion and unwind hit list verified against
+  callers using cashpw-lead. Use when sweeping for dead code, stale flags,
+  deprecated protos, unused build dependencies, or orphaned testdata. Don't use
+  for architecture critique, single-commit dependency cleanup, or direct
+  deletion.
 ---
 
 # Codebase cleanup
 
 Audit a target directory for safe subtraction and unwinds based on a verified
-system map, then write a dependency-ordered hit list to
+system map, then write a hit list ordered by dependency to
 `<appDataDir>/brain/<conversation-id>/codebase-cleanup.md`. Stay read-only so
 owners can review caller proof and rollout order before any code or config edits
 land.
@@ -42,8 +43,8 @@ know the directory's entry points, intended role, and live wiring first.
 -   Run the codebase map skill (`cashpw-codebase-map`,
     `~/.config/ai/skills/cashpw_codebase_map/SKILL.md`) at the coordinator level
     when no fresh map exists, update `scratch/goal.md` and `scratch/state.md`
-    for cleanup, and continue to Step 2 without a separate map-only chat
-    summary.
+    for cleanup, and continue to Step 2 without a separate chat summary covering
+    only the map.
 
 ## Step 2: orchestrate liveness recon via cashpw-lead
 
@@ -81,7 +82,7 @@ the directory containing this `SKILL.md` and pass concrete absolute paths under
 
 ## Step 3: verify safety, order dependencies, and deliver
 
-Consolidate subagent reports into a deduplicated, dependency-ordered hit list
+Consolidate subagent reports into a deduplicated hit list ordered by dependency
 where every candidate carries explicit verification proof.
 
 ### Safety gate and artifact structure
@@ -98,10 +99,11 @@ where every candidate carries explicit verification proof.
 -   Start with a concise executive summary stating rough reclaimable surface
     (targets, flags, branches, dependencies), highest-leverage unwinds, and
     categories confirmed clean.
--   Present the dependency-ordered hit list grouped into the three risk buckets
-    defined in Cleanup and Liveness Rubric Section 4 (`Safe 1-Commit Delete`,
-    `Flag / Migration Unwind`, and `Needs Caller Check / Owner Sign-off`),
-    skipping empty buckets and staying silent on clean areas.
+-   Present the hit list ordered by dependency grouped into the three risk
+    buckets defined in Cleanup and Liveness Rubric Section 4
+    (`Safe 1-Commit Delete`, `Flag / Migration Unwind`, and
+    `Needs Caller Check / Owner Sign-off`), skipping empty buckets and staying
+    silent on clean areas.
 
 ### Triage routing and delivery
 

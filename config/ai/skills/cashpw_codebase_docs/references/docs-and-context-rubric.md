@@ -4,7 +4,7 @@ Apply this rubric when running as a `Critic` or synthesizing `codebase-docs.md`.
 Focus on inaccuracies, missing invariants, and context bloat that cause wrong
 edits, failed commands, or wasted attention.
 
-## 1. Code-vs-doc truth drift
+## 1. Drift between code and docs
 
 Verify written claims against implementation bodies, build manifests, and live
 wiring rather than cross-checking one doc against another.
@@ -30,8 +30,8 @@ wiring rather than cross-checking one doc against another.
         skills) and 1-hop helper scripts they cite, flag commands that break
         unattended agent runs (for example: writing temp files inside the repo
         working tree or requiring interactive prompts).
-    -   Leave valid human-targeted build and test examples in `README.md` and
-        `docs/` alone when the targets and flags still work.
+    -   Leave valid build and test examples written for humans in `README.md`
+        and `docs/` alone when the targets and flags still work.
 
 ### Links, freshness, and sync comments
 
@@ -119,7 +119,7 @@ for auto-loaded agent instruction files.
         of guardrails and signposts, and inline comments for local invariants.
     -   Leave Markdown formatting and lint nits to formatters and doc linters.
 
-## 4. Evidence discipline and silence-first bar
+## 4. Evidence discipline and bar for defaulting to silence
 
 -   Prove every drift claim with two citations: pair the exact doc or comment
     quote and path with the contradicting source symbol, build target, schema

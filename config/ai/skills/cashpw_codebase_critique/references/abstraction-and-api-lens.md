@@ -7,8 +7,8 @@ and stay silent when clean.
 
 ## Ripple, indirection, and unification balance
 
--   Run a change-ripple check by picking one plausible format, schema, or policy
-    shift and counting co-changing modules:
+-   Check how a change ripples across modules by picking one plausible format,
+    schema, or policy shift and counting co-changing modules:
     -   Flag wide ripples that expose duplicated internal knowledge leaking
         across boundaries.
 -   Trace the call chain needed to reach concrete data or real work:
@@ -27,7 +27,7 @@ and stay silent when clean.
     -   Flag overdue unification where multiple callers duplicate identical,
         non-trivial protocol boilerplate that must evolve together and risks
         subtle bug drift.
--   Inspect deletion seams and wire-vs-storage coupling:
+-   Inspect deletion seams and coupling between wire and storage schemas:
     -   Flag experiments or V2 migrations scattered across conditional branches
         instead of isolated behind one dispatch seam where V1 deletes cleanly.
     -   Flag wire and storage types shared solely to avoid duplication, binding
@@ -42,10 +42,10 @@ and stay silent when clean.
         policy, time, and execution order inside a generic mechanism where
         fewer, simpler general-purpose primitives would shrink the interface.
     -   Flag stable, objectively specifiable solvers buried inside volatile
-        product-policy framework callbacks, constructors taking per-call work or
-        methods taking lifetime collaborators, and APIs mirroring narrow
-        transient requirements or catch-all bags instead of the slow-moving core
-        domain noun.
+        framework callbacks carrying product policy, constructors taking
+        per-call work or methods taking lifetime collaborators, and APIs
+        mirroring narrow transient requirements or catch-all bags instead of the
+        slow-moving core domain noun.
 -   Spot chained delegate calls and tightly coupled helper pairs:
     -   Flag chained delegate calls (`a.getB().doThing(...)`) where callers
         reach through an intermediary instead of hiding the delegate on a
@@ -78,8 +78,8 @@ and stay silent when clean.
     -   Flag test-only public setters and hooks where narrow constructors or
         package-internal test seams belong.
 -   Flag APIs relying on implicit temporal or lock coupling: undocumented call
-    ordering (`Prepare`, `Validate`, `Commit`), caller-held external locks, or
-    parallel containers kept in sync by hand.
+    ordering (`Prepare`, `Validate`, `Commit`), external locks held by the
+    caller, or parallel containers kept in sync by hand.
 -   Enforce clear ownership, identity, and value boundaries:
     -   Flag ambiguous ownership, thread-safety, or hidden staleness semantics
         on returned pointers, slices, or cached handles.
@@ -103,10 +103,10 @@ and stay silent when clean.
         boundaries.
 -   Check mutable resource contracts, pagination, and partial updates:
     -   Flag mutable fields edited by both client and server (missing
-        `OUTPUT_ONLY effective_*` or `reconciling`), client-writable lifecycle
-        `state` lacking transition verbs, multivariate `bool` flag soup instead
-        of `*_UNSPECIFIED = 0` enums, and multi-axis enums conflating state,
-        actor, or reason.
+        `OUTPUT_ONLY effective_*` or `reconciling`), lifecycle `state` that
+        clients can write without transition verbs, multivariate `bool` flag
+        soup instead of `*_UNSPECIFIED = 0` enums, and multi-axis enums
+        conflating state, actor, or reason.
     -   Flag retry tokens or transport metadata persisted in canonical state
         instead of kept on ephemeral transport events.
     -   Flag unbounded collection `List` APIs missing day-1 finite default

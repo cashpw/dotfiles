@@ -45,7 +45,8 @@ For full background and design details, see the
 > effort estimates into calendar dates:
 >
 > -   **On-Call & Operational Load**: Primary and secondary on-call shifts,
->     post-shift follow-up bugs, incident response, and routine upkeep.
+>     follow-up bugs after an on-call shift, incident response, and routine
+>     upkeep.
 > -   **Internal Events & Planning Cycles**: Fixit weeks, summits, team
 >     offsites, hackathons, Perf/promo cycles, and quarterly OKR planning.
 > -   **Time Off & Freezes**: Vacations, PTO, leave, company holidays, and
@@ -179,9 +180,9 @@ Milestone (Link Bug After Approval) | Owner(s) | Dependencies | Effort Range (`P
         [Finishing Design Document Section 6 docs, completing the project
         retrospective and team sharing, and filing tracked follow-up bugs for
         post-soak flag/dead-code removal.]
-    -   **[Nice-to-Have Post-Launch Polish]** (`P50: <Xw> / P90: <Yw>`):
-        [Optional follow-up improvements listed in Section 4.2 that can be cut
-        or deferred if needed.]
+    -   **[Optional Polish After Launch]** (`P50: <Xw> / P90: <Yw>`): [Optional
+        follow-up improvements listed in Section 4.2 that can be cut or deferred
+        if needed.]
 -   **Uncertainty & `P50`–`P90` Range Drivers**: [e.g., Release freezes,
     backfill duration, or prod tail-latency tuning during ramp.]
 

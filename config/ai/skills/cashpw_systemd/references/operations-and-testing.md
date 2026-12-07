@@ -5,11 +5,11 @@
 ### Isolated offline XDG verification
 
 `systemd-analyze verify` instantiates `@.service` templates with `test_instance`
-and checks `ExecStart=` executability even on host-gated units. When validating
-units on a host without target binaries or live unit links, stage `.timer` and
-`.service` files together under `"$tmp_dir/.config/systemd/user/"`, create
-`0755` stubs under `"$tmp_dir/.local/bin/"`, and require empty combined `2>&1`
-output:
+and checks `ExecStart=` executability even on units gated to specific hosts.
+When validating units on a host without target binaries or live unit links,
+stage `.timer` and `.service` files together under
+`"$tmp_dir/.config/systemd/user/"`, create `0755` stubs under
+`"$tmp_dir/.local/bin/"`, and require empty combined `2>&1` output:
 
 ```bash
 tmp_dir="$(mktemp -d)"

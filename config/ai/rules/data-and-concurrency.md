@@ -24,8 +24,8 @@ description: >-
 
 ### Canonical storage and schema evolution
 
--   Migrate persisted data at rest rather than adding read-time DAO `if`-shims
-    that break batch, deletion, data-export, and analytics readers.
+-   Migrate persisted data at rest rather than adding `if` shims in the DAO read
+    path that break batch, deletion, data-export, and analytics readers.
 -   Enforce invariants in schema (`CHECK` or foreign-key constraints) instead of
     comments, and set strict day-one payload limits and Read ACLs for eventual
     turndown.
@@ -42,8 +42,8 @@ description: >-
 -   Compound or salt partition keys where scale warrants if a table or stream
     leads with a monotonic timestamp, sequential ID, or celebrity key, avoiding
     single-shard hot spots.
--   Check secondary indexes for cross-partition scatter-gather fan-out when
-    queries filter on non-partition columns.
+-   Check secondary indexes for fan-out that scatters queries across partitions
+    when queries filter on non-partition columns.
 -   Derive secondary updates via transactions, an outbox, or reconciliation when
     writes touch a primary store alongside caches, indexes, or streams so
     partial failures cannot drift.
@@ -116,7 +116,7 @@ description: >-
 -   Tie every spawned worker to one owner, an explicit cancellation trigger, and
     a join barrier before teardown.
 -   Keep cancellation strictly top-down (caller to callee) and unified with
-    deadlines, avoiding self-cancel handles.
+    deadlines, avoiding handles that cancel themselves.
 -   Keep executor hops explicit and prefer lazy over eager asynchronous tasks.
 -   Snapshot or clear member state first and invoke callbacks last, because
     callbacks may re-enter or destroy the owner.

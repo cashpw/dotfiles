@@ -62,8 +62,8 @@ Name the condition in 1 plain sentence, then show the 2 short flat branches:
 ### Multiple questions in one message
 
 Answer under plain unbolded label lines (`Done`, `Blocked`, `Can start now`)
-with flat 1-item-per-line bullets, keeping each ticket's issue or PR link and
-blocker owner inline:
+using flat bullets with one item per line, keeping each ticket's issue or PR
+link and blocker owner inline:
 
 > The staging launch is done and the prod rollout is stuck.
 >

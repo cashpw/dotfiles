@@ -18,9 +18,9 @@ under `writing/for-agents.md`.
 
 Roles and backtick discipline:
 
--   Frame human docs around roles, boundaries, and failure modes so an
-    adjacent-team engineer follows the causal chain in 60 seconds without
-    package names.
+-   Frame human docs around roles, boundaries, and failure modes so an engineer
+    on an adjacent team follows the causal chain in 60 seconds without package
+    names.
 -   Re-read overviews skipping code identifiers; if the logic breaks, rewrite in
     plain words first.
 -   Backtick a code symbol only for three reasons:
@@ -36,7 +36,8 @@ Scope and common traps:
 -   Move file lists, private helpers, build wiring, and routine tests to an
     appendix, task tickets, or `ai-spec.md`.
 -   Avoid four common traps:
-    -   Discovery-order file narration (open with the verdict instead).
+    -   Narrating files in the order you discovered them (open with the verdict
+        instead).
     -   Kitchen-sink hedging (distill to the two or three load-bearing risks).
     -   Conflating build-time, control-plane, and runtime checks.
     -   Audience mismatch (use `writing/non-technical.md` for managers and
@@ -111,7 +112,7 @@ Headings, prose, lists, and wording:
     -   Keep each bullet to one idea rather than chaining parts with `"and"`,
         using nested bullets for related sub-ideas.
     -   Group lists of five or more items under short plain lead-ins.
-    -   Prefer plain unbolded bullets over bold-label bullet walls.
+    -   Prefer plain unbolded bullets over walls of bullets with bold labels.
 -   Keep terms plain and defined:
     -   Explain the what and the why in plain words instead of inventing
         shorthand phrases.
@@ -126,8 +127,8 @@ Evidence, footnotes, and doc sync:
         measurements (or mark unmeasured baselines `[UNVERIFIED]`).
     -   Put compact sets of related metrics in an immediate table with units
         once in headers, right-aligned numbers, and zero metric backticks.
-    -   Push bulk file manifests, corpus slices, and line-pinned links to a
-        bottom appendix.
+    -   Push bulk file manifests, corpus slices, and links pinned to line
+        numbers to a bottom appendix.
 -   Use unique `[^id]` footnotes selectively in Markdown-only docs for brief
     definitions and scope caveats:
     -   Keep each footnote to 1-3 sentences in a single paragraph with no nested
@@ -178,7 +179,7 @@ human team docs[^sample-scope]. See Appendix A for per-project counts and links.
 audited in Q4.
 ```
 
-### Example: plain bullets or connected prose over bold-label walls
+### Example: plain bullets or connected prose over walls of bullets with bold labels
 
 Bad:
 
@@ -256,14 +257,14 @@ Verification and cleanup:
 - Delete the legacy YAML fallback after updating deployment docs.
 ```
 
-### Example: claim-first prose and standalone links
+### Example: prose that leads with the claim and standalone links
 
 -   Bad (author lead-in): "Robert Heaton argues blog prose must survive without
     clicking links."
 -   Good (claim first): "Blog prose must survive without clicking links
     (Heaton)."
--   Bad (link-dependent text): "See 'this note' (linked) for why I keep rough
-    drafts off the blog."
+-   Bad (text that depends on clicking a link): "See 'this note' (linked) for
+    why I keep rough drafts off the blog."
 -   Good (standalone prose): "Most notes stay private by default, so rough
     drafts never leak onto the blog."
 
@@ -313,7 +314,7 @@ Structure, overview, and objectives:
 -   Keep objectives qualitative and free of solution mechanisms, stating the
     user or system outcome without naming files, tables, or implementation
     details:
-    -   Bad (mechanism-heavy objective): "Store user profiles in a 3-way
+    -   Bad (objective tied to a mechanism): "Store user profiles in a 3-way
         replicated SQL table keyed by `user_id`."
     -   Good (outcome-focused objective): "Serve user profile lookups under 5ms
         at p99 across regions while surviving a single-zone outage."

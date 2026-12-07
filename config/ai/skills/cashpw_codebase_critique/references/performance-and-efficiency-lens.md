@@ -16,7 +16,8 @@ and emit `"None"` when clean or on cold paths.
     agents) or unbounded memory growth:
     -   Emit `"None"` instead of flagging cold-path micro-optimizations.
 -   Keep primary findings inside `{target_dir}` and its boundary contracts:
-    -   Omit out-of-package 1-hop caller flaws or place them in Agent Details.
+    -   Omit flaws in direct callers outside the package or place them in Agent
+        Details.
 -   Tag every finding as either `Profile-Verified` or `Static Structural Cliff`:
     -   Use `Profile-Verified` when backed by supplied CPU or heap profiles,
         benchmarks, distributed traces, or load-test numbers.
@@ -34,10 +35,11 @@ and emit `"None"` when clean or on cold paths.
 
 -   Flag message deep-copies, re-parsing, and heavy client construction in hot
     loops:
-    -   Flag full protobuf copies (`CopyFrom`, by-value message passing),
-        serialize-then-parse round trips, or repeated regex, textproto, or
-        config parsing inside per-request or per-edge hot loops instead of const
-        references, views, or pre-parsed immutable snapshots.
+    -   Flag full protobuf copies (`CopyFrom`, by-value message passing), round
+        trips that serialize and immediately parse data again, or repeated
+        regex, textproto, or config parsing inside per-request or per-edge hot
+        loops instead of const references, views, or pre-parsed immutable
+        snapshots.
     -   Flag per-request construction of heavy reusable objects (such as RPC or
         database clients, network channels, or compiled `RE2` instances) inside
         serving handlers instead of sharing initialized instances across

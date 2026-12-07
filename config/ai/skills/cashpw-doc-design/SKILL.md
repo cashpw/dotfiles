@@ -69,16 +69,16 @@ or drafting content.
 
 ### Overview altitude and AI working specs
 
--   Distill Section 1 and 2.1 Overview (up to 1 page) around a qualitative,
-    mechanism-free Objective and the 2-3 load-bearing architectural tensions
-    (ownership, trust and failure boundaries, compatibility, and rollback
-    safety) in plain prose.
+-   Distill Section 1 and 2.1 Overview (up to 1 page) around a qualitative
+    Objective free of solution mechanisms and the 2-3 load-bearing architectural
+    tensions (ownership, trust and failure boundaries, compatibility, and
+    rollback safety) in plain prose.
 -   Summarize concrete changes (and how rules or components stay updated over
     time) in 2.1 Overview, and place trade-offs in Local Design Trade-Offs or
     Alternative Solutions.
 -   Include minimal boundary contract snippets only after plain prose is clear
     and only where the contract proves a boundary decision.
--   Move exhaustive modified-file manifests, secondary structs, build-target
+-   Move exhaustive manifests of modified files, secondary structs, build-target
     visibility wiring, and agent-execution steps out of human prose into a
     linked appendix or a separate `ai-spec.md`.
 -   Keep citations one-way: never link `ai-spec.md` back from this Design

@@ -63,9 +63,9 @@ understand the document from its text and linked references alone.
 -   Flag pompous jargon, invented shorthand, wordy multi-clause sentences,
     filler words (for example: "essentially", "simply"), and mechanical AI
     phrasing patterns per `writing_style.md`.
--   Flag bold-label bullet walls, multi-part "and" bullets, and inline colon or
-    `First/Second/Third` enumerations that belong in plain lists.
--   Run a 60-second cold-reader check on overviews to confirm that skipping
+-   Flag walls of bullets with bold labels, multi-part "and" bullets, and inline
+    colon or `First/Second/Third` enumerations that belong in plain lists.
+-   Run a 60-second check reading each overview cold to confirm that skipping
     inline code names leaves the plain causal chain intact.
 -   Verify every sentence earns its place.
 
@@ -91,7 +91,7 @@ understand the document from its text and linked references alone.
 
 Audit the document for underspecification, faulty assumptions, missing evidence,
 and unaddressed risks appropriate to its lifecycle stage, flagging any
-unanswered stage-appropriate question as a gap:
+unanswered question suited to that stage as a gap:
 
 1.  What problem are you trying to solve, and where is the verified baseline
     evidence?
@@ -148,7 +148,8 @@ downstream consumers.
 -   Verify milestones stay capped at 4-6 SWE-weeks with standalone value and
     P50-P90 effort and calendar bounds.
 -   Confirm staffing assumptions account for operational drag, a dedicated
-    closeout milestone exists, and pre-agreed de-scoping cut-lines are defined.
+    closeout milestone exists, and scope cut lines agreed in advance are
+    defined.
 
 #### Retrospective (`retrospective.md`)
 

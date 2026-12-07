@@ -32,9 +32,9 @@
 ### 1.1 Problem & Objective Summary
 
 > Briefly summarize what is broken, slow, or missing today, why it matters, and
-> a solution-free Objective (desired outcome and hard constraints without baking
-> in the chosen architecture) in 1 short paragraph, then link to the prior
-> documents.
+> an Objective free of solution details (desired outcome and hard constraints
+> without baking in the chosen architecture) in 1 short paragraph, then link to
+> the prior documents.
 
 For full background and prior evaluations, see the
 [Problem Statement](link-to-problem-statement) and
@@ -81,7 +81,7 @@ For full background and prior evaluations, see the
 > Specify which existing systems (such as Spanner, Colossus, Chubby, or Flume),
 > upstream callers, and downstream services or libraries you depend on, any
 > required QPS or hardware quota approvals, and high-level package ownership.
-> Move exhaustive modified-file inventories and BUILD visibility wiring to a
+> Move exhaustive inventories of modified files and BUILD visibility wiring to a
 > linked appendix doc/tab or a separate `ai-spec.md`.
 
 #### Key Public Contracts

@@ -48,9 +48,9 @@ cause.
 
 ### Inside the audited skill
 
--   Keep trigger boundaries, execution-track routing, primary workflow steps,
-    and high-frequency gotchas in `SKILL.md` so one read keeps the core loop in
-    working memory without mid-session re-reads.
+-   Keep trigger boundaries, routing across execution tracks, primary workflow
+    steps, and high-frequency gotchas in `SKILL.md` so one read keeps the core
+    loop in working memory without mid-session re-reads.
 -   Move detailed audit rubrics, protocol schemas, or conditional sub-workflows
     (for example: multi-commit stack handling or comment triage) into focused
     `references/*.md` files loaded only when that condition triggers, preserving

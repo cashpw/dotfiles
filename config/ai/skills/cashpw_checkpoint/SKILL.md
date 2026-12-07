@@ -143,9 +143,10 @@ Move retired files cleanly while leaving active inputs in place:
 
 ### Consolidating single owners
 
--   Resolve disagreements by trusting live tool-verified state over `goal.md`,
-    `goal.md` over `state.md`, and `state.md` over the compaction summary, and
-    surface irreconcilable scope conflicts to the user before editing plans.
+-   Resolve disagreements by trusting live state verified by tools over
+    `goal.md`, `goal.md` over `state.md`, and `state.md` over the compaction
+    summary, and surface irreconcilable scope conflicts to the user before
+    editing plans.
 -   Keep `goal.md` scannable on one screen (under ~12 KB) with the durable
     charter, verbatim user requests (link multi-KB verbatim prompts in
     `scratch/user-request.md` if needed), settled 80/20 cuts, and standing

@@ -4,9 +4,9 @@ Load alongside Critique Rubric when `codebase-map.md` shows storage, caches,
 RPCs, async queues, concurrency, locking, telemetry, or multi-step stateful
 workflows. Leave auth, RPC access control, privacy annotations, data retention,
 and PII checks to dedicated security and privacy reviews, and leave hot-path
-CPU, memory, cache-OOM, lock contention, and latency profiling cliffs to the
-Performance and Efficiency Lens. Report concrete failure paths grounded in
-source and emit `"None"` when clean.
+CPU, memory, cache out-of-memory failures, lock contention, and latency
+profiling cliffs to the Performance and Efficiency Lens. Report concrete failure
+paths grounded in source and emit `"None"` when clean.
 
 ## Storage economics, partitioning, and dataflow
 
@@ -29,8 +29,8 @@ source and emit `"None"` when clean.
     late stragglers corrupt event-time results, or stateful derived views that
     cannot be replayed deterministically from an authoritative log.
 -   Keep persisted storage canonical and bounded from day one:
-    -   Flag read-time DAO `if`-shims papering over unmigrated persisted rows
-        (silently breaking batch, analytics, and offline deletion or export
+    -   Flag `if` shims in the DAO read path papering over unmigrated persisted
+        rows (silently breaking batch, analytics, and offline deletion or export
         readers) instead of migrating data at rest.
     -   Flag invariants enforced only in comments instead of schema `CHECK` or
         foreign-key constraints, and missing day-1 payload size limits.
@@ -103,16 +103,16 @@ source and emit `"None"` when clean.
     -   Flag spawned background workers lacking a single owner, explicit
         cancellation trigger, and join barrier before teardown.
 -   Check cancellation propagation, executor hops, and callback safety:
-    -   Flag reverse or self-cancellation paths that break top-down
-        caller-to-callee cancellation and deadline propagation, leaving orphaned
-        work running after callers time out.
+    -   Flag reverse or self-cancellation paths that break top-down cancellation
+        and deadline propagation from caller to callee, leaving orphaned work
+        running after callers time out.
     -   Flag hidden thread-pool or executor hops that obscure where work runs or
         drop caller context.
     -   Flag eager background tasks started before work is needed when lazy
         execution avoids surprise side effects on errors.
     -   Flag user callbacks invoked before member state is cleared or
-        snapshotted, exposing re-entrancy or synchronous-destruction
-        use-after-free bugs.
+        snapshotted, exposing re-entrancy or use-after-free bugs caused by
+        synchronous destruction.
 -   Flag unbounded queues, batches, recursion, and concurrent fan-out lacking
     explicit caps, which exhaust workers or cause backpressure collapse under
     skewed input or slow dependencies.
@@ -125,8 +125,8 @@ source and emit `"None"` when clean.
     -   Flag metric labels containing high-cardinality IDs (for example: user,
         request, or entity IDs that create unbounded time-series cardinality and
         exhaust telemetry memory).
-    -   Flag split count and error metrics where a single `status`-labeled
-        counter simplifies error-rate queries.
+    -   Flag split count and error metrics where a single counter labeled by
+        `status` simplifies error-rate queries.
     -   Flag dropped trace context across async hops, which breaks end-to-end
         distributed traces.
     -   Flag leaf libraries logging `ERROR` alongside returned errors, which
@@ -141,5 +141,6 @@ source and emit `"None"` when clean.
         tags that block independent schema evolution.
     -   Flag rigid message shapes coupling internal code directly to storage
         layouts.
-    -   Flag read-decode-modify-reencode paths that drop unknown fields across
-        persisted records or message hops, breaking forward compatibility.
+    -   Flag paths that read, decode, modify, and re-encode records while
+        dropping unknown fields across persisted records or message hops,
+        breaking forward compatibility.

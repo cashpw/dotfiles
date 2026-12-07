@@ -41,7 +41,7 @@ analysis builds on verified facts instead of piecemeal reads.
     `~/.config/ai/skills/cashpw_codebase_map/SKILL.md`) at the coordinator level
     when no valid map exists yet, update `scratch/goal.md` and
     `scratch/state.md` for critique, and proceed to Step 2 without a separate
-    map-only chat summary.
+    chat summary covering only the map.
 
 ## Step 2: orchestrate critique via cashpw-lead
 
@@ -52,7 +52,8 @@ to the directory containing the `SKILL.md` you loaded, and pass concrete
 absolute paths under `{skill_dir}/references/...` to spawned subagents.
 
 Keep Wave-1 fan-out capped at 6 total `Critic`s by separating generalist
-critique from map-gated specialists so no critic carries irrelevant checklists.
+critique from specialists gated on the map so no critic carries irrelevant
+checklists.
 
 ### Subagent execution
 
@@ -127,7 +128,7 @@ End with a triage routing table classifying each top finding into one bucket:
 
 -   `Quick Kill`: low blast radius, clear 1-commit fix (issue tracker or direct
     patch).
--   `Redesign`: boundary, layer-collapse, or data-model shift
+-   `Redesign`: a boundary shift, a collapsed layer, or a data-model change
     (`cashpw-doc-problem` or `cashpw-doc-alternatives`).
 -   `Quarantine`: high blast radius, low churn (document the invariant and skip
     refactoring).
@@ -136,7 +137,7 @@ End with a triage routing table classifying each top finding into one bucket:
 
 -   Report `"None"` for clean activated lenses and well-placed essential
     complexity, skipping style nits instead of padding.
--   Place lower-priority items, bulk inventories, inactive-lens notes, and
+-   Place lower-priority items, bulk inventories, notes on inactive lenses, and
     unverified edges in dedicated bottom sections.
 -   Hand off agent-context gaps or stale docs to the codebase documentation
     audit skill (`cashpw-codebase-docs`,

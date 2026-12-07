@@ -42,7 +42,8 @@ description: >-
         teams on divergent invariants.
 -   Migrate data at rest, mint external IDs paired with Read ACLs, and refuse
     untyped string bags:
-    -   Read-time DAO `if`-shims break batch, export, and deletion readers.
+    -   `if` shims in the DAO read path break batch, export, and deletion
+        readers.
     -   Exposing database row IDs calcifies storage keys.
     -   Accepting untyped string bags turns opaque strings into hidden control
         flow.

@@ -30,7 +30,7 @@ compaction.
 
 -   `scratch/goal.md` holds the durable task charter and standing rules for the
     session:
-    -   Capture the outcome-level goal, definition of done, verbatim user
+    -   Capture the goal framed as an outcome, definition of done, verbatim user
         requests, and standing constraints.
     -   Pin mid-conversation scope, safety, or design constraints and settled
         80/20 cuts (for example: v1 vs. v2 or pivots) here or in the active plan
@@ -49,7 +49,7 @@ compaction.
         single summary line (for example: `- [x] M2 (#123): done`) while
         preserving notes, task IDs, and links for upcoming or overlapping
         milestones.
--   `scratch/notes-<topic>.md` holds topic- or domain-scoped deep notes when
+-   `scratch/notes-<topic>.md` holds deep notes scoped to a topic or domain when
     Q&A, file rankings, or contract deltas outgrow `scratch/state.md`:
     -   Split unrelated threads into separate `notes-*.md` files instead of
         crowding `scratch/state.md`.
@@ -86,7 +86,8 @@ compaction.
 
 ### Recovery after context compaction
 
-Pre-checkpoint `read_file` results and loaded skills are no longer in context:
+`read_file` results and loaded skills from before the checkpoint are no longer
+in context:
 
 -   Treat uncited summary claims as unverified priors, verify exact paths,
     flags, and IDs before acting, and research uncertain premises instead of

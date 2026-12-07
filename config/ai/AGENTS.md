@@ -1,7 +1,7 @@
 # AI prompts, rules, skills, and templates
 
-This directory (`config/ai/`) is the single personal-safe source of truth for
-executable prompts, rules, skills, and document templates.
+This directory (`config/ai/`) is the single source of truth for executable
+prompts, rules, skills, and document templates safe for personal dotfiles.
 
 ## Source of truth and modularity
 

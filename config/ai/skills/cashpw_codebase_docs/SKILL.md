@@ -40,7 +40,7 @@ verified behavior rather than partial reads.
     `~/.config/ai/skills/cashpw_codebase_map/SKILL.md`) at the coordinator level
     when no valid map exists yet, update `scratch/goal.md` and
     `scratch/state.md` for this audit, and move to Step 2 without a separate
-    map-only chat summary.
+    chat summary covering only the map.
 
 ## Step 2: orchestrate doc audit via cashpw-lead
 
@@ -113,7 +113,7 @@ follow-up routes cleanly to direct commits or an issue tracker:
     patterns agents keep copying, or undocumented trust and concurrency
     contracts.
 -   `Merge or Delete`: bloated or self-contradictory agent files, duplicate
-    conflicting docs, or syntax-narrating comments that spend agent context
+    conflicting docs, or comments that narrate syntax and spend agent context
     tokens without unique truth.
 -   `Leave Alone`: low-churn minor imperfections where maintenance cost exceeds
     risk.

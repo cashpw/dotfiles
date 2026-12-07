@@ -110,7 +110,7 @@ proof.
 
 ### Wire, registration, and reflection guards
 
--   Never place wire-transmitted or persisted schema fields or enum values in
+-   Never place schema fields or enum values sent over the wire or persisted in
     `Safe 1-Commit Delete` without proof that no live RPC peer, rollback binary,
     long-lived client, batch or analytics pipeline, or replay and historical
     database record still decodes that tag:
@@ -137,7 +137,7 @@ proof.
 -   Verify out-of-repo runtime entry points (`systemd` user timers or services,
     cron, agent hooks, dotfiles, or external automation) or route those tools
     and scripts to `Needs Caller Check / Owner Sign-off`.
--   Route repo-unreferenced telemetry counters to
+-   Route telemetry counters with no repo references to
     `Needs Caller Check / Owner Sign-off` because runtime counters can feed live
     dashboards, alerts, or ad-hoc queries outside the repository until verified
     or signed off by owners.

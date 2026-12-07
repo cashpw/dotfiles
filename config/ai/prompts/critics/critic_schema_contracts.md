@@ -10,7 +10,7 @@ collision-free, compact, and defensively structured.
 
 ## Review deferral
 
--   Defer runtime storage-query ID validation and upstream partial-failure
+-   Defer validating IDs in runtime storage queries and upstream partial-failure
     handling to correctness review.
 
 ## Field types, enums, and defaults
@@ -18,8 +18,8 @@ collision-free, compact, and defensively structured.
 -   Require explicit enums with an `UNSPECIFIED = 0` variant instead of
     ambiguous schema defaults or optional booleans where an omitted field
     silently triggers an implicit policy choice.
--   Prefer clear unit-explicit fields in configuration schemas (for example:
-    `timeout_minutes: 5` instead of `300`).
+-   Prefer clear fields whose names include units in configuration schemas (for
+    example: `timeout_minutes: 5` instead of `300`).
 -   Require explicit unit suffixes (`_meters`, `_ms`, `_bytes`, `_degrees`) on
     scalar numeric fields in schemas and configuration contracts to prevent
     unit-swapping defects.

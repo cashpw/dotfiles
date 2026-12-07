@@ -17,9 +17,9 @@ agent-only docs such as `ai-spec.md` (follow
 
 Run an inline check against the matching stage below instead of spawning
 subagents for short drafts (such as status updates, chat messages, or brief
-notes), single-stage requests, or leaf-mode subagent runs (when
-`<subagent_reminder>` or a leaf-mode instruction is present). Wait for user
-approval before overwriting an existing file on disk.
+notes), single-stage requests, or subagent runs in leaf mode (when
+`<subagent_reminder>` or an instruction to run in leaf mode is present). Wait
+for user approval before overwriting an existing file on disk.
 
 ## Workflow
 
@@ -142,8 +142,8 @@ Untrustworthy | State context or frame honestly as exploratory
 ### Modifiers, metaphors, and asides to cut
 
 -   Drop empty intensifiers (for example: replace "really very useful" with
-    "useful") while keeping truth-changing adverbs ("only", "nearly", "likely",
-    "temporarily").
+    "useful") while keeping adverbs that change a claim's meaning ("only",
+    "nearly", "likely", "temporarily").
 -   Cut dead metaphors and clichés (for example: "at the end of the day", "boil
     the ocean") while keeping load-bearing domain metaphors (for example: "blast
     radius", "head-of-line blocking").
@@ -152,8 +152,8 @@ Untrustworthy | State context or frame honestly as exploratory
 
 ### Voice and precision to preserve
 
--   Preserve candid voice, sentence-length rhythm, explicit uncertainty bounds
-    ("likely", "estimated", P50-P90), multi-factor causes, non-goals, headings,
-    code tokens, and links.
+-   Preserve candid voice, rhythm from varying sentence length, explicit
+    uncertainty bounds ("likely", "estimated", P50-P90), multi-factor causes,
+    non-goals, headings, code tokens, and links.
 -   Keep exact paths, flags, IDs, counts, dates, and versions untouched rather
     than dropping or rounding them.

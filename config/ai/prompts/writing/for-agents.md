@@ -17,8 +17,8 @@ working specs (`ai-spec.md`), and subagent or handoff briefs.
 Treat `AGENTS.md` and `GEMINI.md` as thin routing hubs rather than monolithic
 manuals:
 
--   Keep hubs well below the 24,000-byte per-file silent truncation limit (and
-    keep startup or personal hubs brief):
+-   Keep hubs well below the silent truncation limit of 24,000 bytes per file
+    (and keep startup or personal hubs brief):
     -   Hold only scope boundaries, copy-paste toolchain commands, non-inferable
         cross-file traps, and conditional spoke links in the hub.
 -   Route deep topic guidance to spokes instead of copying it into the hub:
@@ -26,7 +26,7 @@ manuals:
         runbooks in mixed-audience `docs/<topic>.md` pages (such as
         `docs/testing.md`) or `CONTRIBUTING.md` so humans and agents share one
         source of truth.
-    -   Put package-local traps in subdirectory `AGENTS.md` files.
+    -   Put traps local to one package in subdirectory `AGENTS.md` files.
     -   Put multi-step procedures, scripts, or checklists in reusable skills
         (`skills/*/SKILL.md`).
 -   Write conditional signposts rather than duplicated summaries:

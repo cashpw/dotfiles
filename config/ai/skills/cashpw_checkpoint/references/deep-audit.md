@@ -25,7 +25,7 @@ during a deep course-correction in `cashpw-checkpoint`, omitting clean sections.
 -   Compare real progress toward the goal against effort, review rounds, and
     workflow ceremony.
 -   Compare `scratch/state.md` and `scratch/notes-*.md` against active specs and
-    top-level user artifacts to catch dual-copy doc drift.
+    top-level user artifacts to catch drift between duplicated docs.
 -   Spot-check completed slices or drafts for cross-slice consistency so later
     work stays aligned with settled standards.
 

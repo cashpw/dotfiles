@@ -44,14 +44,14 @@ Evidence, candor, and labels:
     -   Vary sentence length so multi-clause arcs land against short, direct
         turns.
     -   Keep contractions ("I've", "it's"), semicolons, "(for example: ...)",
-        spoken-stress italics, apostrophe-s after an s ("Chris's"), and serial
-        commas where they clarify.
+        italics for spoken stress, apostrophe-s after an s ("Chris's"), and
+        serial commas where they clarify.
     -   Keep candid tone and load-bearing domain metaphors (for example: "blast
         radius", "head-of-line blocking").
 -   Cut mechanical AI phrasing and over-simplification traps:
-    -   Rewrite negative-contrast reframes ("not just X, it's Y"), dramatic
-        one-line closers, wooden "This + [noun]" openers, and textbook lecturing
-        on standard infrastructure.
+    -   Rewrite reframes built on negative contrast ("not just X, it's Y"),
+        dramatic one-line closers, wooden "This + [noun]" openers, and textbook
+        lecturing on standard infrastructure.
     -   Unpack coined or stacked hyphenated modifiers before a noun into plain
         phrases (write "a reader familiar with the repo" instead of "a
         repo-familiar reader").
@@ -63,7 +63,8 @@ Evidence, candor, and labels:
 -   Trim dead weight as you write: throat-clearing, nominalizations, redundant
     pairs ("clear and unambiguous"), empty intensifiers ("really very useful"),
     and dead metaphors ("at the end of the day", "boil the ocean"), while
-    keeping truth-changing adverbs ("only", "nearly", "likely", "temporarily").
+    keeping adverbs that change a claim's meaning ("only", "nearly", "likely",
+    "temporarily").
 
 ## Layout
 
@@ -86,9 +87,9 @@ Evidence, candor, and labels:
 
 Audience fences:
 
--   For non-technical, leadership, and above-`<details>` issue prose, use plain
-    roles and zero internal code names, backticking only literal flags or errors
-    humans match (`DEADLINE_EXCEEDED`).
+-   For non-technical prose, leadership prose, and issue prose above
+    `<details>`, use plain roles and zero internal code names, backticking only
+    literal flags or errors humans match (`DEADLINE_EXCEEDED`).
 -   For engineering prose (docs, PRs, reviews, peer chat), lead with plain
     roles, backtick only copy-paste tokens, pairwise disambiguation, or 1-2
     boundary anchors, and move 3+ names to a table or `<details>`.

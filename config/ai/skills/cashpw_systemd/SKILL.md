@@ -38,7 +38,8 @@ systemctl --user list-timers --all --no-pager
     enabled.
 -   Run detached background work with `systemd-run --user` and leave long-lived
     supervisor service restarts to the user, because restarting a parent
-    supervisor kills all in-cgroup child shells including this session.
+    supervisor kills every child shell in the same cgroup, including this
+    session.
 -   Isolate test installers and staging setups from live host units so teardown
     leaves active pollers and shared queues untouched (see
     [operations and testing details](references/operations-and-testing.md)).
@@ -66,8 +67,8 @@ systemctl --user list-timers --all --no-pager
 -   Contain daemon crash-loops:
     -   Place `StartLimitIntervalSec=` and `StartLimitBurst=` in `[Unit]`,
         because systemd silently ignores start limits placed in `[Service]`.
-    -   Pair start limits with exponential restart backoff, fatal-exit
-        exclusions, and a bounded `TimeoutStopSec=` so broken daemons fail
+    -   Pair start limits with exponential restart backoff, exclusions for fatal
+        exit codes, and a bounded `TimeoutStopSec=` so broken daemons fail
         loudly without thrashing (see
         [unit patterns and templates](references/unit-patterns.md)).
 -   Install a shared notifier unit (such as `unit-failure-notify@.service` in
@@ -111,8 +112,8 @@ systemctl --user list-timers --all --no-pager
 
 Validate offline first and require empty combined output, because
 `systemd-analyze --user verify` exits 0 while printing `"Unknown key"` section
-warnings to stderr. For offline `@.service` template and host-gated unit stub
-verification, see
+warnings to stderr. For offline verification of `@.service` templates and unit
+stubs gated to specific hosts, see
 [operations and testing details](references/operations-and-testing.md).
 
 ```bash
@@ -126,8 +127,8 @@ journalctl --user -u {unit_name} -n 50 --no-pager
 ## References
 
 -   Read [unit patterns and templates](references/unit-patterns.md) for
-    copy-ready `.timer`, `.service`, `@` template, daemon, `Condition*=`,
-    `OnFailure=`, and `systemd-run --user` definitions.
+    `.timer`, `.service`, `@` template, daemon, `Condition*=`, `OnFailure=`, and
+    `systemd-run --user` patterns and definitions ready to copy.
 -   Read [operations and testing details](references/operations-and-testing.md)
     for isolated XDG offline testing, security score context, remote workstation
     caveats, credential Buffer & Sync, and test isolation.

@@ -39,11 +39,11 @@ description: >-
 ### Readability, parameters, and type safety
 
 -   Spell out non-obvious types instead of using `auto` (for example: return
-    values and repeated-proto loops), and add inline `/*param_name=*/` comments
-    for opaque literal arguments.
+    values and loops over repeated proto fields), and add inline
+    `/*param_name=*/` comments for opaque literal arguments.
 -   Use explicit comparisons (`!= 0`, `> 0`, `!= nullptr`) and `if` branches
-    instead of bool-to-int math (`count += (x > y)`), comma-operator sequencing,
-    or side-effect and nested ternaries.
+    instead of arithmetic that treats booleans as integers (`count += (x > y)`),
+    comma-operator sequencing, or side-effect and nested ternaries.
 -   Keep parameter and return contracts narrow and explicit:
     -   Return values directly, prefer `T&` over `T*` for non-null out or in-out
         parameters, and annotate raw pointers with `absl_nonnull` or
@@ -54,7 +54,8 @@ description: >-
 -   Fix underlying warnings and type mismatches instead of adding `NOLINT*`,
     diagnostic pragmas, `-Wno-` flags, `reinterpret_cast`, or `const_cast`:
     -   Prefer `std::bit_cast`, value storage, or `std::make_unique` (reserving
-        `absl::WrapUnique(new ...)` for private-constructor factories).
+        `absl::WrapUnique(new ...)` in factories for classes with private
+        constructors).
     -   Add a brief `why` comment when an escape or suppression is unavoidable.
 
 ### Testing

@@ -1,8 +1,8 @@
 # Unit patterns and templates
 
-Copy-ready `systemd --user` patterns for `~/.config/systemd/user/` (for example:
-`~/proj/dotfiles/config/systemd/user/` when using a symlinked dotfiles repo).
-Replace `{snake_case}` placeholders.
+`systemd --user` patterns ready to copy for `~/.config/systemd/user/` (for
+example: `~/proj/dotfiles/config/systemd/user/` when using a symlinked dotfiles
+repo). Replace `{snake_case}` placeholders.
 
 Omit `After=network-online.target` in user units: `systemd --user` does not run
 system network targets (`network-online.target` is `not-found`), so network jobs
@@ -117,9 +117,9 @@ quietly (`ConditionResult=no`), whereas failed `Assert*=` checks mark the unit
 
 Place static host or hardware gates (`ConditionHost=`,
 `ConditionPathExistsGlob=/sys/class/power_supply/BAT*`) on both `.timer` and
-`.service` so mismatched hosts do not wake idle timers every tick. Reserve
-`.service`-only `ConditionFileIsExecutable=` for optional binaries that may be
-installed dynamically.
+`.service` so mismatched hosts do not wake idle timers every tick. Place
+`ConditionFileIsExecutable=` only in `.service` for optional binaries that may
+be installed dynamically.
 
 Condition directive          | Common use case
 ---------------------------- | ----------------------------------------------

@@ -73,8 +73,8 @@ description: >-
 -   Separate wire and storage types from day one, keeping database row IDs and
     refactorable source or package names off the wire.
 -   Isolate V2 cutovers behind a single seam.
--   Extend high-fan-in types through separate targets rather than splicing into
-    core generated files, and refuse untyped string-bag escape hatches.
+-   Extend types with high fan-in through separate targets rather than splicing
+    into core generated files, and refuse untyped string bags as escape hatches.
 -   Keep semantics strong for clients yet loose for future implementations:
     -   Hide struct layout, map iteration order, and raw downstream errors
         behind opaque interfaces with explicit non-API bounds.
@@ -93,14 +93,14 @@ description: >-
     -   Prefer `*_UNSPECIFIED = 0` enums over booleans, and split independent
         axes into separate enums.
 -   Shape updates, pagination, and transport events for safe evolution:
-    -   Keep zero-drift retries and tokens in ephemeral transport events rather
-        than canonical persisted state.
+    -   Keep retries and tokens that must not drift from canonical state in
+        ephemeral transport events rather than in persisted state.
     -   Ship finite pagination with opaque tokens from day one.
     -   Prefer `FieldMask`, delta operations, and repeated messages over
         wholesale replacement.
 -   Reshape the shared seam when misplaced boundaries show up as change
-    amplification, hidden load, hard-to-summarize contracts, or small clean
-    changes repeatedly accreting around one mechanism.
+    amplification, hidden load, contracts that are hard to summarize, or small
+    clean changes repeatedly accreting around one mechanism.
 -   Use one precise name per concept, and comment only non-obvious contracts,
     units, bounds, invariants, and rationale:
     -   Document the three-part rationale on hot-path tricks or workarounds (the

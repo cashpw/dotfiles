@@ -16,7 +16,7 @@ build targets, docs, or issue state) to confirm real paths and boundaries before
 editing or spawning subagents. Deduce from read files and tool output, and
 confirm paths directly before citing them.
 
-### Pre-fan-out clarification and approval gates
+### Clarification and approval gates before fan-out
 
 -   Pause after bounded read-only recon (or at most one bounded Wave-1 `Reader`
     lookup on multi-package trees) and before Wave-2+ fan-out, edits, or final
@@ -24,17 +24,17 @@ confirm paths directly before citing them.
     prompts or mid-session pivots) or missing choices (deliverable format such
     as `ai-spec` vs. `design`, scope bounds, or taste) would invalidate
     downstream work:
-    -   Verify repo-answerable facts silently first, then ask one short numbered
-        plain-text batch of high-leverage questions (up to 5) with recommended
-        defaults.
+    -   Silently verify facts answerable from the repo first, then ask one short
+        numbered plain-text batch of high-leverage questions (up to 5) with
+        recommended defaults.
     -   Reserve `ask_question` for standalone multiple-choice forks without
         preceding prose.
     -   Skip straight to Tier 1-3 routing on bounded requests, and defer to
-        active domain-skill intake (`cashpw-doc-*`, `cashpw-learn`,
+        intake owned by an active domain skill (`cashpw-doc-*`, `cashpw-learn`,
         `cashpw-codebase-*`).
-    -   Record the clean target in `scratch/goal.md` or offer a one-paste
-        `/clear` re-seed prompt before fanning out if answers overturn Turn 0's
-        premise.
+    -   Record the clean target in `scratch/goal.md` or offer a `/clear` prompt
+        to paste once and re-seed the session before fanning out if answers
+        overturn Turn 0's premise.
 -   Present a step-by-step plan and get explicit user approval before editing
     repo files or mutating external systems across Tiers 1-3, skipping approval
     only when the prompt already authorized the edit or pipeline scope, the
@@ -50,9 +50,9 @@ confirm paths directly before citing them.
     -   Mid-session scratch resets or course-correction: `cashpw-checkpoint`.
 -   Initialize working memory under `<appDataDir>/brain/<conversation-id>/`
     before delegating (following the `working-memory.md` rule):
-    -   Initialize `scratch/goal.md` with `# Task Goal`, the verbatim prompt,
-        outcome-level mission, 80/20 scope boundaries, and standing operating
-        rules.
+    -   Initialize `scratch/goal.md` with `# Task Goal`, the verbatim prompt, a
+        mission framed around outcomes, 80/20 scope boundaries, and standing
+        operating rules.
     -   Initialize `scratch/state.md` with `# Session State`
         (`Active Skill / Plan: cashpw-lead` plus any active phase skills), links
         to `scratch/goal.md` and active `scratch/notes-*.md` files, and an
@@ -60,9 +60,9 @@ confirm paths directly before citing them.
         files, VCS change IDs, and issue or PR IDs.
     -   Preserve existing solo Q&A, ranked files, and `scratch/notes-*.md` links
         when transitioning from a solo turn to subagent delegation.
-    -   Capture one-time Turn-1 snapshots of `jj status` (or `git status`),
+    -   Capture initial snapshots of `jj status` (or `git status`),
         `jj diff -r @ --stat` (on repo tasks), and rendered issue details (if
-        cited) so subagents do not re-run them.
+        cited) once on Turn 1 so subagents do not re-run them.
 
 ### Execution tiers
 
@@ -74,14 +74,14 @@ Pick the lightest path that fits scope, ambiguity, and risk:
     (such as a localized edit, single test, or lint fix with no cross-package
     contract changes or design trade-offs) directly in the foreground:
     -   Move up to Tier 2 if edits cross packages, raise design trade-offs, or
-        hit two back-to-back same-cause failures (the two-strike rule).
+        hit two consecutive failures with the same cause (the two-strike rule).
     -   Delegate repo edits, test runs, and external mutations to subagents in
         Tiers 2-3 while writing final user-facing artifacts in
         `<appDataDir>/brain/<conversation-id>/` directly.
 -   Tier 2 (localized change): skip discovery fan-out and delegate single-change
     features, Test-Driven Development (TDD), or bugfixes to one single-writer
     `Author` (with local build and tests), followed on non-trivial code by a
-    cold-context `Simplifier` and an independent `Critic` or `Verifier`.
+    `Simplifier` in a fresh context and an independent `Critic` or `Verifier`.
 -   Tier 3 (cross-cutting design or change): run staged waves (discovery,
     critique and trim, execution, simplification for code, and verification)
     when work spans decoupled systems, competing designs, public API, security,
@@ -95,14 +95,14 @@ personas (`architect`, `planner`, `reviewer`, `implementer`, `verifier`) whose
 sandboxes strip `write_file` or block parent `scratch/` writes.
 
 Role          | `Model`   | Boundary
-:------------ | :-------- | :-----------------------------------------------
+:------------ | :-------- | :--------------------------------------------------
 `Reader`      | `inherit` | Read-only repo, doc, or data lookup
 `Planner`     | `inherit` | Concrete `scratch/` plans only, zero repo edits
 `Critic`      | `inherit` | Stress-tests plans or diffs, zero repo edits
 `Synthesizer` | `inherit` | Merges large report sets and trims scope
 `Author`      | `inherit` | Single-writer edits and local slice checks
 `Copy Editor` | `inherit` | Cold prose edit pass via `cashpw-edit`
-`Simplifier`  | `inherit` | Fresh-context cut pass (code or prose)
+`Simplifier`  | `inherit` | Subtractive pass in a fresh context (code or prose)
 `Verifier`    | `inherit` | Independent test, lint, and diff check, no edits
 
 ### Keeping subagents flat and concise
@@ -110,8 +110,8 @@ Role          | `Model`   | Boundary
 -   Run every subagent as a leaf worker that skips `ask_question` and nested
     subagent spawning.
 -   Pass multi-agent skills (such as `cashpw-doc-review` or `cashpw-edit`) to a
-    subagent only with an explicit leaf-mode instruction to skip spawning
-    subagents, keeping `cashpw-lead` for the coordinator only.
+    subagent only with an explicit instruction to run in leaf mode and skip
+    spawning subagents, keeping `cashpw-lead` for the coordinator only.
 -   Require read-only subagent types lacking `write_file` to keep `send_message`
     replies under 40 lines.
 -   Require every subagent to keep `send_message` completion payloads to at most
@@ -191,10 +191,10 @@ Send pointer-based prompts (rather than pasted file dumps) containing:
     `<appDataDir>/brain/<conversation-id>/scratch/` or `${TMPDIR:-/tmp}` (for
     example: `--stdin < {file}`, `--file`, or `-F`) so shell quoting cannot
     mangle them and the working tree stays clean.
--   Follow the two-strike rule: after two back-to-back same-cause failures with
-    no new signal, flush state to `scratch/`, stop, and spawn a fresh subagent
-    to isolate the blocker (moving from a build error to a test failure is
-    progress, not thrashing).
+-   Follow the two-strike rule: after two consecutive failures with the same
+    cause and no new signal, flush state to `scratch/`, stop, and spawn a fresh
+    subagent to isolate the blocker (moving from a build error to a test failure
+    is progress, not thrashing).
 
 ### Scaling and cleanup
 
@@ -300,32 +300,33 @@ Send pointer-based prompts (rather than pasted file dumps) containing:
 -   List uncommitted files in workspace state so later `Author` passes keep
     prior slices, and have every `Author` read upstream
     `## Surprises, Friction, and Negative Results`.
--   Split failing-test (Red) and minimal-code (Green) passes when TDD is
-    complex.
+-   Split the Red pass (failing test) and the Green pass (minimal code) when TDD
+    is complex.
 
 #### Bulk-rewrite safety gates
 
 -   Run a small representative pilot slice and verify outputs end-to-end before
     fanning out any repetitive migration or bulk rewrite across a multi-file or
     multi-target batch so tricky seams or prompt distortion surface early.
--   Have a fresh `Verifier` run a blinded source-fidelity check comparing
-    outputs directly against original sources without seeing the rewrite
-    instructions after bulk rewrites so systematic prompt-induced distortion or
-    dropped caveats are caught.
+-   Have a fresh `Verifier` run a blinded check comparing outputs directly
+    against original sources without seeing the rewrite instructions after bulk
+    rewrites so systematic distortion introduced by the prompt or dropped
+    caveats are caught.
 
-#### Cold-context `Simplifier` (Tier 2+ code)
+#### `Simplifier` in a fresh context (Tier 2+ code)
 
-Run a cold-context `Simplifier` (`Model: "inherit"`) between `Author` and
+Run a `Simplifier` in a fresh context (`Model: "inherit"`) between `Author` and
 `Verifier` on Tier 2+ code changes (skip mechanical renames, docs or config-only
 edits, or tiny edits adding no new helpers, types, or duplicated blocks),
 passing only the task contract, `scratch/goal.md` constraints,
 `jj diff -r <rev>` (default `@`, or `git diff`), and modified files:
 
 -   Cut wrappers and indirection that add no clarity or boundary (pass-throughs,
-    seam-free interfaces, unused flags, redundant static-type checks) while
-    keeping load-bearing seams that isolate pure logic from I/O or time, hide
-    volatile formats or foreign APIs, or enforce invariants and bounds.
--   Edit only slice-touched code, keep all test assertions and edge-case
+    interfaces that add no real seam, unused flags, redundant static-type
+    checks) while keeping load-bearing seams that isolate pure logic from I/O or
+    time, hide volatile formats or foreign APIs, or enforce invariants and
+    bounds.
+-   Edit only code touched by the slice, keep all test assertions and edge-case
     coverage intact, verify external callers with code search before removing or
     narrowing public seams, and avoid packing mixed abstraction levels to cut
     lines.
@@ -341,8 +342,8 @@ passing only the task contract, `scratch/goal.md` constraints,
 
 #### Human-facing docs
 
--   Follow `~/.config/ai/prompts/writing/docs.md` for pre-draft scope and
-    cold-reader checks, and run `cashpw-edit`
+-   Follow `~/.config/ai/prompts/writing/docs.md` for scope checks before
+    drafting and reviews by a cold reader, and run `cashpw-edit`
     (`~/.config/ai/skills/cashpw-edit/SKILL.md`) for bounded cold editing passes
     (skip on `ai-spec.md`).
 
@@ -355,7 +356,7 @@ passing only the task contract, `scratch/goal.md` constraints,
 -   Pause to update the plan if facts contradict it, or spawn a targeted
     `Reader` if unmapped dependencies appear.
 
-#### Severity-gated stopping (P0-P3)
+#### Stopping based on severity (P0-P3)
 
 -   P0 (blocker): happy-path or common breakage, crash, data loss, security
     flaw, or build and test failure.
@@ -371,10 +372,10 @@ passing only the task contract, `scratch/goal.md` constraints,
     fix rounds on P2 or P3), capping fixes at 3 rounds and tracking Round-2+
     blockers (`OPEN | RESOLVED_BY_DIFF | REBUTTED_WITH_EVIDENCE`) and dead ends
     in `scratch/loop-ledger.md`.
--   Keep severity honest across re-reviews: never promote an
-    impossible-precondition or upstream-already-guarded P2 to P1 to justify
-    another pass, and do not re-raise resolved or waived choices or invent new
-    nitpicks on untouched lines.
+-   Keep severity honest across re-reviews: never promote a P2 whose
+    precondition is impossible or that is already guarded upstream to P1 to
+    justify another pass, and do not re-raise resolved or waived choices or
+    invent new nitpicks on untouched lines.
 
 ## Scratch report format
 
@@ -433,9 +434,9 @@ Downstream `Author` and `Synthesizer` subagents read Tier 2 in full:
 
 -   Wait for `send_message` before reading or listing `scratch/`, and read large
     tool-output files only in bounded `StartLine`/`EndLine` slices.
--   Use bounded local session-log searches for post-compaction or past-session
-    recovery, never running whole-file `read_file` on raw session transcript
-    logs or reading or polling active subagent logs.
+-   Use bounded local session-log searches for recovery after compaction or from
+    past sessions, never running whole-file `read_file` on raw session
+    transcript logs or reading or polling active subagent logs.
 -   Read a short leading `StartLine=1` slice (for example: `EndLine=35`)
     covering Tier 1 above `---` first on completed reports, read targeted Tier-2
     sections directly when small, and spawn a `Synthesizer` only when multiple

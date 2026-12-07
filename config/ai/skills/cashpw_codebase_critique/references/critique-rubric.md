@@ -13,10 +13,11 @@ high-impact structural flaws and stay silent on clean areas.
     domain difficulty from callers, serving scale or SLO, irreversibility of
     safety, security, or silent-corruption faults, and recovery cost:
     -   Concentrate rigor at irreversible or trust seams (credentials,
-        destructive writes) on mixed-stakes code while keeping low-stakes glue
-        simple.
--   Briefly outline a stakes-sized greenfield baseline for `{intended_purpose}`
-    covering boundaries, state ownership, and failure model:
+        destructive writes) on code with mixed stakes while keeping low-stakes
+        glue simple.
+-   Briefly outline a greenfield baseline sized to the stakes for
+    `{intended_purpose}` covering boundaries, state ownership, and failure
+    model:
     -   Sketch 2 distinct alternatives on hard-to-reverse schemas or shared APIs
         so fixes do not anchor on a tweaked status quo.
 -   Verify why an awkward boundary exists before proposing removal (Chesterton's
@@ -74,9 +75,9 @@ Classify each complexity site into one of four buckets:
     -   Rank active high-churn drag and newly calcifying one-way doors (young
         schemas or APIs gaining callers fast) above stable, low-churn ugly code
         (route those to `Quarantine`).
--   Treat heavily used behavior as a contract because flaws in high-fan-in APIs
-    and persisted schemas outrank leaf utilities once callers depend on every
-    observable quirk.
+-   Treat heavily used behavior as a contract because flaws in APIs with high
+    fan-in and persisted schemas outrank leaf utilities once callers depend on
+    every observable quirk.
 -   Inspect deployment configs, feature flags, and `TODO` issue statuses to
     separate live risk from dead code or finished migrations, routing
     non-trivial dead-code, stale-flag, or migration deletion sweeps to
@@ -95,7 +96,7 @@ speed audits.
     singletons, `sleep` waits, or unseeded randomness instead of injected seams,
     which prevents deterministic verification and hides side effects.
 
-## 5. Second-order causality and silence-first bar
+## 5. Second-order causality and bar for defaulting to silence
 
 -   Trace downstream faults, races, change amplification, and brittle tests back
     to the upstream assumption, abstraction, data model, flow, or contract flaw

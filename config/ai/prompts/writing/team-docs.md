@@ -9,7 +9,7 @@ Write for a cold teammate, partner caller, or oncaller six months from now:
 
 -   Describe what runs today, leaving out proposal debates (*"we considered
     Option B"*), migration diaries, and task checklists.
--   Write for an adjacent-team reader:
+-   Write for a reader on an adjacent team:
     -   Lead with plain roles and expand domain acronyms.
     -   Include exact commands, flags, or interfaces only for copy-paste or
         boundary clarity.
@@ -34,7 +34,7 @@ Write for a cold teammate, partner caller, or oncaller six months from now:
     overrides, and conditional signposts to `docs/` or `CONTRIBUTING.md` spokes
     (see `writing/for-agents.md`).
 
-## Mental-model answers (Q&A style)
+## Answers that explain the mental model (Q&A style)
 
 1.  Lead with the working answer in sentence 1: state the direct solution or
     rule in plain English, plus a clickable code or PR example.
