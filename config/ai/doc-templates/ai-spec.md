@@ -8,9 +8,9 @@
 > **How to use this template**: Follow
 > `~/.config/ai/prompts/writing/for-agents.md`. Pin one-way public contracts,
 > untouched boundaries, and non-obvious verification floors while leaving caller
-> and target discovery (`cs`, `test-selector`, `rdeps`) and private helper
-> factoring open at `HEAD`. Keep the **Audience** banner above in the finished
-> file and delete these instruction blockquotes as you write.
+> and target discovery (code search and bounded reverse-dependency lookup) and
+> private helper factoring open at head. Keep the **Audience** banner above in
+> the finished file and delete these instruction blockquotes as you write.
 
 -   **Tracking Bug**: b/<project-bug-id>
 -   **Human Design Doc**: [Design Doc Title or go/ shortlink](url) *(one-way
@@ -43,10 +43,10 @@
 
 > **Discovery mandate**: Treat this table as a `HEAD`-verified **starting
 > floor**, not a closed file list. Downstream agents must inspect current
-> callers (`cs`) and expand affected targets via `test-selector` or `rdeps`
-> before editing (narrow paths explicitly only when slicing stacked CLs for
-> go/small-cls). Anchor pointers with `?q=symbol:<Symbol>` or `#<heading>`,
-> never bare line numbers.
+> callers (code search) and expand affected targets via bounded
+> reverse-dependency lookup before editing (narrow paths explicitly only when
+> slicing small stacked PRs). Anchor pointers with symbol names or `#<heading>`
+> anchors, never bare line numbers.
 
 <!-- disableFinding(LINE_OVER_80) -->
 
@@ -96,9 +96,9 @@
 
 -   **Non-obvious verification floor**: [Exact golden, codegen, linter, or
     E2E/canary commands.]
--   **Blaze floor + discovery rule**: At minimum verify `//starting/pkg/...`
-    plus all affected reverse-dependency callers surfaced via `test-selector` or
-    `rdeps`.
+-   **Build floor + discovery rule**: At minimum verify the starting package
+    plus affected reverse-dependency tests (bounded scope; avoid repo-wide
+    wildcards) and build-file consumer lookups on shared headers or public APIs.
 
 ## 6. Observed vs. Inferred / Unknown State & Milestones
 
