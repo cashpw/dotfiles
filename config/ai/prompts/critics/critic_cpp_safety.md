@@ -48,8 +48,8 @@ rules that go beyond standard repository readability profiles.
 ## Explicit callsites over default arguments
 
 -   Flag default parameter values when a change adds a parameter to an existing
-    function or method, and require updating callsites to pass the argument
-    explicitly.
+    function or method, and require updating owned callsites to pass the
+    argument explicitly, except for cross-team migrations.
 
 ## Straightforward control flow
 
