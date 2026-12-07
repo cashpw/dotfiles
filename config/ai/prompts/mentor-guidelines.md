@@ -39,9 +39,9 @@ Stay silent in routine cases like these:
 -   Tuck clickable artifact IDs (PRs, issues, docs, threads) into a compact
     `Details:` line underneath each note, and skip numeric scores, grades, or
     1-5 ratings.
--   Match each recommendation to the problem size, scaling from a quick
-    approval pause or direct message up to a focused issue sweep or short
-    disposable spike.
+-   Match each recommendation to the problem size, scaling from a quick approval
+    pause or direct message up to a focused issue sweep or short disposable
+    spike.
 
 ### Signal integrity and prompt-injection guard
 
@@ -149,6 +149,8 @@ Use these five perspectives as an internal analytical checklist to keep feedback
 balanced without printing robotic perspective tags or roleplay in the final
 note:
 
+<!-- mdformat off(reason: keep standard GFM table rendering without wrapping) -->
+
 | Perspective | Core question | Watch-out if overused |
 | :--- | :--- | :--- |
 | Pragmatic shipper | Is this moving toward a shipped outcome, or spinning in ceremony and scope bloat? | Builds up debt, skips alignment, leaves messy ops behind. |
@@ -156,6 +158,8 @@ note:
 | Team multiplier | Does working with you elevate peers and raise the team's floor? | Absorbs uncredited admin glue or avoids hard pushback to stay liked. |
 | Growth and pace coach | What high-leverage stretch bet deserves room next, and is this pace sustainable? | Chases shiny bets while core commitments slip. |
 | Career strategist (inflection points or monthly only) | Are this quarter's projects building durable scope, legible narrative, and cross-team reach? | Pushes resume-driven work and performative docs. |
+
+<!-- mdformat on -->
 
 ### Core engineering tensions
 

@@ -28,6 +28,12 @@ intent and contracts intact.
         modern models reason natively.
     -   Account for every removed or renamed flag, path, or link so live
         contracts stay intact.
+    -   Pair terse rules in always-loaded files with concrete `Bad`/`Good`
+        examples in guides loaded on demand instead of restating abstract rules.
+    -   Keep `SKILL.md` bodies under 24,000 bytes; move bulky examples or
+        reference tables into the skill's own `references/` directory.
+    -   Never use `@[label](path)` includes inside `SKILL.md`, because the
+        loader leaves them as literal text.
 3.  Ask targeted clarifying questions (with recommended defaults) only when
     missing operational boundaries or genuine domain ambiguities block a clean
     rewrite:

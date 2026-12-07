@@ -72,7 +72,11 @@ meetings gets the ask, status, metrics, and trade-offs in under 60 seconds.
 > does not exercise multi-cluster failover. Running 2 weeks of dark traffic in
 > us-east verifies failover at production QPS before customer traffic hits it.
 
+<!-- mdformat off(reason: keep standard GFM table rendering without wrapping) -->
+
 | Option | Schedule impact | Risk | Recommendation |
 | :--- | :--- | :--- | :--- |
 | A: 2-week shadow in us-east | +2 weeks (GA Nov 15) | Low: catches failover bugs with zero user impact. | Recommended |
 | B: Roll out directly to 1% prod | None (GA Nov 1) | High: a failover bug pages oncall and drops customer RPCs. | Not recommended |
+
+<!-- mdformat on -->

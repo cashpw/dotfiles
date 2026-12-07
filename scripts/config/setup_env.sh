@@ -69,6 +69,7 @@ if [ "${profile:-personal}" != "work" ]; then
   safe_link "${DOTFILES_DIR}/config/ai/skills" "$HOME/.config/ai/skills"
   safe_link "${DOTFILES_DIR}/config/ai/doc-templates" "$HOME/.config/ai/doc-templates"
   safe_link "${DOTFILES_DIR}/config/ai/prompts" "$HOME/.gemini/config/prompts"
+  safe_link "${DOTFILES_DIR}/config/ai/rules" "$HOME/.gemini/config/rules"
   safe_link "${DOTFILES_DIR}/gemini/GEMINI.md" "$HOME/.gemini/GEMINI.md"
 
   mkdir -p "$HOME/.gemini/skills"

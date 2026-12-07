@@ -5,12 +5,16 @@ working specs (`ai-spec.md`), and subagent or handoff briefs.
 
 ## Four agent artifact types
 
+<!-- mdformat off(reason: keep standard GFM table rendering without wrapping) -->
+
 | Artifact | Consumer and lifespan | Distinctive focus |
 | :--- | :--- | :--- |
 | Persistent rules (`AGENTS.md`, `GEMINI.md`, rule files) | Every session (always-on; months) | Thin hub under 24 KB: scope, toolchain commands, cross-file traps (cause, failure, and rule), and conditional spoke links (no symbol catalogs or topic guides). |
 | Issue-tracker `Agent instructions` | Single-commit implementer | `<details><summary>Agent instructions</summary>` with observable `## Acceptance Criteria` (`- [ ]`) and `## Invariants & Boundaries`. |
 | AI working specs (`ai-spec.md`) | Orchestrators, task planners, and workers | AI-only banner, starting target floor, pinned contracts, concurrency and rollback invariants, canary gates, and 80/20 deferrals. |
 | Subagent and handoff briefs | Leaf subagent or next session (`scratch/state.md`) | Pointer-based brief (no pasted files): write scope, `scratch/` paths, verified vs. inferred state, dead ends, and `<= 5` line status reply. |
+
+<!-- mdformat on -->
 
 ## Hub-and-spoke agent files
 
@@ -37,7 +41,11 @@ manuals:
     -   Use standard Markdown links (`[docs/testing.md](docs/testing.md)`) or
         bare `@path` pointers so spokes cost zero resting tokens.
     -   Avoid `@[label](path)` includes in rules because they inline raw text
-        into the 24 KB cap.
+        into the 24 KB cap. Single-hop canonical wrappers are allowed in
+        `rules/*.md`, while nested chains, includes inside `SKILL.md`, and
+        relative or repo-root includes inside global hub files (`GEMINI.md`) are
+        unsupported (they never expand or they resolve against the wrong base
+        directory).
 
 ## Minimum verification floor plus discovery
 
@@ -113,8 +121,8 @@ Good:
 ### Subagent brief
 
 -   Bad: "Edit lines 42-68 of `route_generator.go` to add
-    `CheckDescriptor(ctx)`, then run `go test ./pkg/routing -run
-    TestRouteGenerator`."
+    `CheckDescriptor(ctx)`, then run
+    `go test ./pkg/routing -run TestRouteGenerator`."
 -   Good: "Goal: Reject configured services missing from compiled schema
     descriptors at YAML build time. Start at
     [`GenerateRoutes`](pkg/routing/route_generator.go#GenerateRoutes); leave
