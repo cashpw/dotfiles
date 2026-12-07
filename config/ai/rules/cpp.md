@@ -70,8 +70,12 @@ description: >-
         `ASSERT_EQ(actual, expected)`).
 -   Construct modern target abstractions directly in tests rather than using
     helpers or fixtures that bridge deprecated types or legacy IDs.
--   Inline single-use test helpers and omit checks redundant with `EqualsProto`,
-    `IsOkAndHolds`, or `StatusIs`.
+-   Give tests short, behavior-focused names without underscores.
+-   Inline single-use test helpers; extract a fluent chained builder once three
+    or more tests repeat multi-field setup.
+-   Prefer declarative matchers such as `EqualsProto`,
+    `Approximately(EqualsProto(...))`, `IsOkAndHolds`, and `StatusIs` over
+    field-by-field loops or redundant checks.
 
 ## Pattern contrasts (Bad and Good)
 
@@ -156,6 +160,53 @@ TEST_P(RetryBackoffTest, ComputesBackoffDelay) {
   EXPECT_THAT(ComputeBackoff(test_case.attempt, test_case.limit),
               IsOkAndHolds(test_case.expected));
 }
+```
+
+### Short test name and approximate proto matcher over field loops
+
+```cpp
+// Bad: verbose name and loop repeating per-field floating-point checks.
+TEST_F(InvoiceTest, PopulatesLineItemTotalsWhenDiscountFlagIsOnForThreeItems) {
+  for (int i = 0; i < 3; ++i) {
+    EXPECT_DOUBLE_EQ(invoice.items(i).net_amount(), expected[i].net);
+    EXPECT_DOUBLE_EQ(invoice.items(i).tax_amount(), expected[i].tax);
+  }
+}
+
+// Good: short behavior name and a single declarative proto matcher.
+TEST_F(InvoiceTest, PopulatesDiscountedLineTotals) {
+  EXPECT_THAT(invoice, Approximately(EqualsProto(expected_pb), 1e-6));
+}
+```
+
+### Inline trivial helper over single-purpose indirection
+
+```cpp
+// Bad: 4-line templated helper used at only two callsites.
+template <typename Entry>
+void SaveAdjustedEntry(uint64_t id, Entry entry, EntryMap<Entry>& out) {
+  if (NormalizeEntry(&entry)) {
+    out[id] = std::move(entry);
+  }
+}
+
+// Good: inline the body directly instead of forcing callers to scroll up.
+if (NormalizeEntry(&entry)) {
+  out[primary_id] = std::move(entry);
+}
+```
+
+### Expressive enum and brief domain comment over diff narration
+
+```cpp
+// Bad: nullable pointer + bool paired with history of rejected options.
+// Returns {item, should_continue}. We considered std::optional and throwing...
+struct ScanResult { const Item* item; bool should_continue; };
+
+// Good: explicit state enum plus one sentence of domain vocabulary.
+// An "active window" item falls within the 20-minute replay horizon.
+enum class ScanStatus { kFound, kSkipStep, kStopScan };
+struct ScanLookup { ScanStatus status; const Item* item; };
 ```
 
 </cpp_rules>

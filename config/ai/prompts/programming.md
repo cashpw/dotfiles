@@ -36,6 +36,9 @@ and boring to trace at 3 AM.
         hopping across files to trace one action.
     -   Keep linear or order-sensitive state mutations inline with early
         returns, splitting helpers only for real abstractions or reuse.
+    -   Keep collection loops in a plural function and extract single-item logic
+        into a focused singular helper when a loop grows hard to trace, while
+        keeping trivial 2-4 line wrappers inline.
 
 ## Data ownership and invariants
 
@@ -80,9 +83,19 @@ Errors, telemetry, and bounds:
     parsing or regex compilation, and full-set loads), deferring caches and
     micro-optimizations until profiles prove a hotspot.
 
+## Comments
+
+-   Prefer expressive types, enums, and names over explanatory comments.
+-   Comment briefly on non-obvious invariants, workarounds, or domain vocabulary
+    for a repo-familiar reader outside the subsystem.
+-   Put change rationale and rejected alternatives in commit or PR descriptions
+    rather than diff-narrative source comments.
+
 ## Execution
 
 -   State your plan briefly before writing non-trivial code:
+    -   Existing helpers and types you can reuse or consolidate before adding
+        new ones.
     -   Data shape and ownership.
     -   Irreversible contracts (compare two designs with sample callsites, or
         state none).

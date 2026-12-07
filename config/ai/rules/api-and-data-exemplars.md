@@ -4,8 +4,8 @@ description: >-
   Use when designing, evolving, or critiquing shared APIs, schemas, wire
   contracts, or core data structures and concrete before/after prototypes help
   anchor trade-offs. Hand off general design and storage rules to
-  design-and-architecture.md and data-and-concurrency.md. Skip for localized
-  edits, routine leaf code, or pure formatting/style reviews.
+  design-and-architecture.md and data-and-concurrency.md. Skip for pure
+  formatting/style reviews.
 ---
 
 <api_and_data_exemplars>

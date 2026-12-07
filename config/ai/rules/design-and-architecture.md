@@ -5,8 +5,8 @@ description: >-
   module boundaries, evolving shared APIs or schemas, or shaping error
   contracts. Hand off storage, distributed state, concurrency, overload, and
   telemetry to data-and-concurrency.md; load api-and-data-exemplars.md for
-  concrete API/data prototypes. Skip for localized edits or when
-  cashpw-codebase-critique lenses are loaded.
+  concrete API/data prototypes. Skip when cashpw-codebase-critique lenses are
+  loaded.
 ---
 
 <design_and_architecture>
