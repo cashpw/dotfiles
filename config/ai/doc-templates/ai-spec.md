@@ -8,7 +8,7 @@
 > **How to use this template**: Follow
 > `~/.config/ai/prompts/writing/for-agents.md`. Pin one-way public contracts,
 > untouched boundaries, and non-obvious verification floors while leaving caller
-> and target discovery (code search and bounded reverse-dependency lookup) and
+> and target discovery (code search and bounded reverse dependencies) and
 > private helper factoring open at head. Keep the **Audience** banner above in
 > the finished file and delete these instruction blockquotes as you write.
 
@@ -43,10 +43,10 @@
 
 > **Discovery mandate**: Treat this table as a `HEAD`-verified **starting
 > floor**, not a closed file list. Downstream agents must inspect current
-> callers (code search) and expand affected targets via bounded
-> reverse-dependency lookup before editing (narrow paths explicitly only when
-> slicing small stacked PRs). Anchor pointers with symbol names or `#<heading>`
-> anchors, never bare line numbers.
+> callers (code search) and expand affected targets via bounded reverse
+> dependencies before editing (narrow paths explicitly only when slicing small
+> stacked PRs). Anchor pointers with symbol names or `#<heading>` anchors, never
+> bare line numbers.
 
 <!-- disableFinding(LINE_OVER_80) -->
 
@@ -97,7 +97,7 @@
 -   **Non-obvious verification floor**: [Exact golden, codegen, linter, or
     E2E/canary commands.]
 -   **Build floor + discovery rule**: At minimum verify the starting package
-    plus affected reverse-dependency tests (bounded scope; avoid repo-wide
+    plus tests that depend on it (bounded to a subtree; avoid repo-wide
     wildcards) and build-file consumer lookups on shared headers or public APIs.
 
 ## 6. Observed vs. Inferred / Unknown State & Milestones

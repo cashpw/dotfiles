@@ -36,9 +36,11 @@ and boring to trace at 3 AM.
         hopping across files to trace one action.
     -   Keep linear or order-sensitive state mutations inline with early
         returns, splitting helpers only for real abstractions or reuse.
-    -   Keep collection loops in a plural function and extract single-item logic
-        into a focused singular helper when a loop grows hard to trace, while
-        keeping trivial 2-4 line wrappers inline.
+    -   When a loop over a collection grows hard to trace, keep the loop in a
+        plural function and move the work for one item into a focused singular
+        helper (for example: `addKeeperIndices(items)` owns the loop and calls
+        `addKeeperIndex(item)` when each iteration validates and transforms
+        state); keep trivial wrappers inline.
 
 ## Data ownership and invariants
 
@@ -87,9 +89,9 @@ Errors, telemetry, and bounds:
 
 -   Prefer expressive types, enums, and names over explanatory comments.
 -   Comment briefly on non-obvious invariants, workarounds, or domain vocabulary
-    for a repo-familiar reader outside the subsystem.
+    for a reader familiar with the repo outside the subsystem.
 -   Put change rationale and rejected alternatives in commit or PR descriptions
-    rather than diff-narrative source comments.
+    rather than comments that narrate the diff.
 
 ## Execution
 

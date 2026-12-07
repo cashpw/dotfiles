@@ -52,6 +52,9 @@ Evidence, candor, and labels:
     -   Rewrite negative-contrast reframes ("not just X, it's Y"), dramatic
         one-line closers, wooden "This + [noun]" openers, and textbook lecturing
         on standard infrastructure.
+    -   Unpack coined or stacked hyphenated modifiers before a noun into plain
+        phrases (write "a reader familiar with the repo" instead of "a
+        repo-familiar reader").
     -   Describe feature flags by flag state ("when the flag is off"), not user
         identity ("disabled users").
     -   Keep examples distinct from sole causes, preserve meaning when

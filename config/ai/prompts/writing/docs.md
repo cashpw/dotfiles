@@ -211,6 +211,13 @@ the primary store. Serving owns the cache fleet while storage owns the primary.
     running review on a larger model instead of a smaller one, prevents
     automated cleanup from degrading prose."
 
+### Example: plain phrases over coined hyphenated modifiers
+
+-   Bad: "Write for a repo-familiar reader, skip diff-narrative comments, and
+    use underscore-free test names."
+-   Good: "Write for a reader familiar with the repo, skip comments that narrate
+    the diff, and name tests without underscores."
+
 ### Example: defining domain terms before using them
 
 -   Bad: "Switching from eager fan-out to horizoned matching prevents warm-path

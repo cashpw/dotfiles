@@ -70,9 +70,9 @@ description: >-
         `ASSERT_EQ(actual, expected)`).
 -   Construct modern target abstractions directly in tests rather than using
     helpers or fixtures that bridge deprecated types or legacy IDs.
--   Give tests short, behavior-focused names without underscores.
--   Inline single-use test helpers; extract a fluent chained builder once three
-    or more tests repeat multi-field setup.
+-   Give tests short names describing behavior, without underscores.
+-   Inline single-use test helpers; extract a fluent chained builder once
+    repeated tests share bulky setup.
 -   Prefer declarative matchers such as `EqualsProto`,
     `Approximately(EqualsProto(...))`, `IsOkAndHolds`, and `StatusIs` over
     field-by-field loops or redundant checks.
@@ -179,10 +179,10 @@ TEST_F(InvoiceTest, PopulatesDiscountedLineTotals) {
 }
 ```
 
-### Inline trivial helper over single-purpose indirection
+### Inline trivial helper over a wrapper with one caller
 
 ```cpp
-// Bad: 4-line templated helper used at only two callsites.
+// Bad: trivial templated helper wrapping a single conditional assignment.
 template <typename Entry>
 void SaveAdjustedEntry(uint64_t id, Entry entry, EntryMap<Entry>& out) {
   if (NormalizeEntry(&entry)) {
