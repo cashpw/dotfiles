@@ -7,8 +7,8 @@
 > implementation details.
 >
 > **Issue Tracking & Avoiding Churn**: Track work with a three-tier hierarchy:
-> one **Project Issue** (<issue-id>) -> child **Milestone Issues**
-> (<milestone-issue-id>) -> child **Task Issues** (created by implementers and
+> one **Project Issue** (`<issue-id>`) -> child **Milestone Issues**
+> (`<milestone-issue-id>`) -> child **Task Issues** (created by implementers and
 > out of scope for this document). For cross-team projects that span separate
 > components, use a shared tracking list or label to group each team's project
 > issue. **Wait until the milestones and estimates in this plan are approved
@@ -22,9 +22,9 @@
 -   **Status**: `DRAFT` | `IN_REVIEW` | `APPROVED` | `IN_PROGRESS` | `COMPLETED`
 -   **Project Hub**: [README.md](README.md) *(omit if standalone; link all
     active project docs from the hub)*
--   **Tracking Issue**: <issue-id> *(Link this doc in the root issue description
-    so all project docs are discoverable in one place; include any cross-team
-    tracking list link)*
+-   **Tracking Issue**: `<issue-id>` *(Link this doc in the root issue
+    description so all project docs are discoverable in one place; include any
+    cross-team tracking list link)*
 -   **Last Updated**: YYYY-MM-DD
 
 ## 1. Context & Capacity Assumptions
@@ -196,8 +196,8 @@ Milestone (Link Bug After Approval) | Owner(s) | Dependencies | Effort Range (`P
 
 Dependency / Partner Team | Blocks Milestone | Need-By Date | Status & Tracking Link | Fallback / Mitigation if Delayed
 :------------------------ | :--------------- | :----------- | :--------------------- | :-------------------------------
-<e.g., Partner Team X RPC endpoint> | `M2` | YYYY-MM-DD | <issue-id> (`Committed` / `At Risk`) | <e.g., Stub interface with mock replay until partner endpoint lands>
-<e.g., Database QPS quota approval> | `M4` | YYYY-MM-DD | <issue-id> | <e.g., Cap initial rollout at 10% traffic in single region>
+<e.g., Partner Team X RPC endpoint> | `M2` | YYYY-MM-DD | `<issue-id>` (`Committed` / `At Risk`) | <e.g., Stub interface with mock replay until partner endpoint lands>
+<e.g., Database QPS quota approval> | `M4` | YYYY-MM-DD | `<issue-id>` | <e.g., Cap initial rollout at 10% traffic in single region>
 
 <!-- mdformat on -->
 

@@ -21,7 +21,7 @@
     active project docs from the hub)*
 -   **Project Plan**: [Project Plan](link-to-project-plan) *(omit on focused
     features without a separate plan)*
--   **Tracking Issue**: <issue-id>
+-   **Tracking Issue**: `<issue-id>`
 -   **Last Updated**: YYYY-MM-DD
 
 ## 1. Proposal & Decision

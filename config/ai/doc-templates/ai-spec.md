@@ -15,11 +15,11 @@
 > file and delete these instruction blockquotes as you write.
 
 -   **Project Hub**: [README.md](README.md) *(omit if standalone)*
--   **Tracking Issue**: <issue-id>
+-   **Tracking Issue**: `<issue-id>`
 -   **Human Design Doc**: [Design Doc Title](url) *(one-way link: this spec may
     cite human docs; human docs never link here)*
 -   **Status**: `DRAFT` | `ACTIVE` | `COMPLETE`
--   **Last Verified at HEAD**: YYYY-MM-DD (<base-revision>)
+-   **Last Verified at HEAD**: YYYY-MM-DD (`<base-revision>`)
 
 ## 1. End-State & 80/20 Scope Split
 
@@ -139,7 +139,7 @@
 
 -   **Known dead ends**: [Approaches or commands already disproved and why.]
 -   **Milestones**:
-    -   **M1: [Outcome title]** (<issue-id> once filed): [1-sentence outcome
+    -   **M1: [Outcome title]** (`<issue-id>` once filed): [1-sentence outcome
         summary.]
-    -   **M2: [Outcome title]** (<issue-id> once filed): [1-sentence outcome
+    -   **M2: [Outcome title]** (`<issue-id>` once filed): [1-sentence outcome
         summary.]

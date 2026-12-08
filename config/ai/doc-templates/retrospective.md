@@ -48,9 +48,9 @@
 -   **Status**: `DRAFT` | `IN_REVIEW` | `COMPLETED`
 -   **Project Hub**: [README.md](README.md) *(omit if standalone; link all
     active project docs from the hub)*
--   **Tracking Issue**: <issue-id> *(Link this doc in the root issue description
-    so all project docs are discoverable in one place; include any cross-team
-    tracking list link)*
+-   **Tracking Issue**: `<issue-id>` *(Link this doc in the root issue
+    description so all project docs are discoverable in one place; include any
+    cross-team tracking list link)*
 -   **Last Updated**: YYYY-MM-DD
 
 ## 1. Summary & Results
@@ -124,7 +124,7 @@ Milestone Issue | Planned Effort (P50-P90) | Planned Window (P50-P90) | Actual W
 
 -   **Cut or Deferred Scope**: [Which milestones, secondary workflows, or
     de-scoping levers were dropped or paused, with links to the obsoleted or
-    backlog issues (<issue-id>).]
+    backlog issues (`<issue-id>`).]
 -   **Why We Stopped Here & Remaining Risk**: [Why the project was marked done
     without this work (e.g., diminishing returns, priority shift, or deadline)
     and any caveats left behind.]
@@ -152,6 +152,6 @@ Milestone Issue | Planned Effort (P50-P90) | Planned Window (P50-P90) | Actual W
 <!-- mdformat off(reason: standard GFM table rendering) -->
 Follow-Up Task / Tech Debt | Owner | Tracking Issue | Target Date / Trigger
 :------------------------- | :---- | :------------- | :--------------------
-<e.g., Remove rollout flag `--enable_foo` and legacy `v1` handler> | @owner | <issue-id> | <e.g., After 30-day prod soak (YYYY-MM-DD)>
-<e.g., Update team runbook / `AGENTS.md` with new schema rules> | @owner | <issue-id> | <YYYY-MM-DD>
+<e.g., Remove rollout flag `--enable_foo` and legacy `v1` handler> | @owner | `<issue-id>` | <e.g., After 30-day prod soak (YYYY-MM-DD)>
+<e.g., Update team runbook / `AGENTS.md` with new schema rules> | @owner | `<issue-id>` | <YYYY-MM-DD>
 <!-- mdformat on -->
