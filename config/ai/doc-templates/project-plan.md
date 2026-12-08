@@ -2,27 +2,29 @@
 
 > Keep this document to 1-2 pages. Give managers and stakeholders a bounded
 > milestone timeline and a high-level map of the work, not an ordered list of
-> daily tasks or CLs. Stay one to two levels above individual tasks so readers
-> can track progress and schedule risk without getting lost in implementation
-> details.
+> daily tasks or changes. Stay one to two levels above individual tasks so
+> readers can track progress and schedule risk without getting lost in
+> implementation details.
 >
-> **Buganizer Tracking & Avoiding Churn**: Track work with a three-tier
-> hierarchy: one **Project Bug** (b/<project-bug-id>) → child **Milestone Bugs**
-> (b/<milestone-bug-id>) → child **Task Bugs** (created by implementers and out
-> of scope for this document). For cross-team projects that span separate
-> Buganizer components, use a **Buganizer Hotlist** (b/hotlists/<id>) to group
-> each team's project bug. **Wait until the milestones and estimates in this
-> plan are approved before creating and linking the child milestone bugs**
-> (leaving links as `TBD after approval` during review) to avoid unnecessary
-> Buganizer churn. Delete all prompt blockquotes as you write.
+> **Issue Tracking & Avoiding Churn**: Track work with a three-tier hierarchy:
+> one **Project Issue** (<issue-id>) -> child **Milestone Issues**
+> (<milestone-issue-id>) -> child **Task Issues** (created by implementers and
+> out of scope for this document). For cross-team projects that span separate
+> components, use a shared tracking list or label to group each team's project
+> issue. **Wait until the milestones and estimates in this plan are approved
+> before creating and linking the child milestone issues** (leaving links as
+> `TBD after approval` during review) to avoid unnecessary issue-tracker churn.
+> Delete all prompt blockquotes as you write.
 
 -   **Author(s)**: @author
 -   **Approvers**: @approver-1, @approver-2
 -   **Impacted Partner Teams**: [Team names, or "None"]
 -   **Status**: `DRAFT` | `IN_REVIEW` | `APPROVED` | `IN_PROGRESS` | `COMPLETED`
--   **Tracking Bug**: b/<project-bug-id> *(Link this doc in the root bug
-    description so all project docs are discoverable in one place; optional:
-    b/hotlists/<id> for cross-team projects)*
+-   **Project Hub**: [README.md](README.md) *(omit if standalone; link all
+    active project docs from the hub)*
+-   **Tracking Issue**: <issue-id> *(Link this doc in the root issue description
+    so all project docs are discoverable in one place; include any cross-team
+    tracking list link)*
 -   **Last Updated**: YYYY-MM-DD
 
 ## 1. Context & Capacity Assumptions
@@ -47,8 +49,9 @@ For full background and design details, see the
 > -   **On-Call & Operational Load**: Primary and secondary on-call shifts,
 >     follow-up bugs after an on-call shift, incident response, and routine
 >     upkeep.
-> -   **Internal Events & Planning Cycles**: Fixit weeks, summits, team
->     offsites, hackathons, Perf/promo cycles, and quarterly OKR planning.
+> -   **Internal Events & Planning Cycles**: Summits, team offsites, hackathons,
+>     bug-bash or cleanup weeks, performance/promo cycles, and quarterly OKR
+>     planning.
 > -   **Time Off & Freezes**: Vacations, PTO, leave, company holidays, and
 >     end-of-year production freezes.
 > -   **Ramp-Up & Split Focus**: Onboarding time for SWEs new to the codebase,
@@ -57,8 +60,8 @@ For full background and design details, see the
 
 -   **Assigned Staffing**: [e.g., 2 SWEs at ~70% effective allocation (~1.4
     effective FTE)]
--   **Known Blackout / Low-Capacity Windows**: [e.g., Org Fixit, holidays &
-    production freezes, or planned PTO]
+-   **Known Blackout / Low-Capacity Windows**: [e.g., org-wide bug bash,
+    holidays & production freezes, or planned PTO]
 
 ## 2. Milestone Timeline & Bounded Estimates
 
@@ -92,16 +95,16 @@ For full background and design details, see the
 >
 > **Common Estimation Foot-Guns to Factor Into Your `P50`-`P90` Ranges**:
 >
-> -   **Review & Approval Latency**: Waiting on readability reviews, cross-team
->     `OWNERS` reviews, Security/Privacy/Launch approvals, or API and schema
->     sign-offs.
-> -   **Infrastructure & Quota Lead Times**: Provisioning Spanner/Colossus
->     storage, hardware resources, or downstream QPS quotas.
+> -   **Review & Approval Latency**: Waiting on language style or maintainer
+>     reviews, cross-team code-owner reviews, Security/Privacy/Launch approvals,
+>     or API and schema sign-offs.
+> -   **Infrastructure & Quota Lead Times**: Provisioning distributed database
+>     or object storage, hardware resources, or downstream QPS quotas.
 > -   **Rollout, Soak & Migration Time**: Staged binary pushes (`dev` ->
->     `staging` -> `autopush` -> `prod`), two-step schema migrations, large data
+>     `staging` -> `canary` -> `prod`), two-step schema migrations, large data
 >     backfills, canary soak time, and dark-launch parity checks.
 > -   **The "90% Done" Trap ("Launched" Is Not "Done")**: A project is not done
->     when code submits or when the feature first rolls out to prod. It is only
+>     when code merges or when the feature first rolls out to prod. It is only
 >     done when documentation, the retrospective, team sharings, and filing
 >     post-soak cleanup bugs (to delete rollout flags and dead code after soak)
 >     are finished. Schedule this closeout work as an explicit milestone so it
@@ -112,9 +115,7 @@ For full background and design details, see the
 
 ### 2.1 Milestone Summary Table
 
-<!-- disableFinding(LINE_OVER_80) -->
-
-<!-- mdformat off(reason: standard GFM table rendering in Critique and Code Search) -->
+<!-- mdformat off(reason: standard GFM table rendering) -->
 
 Milestone (Link Bug After Approval) | Owner(s) | Dependencies | Effort Range (`P50`-`P90` SWE-Weeks) | Target Calendar Window (`P50`-`P90`) | Verifiable Exit Criterion & Standalone Value
 :---------------------------------- | :------- | :----------- | :----------------------------------- | :----------------------------------- | :-------------------------------------------
@@ -126,8 +127,6 @@ Milestone (Link Bug After Approval) | Owner(s) | Dependencies | Effort Range (`P
 
 <!-- mdformat on -->
 
-<!-- enableFinding(LINE_OVER_80) -->
-
 ### 2.2 Critical Path & Sequencing
 
 > Briefly state in plain prose which milestones sit on the sequential critical
@@ -138,7 +137,7 @@ Milestone (Link Bug After Approval) | Owner(s) | Dependencies | Effort Range (`P
 
 ## 3. Milestone Breakdowns
 
-> Keep each breakdown one to two levels above individual tasks or CLs (exit
+> Keep each breakdown one to two levels above individual tasks or changes (exit
 > criteria and standalone value are already captured in Table 2.1). Group the
 > work into 2-4 major workstreams so readers can see *what* is being built and
 > *why* the estimate range is narrow or wide.
@@ -148,7 +147,7 @@ Milestone (Link Bug After Approval) | Owner(s) | Dependencies | Effort Range (`P
 -   **High-Level Workstreams & Deliverables**:
     -   **[Workstream 1, e.g., Storage Schema & Dual-Write Adapter]**
         (`P50: <Xw> / P90: <Yw>`): [1-2 sentences on the deliverable scope
-        without listing individual CLs.]
+        without listing individual changes.]
     -   **[Workstream 2, e.g., Upstream RPC Handler & Validation]**
         (`P50: <Xw> / P90: <Yw>`): [1-2 sentences on the deliverable scope.]
 -   **Uncertainty & `P50`-`P90` Range Drivers**: [Key unknowns driving the gap
@@ -176,13 +175,11 @@ Milestone (Link Bug After Approval) | Owner(s) | Dependencies | Effort Range (`P
     -   **[Staged Prod Rollout & Verification]** (`P50: <Xw> / P90: <Yw>`):
         [Ramping flags across `dev` -> `staging` -> `prod` and verifying target
         metrics.]
-    -   **[Must-Have Docs, Retro & Cleanup Bugs]** (`P50: <Xw> / P90: <Yw>`):
-        [Finishing Design Document Section 6 docs, completing the project
-        retrospective and team sharing, and filing tracked follow-up bugs for
-        post-soak flag/dead-code removal.]
-    -   **[Optional Polish After Launch]** (`P50: <Xw> / P90: <Yw>`): [Optional
-        follow-up improvements listed in Section 4.2 that can be cut or deferred
-        if needed.]
+    -   **[Must-Have Docs, Retro & Cleanup Issues]** (`P50: <Xw> / P90: <Yw>`):
+        [Updating any invalidated evergreen docs from Design Document Section 5
+        (when triggered), completing the project retrospective and team sharing,
+        and filing tracked follow-up issues for post-soak flag/dead-code
+        removal.]
 -   **Uncertainty & `P50`-`P90` Range Drivers**: [e.g., Release freezes,
     backfill duration, or prod tail-latency tuning during ramp.]
 
@@ -195,32 +192,28 @@ Milestone (Link Bug After Approval) | Owner(s) | Dependencies | Effort Range (`P
 > blocks, the need-by date, and the fallback if it slips. Delete this subsection
 > if the project has no external dependencies.
 
-<!-- disableFinding(LINE_OVER_80) -->
-
-<!-- mdformat off(reason: standard GFM table rendering in Critique and Code Search) -->
+<!-- mdformat off(reason: standard GFM table rendering) -->
 
 Dependency / Partner Team | Blocks Milestone | Need-By Date | Status & Tracking Link | Fallback / Mitigation if Delayed
 :------------------------ | :--------------- | :----------- | :--------------------- | :-------------------------------
-<e.g., Partner Team X RPC endpoint> | `M2` | YYYY-MM-DD | b/<bug-id> (`Committed` / `At Risk`) | <e.g., Stub interface with mock replay until partner endpoint lands>
-<e.g., Spanner QPS quota approval> | `M4` | YYYY-MM-DD | b/<bug-id> | <e.g., Cap initial rollout at 10% traffic in single cell>
+<e.g., Partner Team X RPC endpoint> | `M2` | YYYY-MM-DD | <issue-id> (`Committed` / `At Risk`) | <e.g., Stub interface with mock replay until partner endpoint lands>
+<e.g., Database QPS quota approval> | `M4` | YYYY-MM-DD | <issue-id> | <e.g., Cap initial rollout at 10% traffic in single region>
 
 <!-- mdformat on -->
 
-<!-- enableFinding(LINE_OVER_80) -->
-
 ### 4.2 Schedule Risks & Pre-Agreed De-Scoping Levers
 
-> Define upfront which **nice-to-have** features (from Design Document Section
-> 1.3) or non-essential post-launch items can be cut first if unexpected
-> complexity or interrupts push work past the `P90` bound.
+> Define upfront which secondary capabilities (within the explicit scope
+> boundaries of the Problem Statement and Design Document) can be cut or
+> deferred first if unexpected complexity or interrupts push work past the `P90`
+> bound.
 
 -   **Primary Schedule Risks**: [Top 1-2 events most likely to push the project
     past its `P90` bound (e.g., unexpected legacy data issues during M2
     backfill).]
--   **De-Scoping Lever 1 (First Cut to Protect `P90` Date)**: [Which
-    nice-to-have feature, optimization, or secondary workflow can be cut or
-    deferred without breaking the core Definition of Done from the Problem
-    Statement (as updated by the Design Document), and how many SWE-weeks it
-    saves.]
+-   **De-Scoping Lever 1 (First Cut to Protect `P90` Date)**: [Which secondary
+    workflow, optimization, or non-critical deliverable can be cut or deferred
+    without breaking the core Definition of Done from the Problem Statement (as
+    updated by the Design Document), and how many SWE-weeks it saves.]
 -   **De-Scoping Lever 2 (Minimum Viable Scope)**: [Smallest useful launch and
     closeout scope if staffing drops or a critical dependency slips.]

@@ -12,8 +12,10 @@
 -   **Approvers**: @approver-1, @approver-2
 -   **Impacted Partner Teams**: [Team names, or "None"]
 -   **Status**: `DRAFT` | `IN_REVIEW` | `APPROVED` | `SUPERSEDED`
--   **Tracking Bug**: b/<project-bug-id> *(Link this doc in the root bug
-    description so all project docs are discoverable in one place)*
+-   **Project Hub**: [README.md](README.md) *(omit if standalone; link all
+    active project docs from the hub)*
+-   **Tracking Issue**: <issue-id> *(Link this doc in the root issue description
+    so all project docs are discoverable in one place)*
 -   **Last Updated**: YYYY-MM-DD
 
 ## 1. Context & Requirements
@@ -37,13 +39,11 @@ For full background and problem details, see the
 
 > Compare the candidate approaches across the differentiating criteria from
 > Section 1.2, steady-state resource cost, engineering effort (P50-P90), and
-> cross-team coupling. Include `Status Quo / Do Nothing` (or a non-engineering
-> workaround) when relevant, and omit rows where all options perform
-> identically.
+> cross-team coupling. Include a minimalist or extend-existing option and
+> `Status Quo / Do Nothing` (or a non-engineering workaround) when relevant, and
+> omit rows where all options perform identically.
 
-<!-- disableFinding(LINE_OVER_80) -->
-
-<!-- mdformat off(reason: standard GFM table rendering in Critique and Code Search) -->
+<!-- mdformat off(reason: standard GFM table rendering) -->
 
 Criterion / Requirement | (Recommended) [Approach Name] | [Alternative Name] | [Alternative Name / Status Quo]
 :---------------------- | :---------------------------- | :----------------- | :------------------------------
@@ -55,8 +55,6 @@ Criterion / Requirement | (Recommended) [Approach Name] | [Alternative Name] | [
 
 <!-- mdformat on -->
 
-<!-- enableFinding(LINE_OVER_80) -->
-
 ## 3. Recommended Solution: [Descriptive Approach Name]
 
 ### 3.1 High-Level Approach
@@ -64,8 +62,9 @@ Criterion / Requirement | (Recommended) [Approach Name] | [Alternative Name] | [
 > Describe the high-level architecture, component boundaries, and data flow in 1
 > to 2 paragraphs in plain prose (omit diagrams by default; ask the reader first
 > with a 1-sentence reason only if a diagram materially clarifies complex
-> boundaries). Include any prototype results, benchmark numbers, or CL spikes
-> specific to this option (or link to Section 5.1 if shared across options).
+> boundaries). Include any prototype results, benchmark numbers, or throwaway
+> spikes specific to this option (or link to Section 5.1 if shared across
+> options).
 
 ### 3.2 Why We Recommend This Solution
 

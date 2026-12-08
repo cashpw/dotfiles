@@ -95,7 +95,8 @@ caller discovery and private mechanics open.
     -   Wrap linked symbols with backticks inside brackets
         (``[`Symbol`](path/file.h#Symbol)``).
 -   Keep citations one-way: `ai-spec.md` may link human design docs
-    (`design.md`), never vice versa.
+    (`design.md`), never vice versa (the sole allowed inbound link lives under a
+    bottom `## For agents` heading in the project hub `README.md`).
 -   Keep agent prose out of human surfaces:
     -   Leave `ai-spec.md`, draft scratch docs, internal task IDs (`T1`, `W1`),
         and prompt mechanics out of human docs, PRs, team chat, status updates,

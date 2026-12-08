@@ -6,13 +6,22 @@ under `writing/for-agents.md`.
 
 ## Choose the smallest document
 
--   Before drafting a multi-project proposal or plan, check whether it should
-    split into a small hub plus focused sub-docs instead of one monolith.
--   Design note or 1-2 pager (0.5-2 pages): focused feature, finding, or
-    single-component change.
+-   Start every multi-change project (skip for single-change fixes) with a small
+    `README.md` hub (~20-40 lines) linking its active sub-docs instead of one
+    monolith:
+    -   Include goal, status, tracking issue, links to active human sub-docs
+        (problem statement, alternatives, design, project plan, retrospective),
+        and a bottom `## For agents` pointer to `ai-spec.md` so human design
+        docs never link `ai-spec.md`.
+    -   When collaborating in tabbed rich-text docs (outside Markdown repos),
+        map the hub to the opening `Overview` tab and each human sub-doc to a
+        sibling tab, keeping `ai-spec.md` in a separate document to preserve the
+        one-way citation fence.
+-   Design note or 1-2 pager (0.5-2 pages): focused feature (1-5 changes),
+    finding, or single-component change.
 -   Proposal (1-3 pages): early exploration comparing two or three real options.
--   Full design doc (3-10 pages): cross-team or multi-quarter architecture.
-    -   Split sub-problems past ~10 pages into linked 1-pagers.
+-   Full design doc (2-4 pages typical; split sub-problems past ~10 pages):
+    cross-team or multi-milestone architecture.
 
 ## Plain roles before code symbols
 
@@ -150,9 +159,11 @@ Candor, attribution, and deep dives:
         of candid attempts that did not work.
     -   In reference digests, keep a neutral summary separate from first-person
         thoughts.
--   Place deep-dive or agent details in a bottom `## For agents` section (flat
-    Markdown docs) or a separate doc or tab (rich-text docs), one topic per
-    block.
+-   Place human deep dives in a bottom appendix (Markdown docs) or a sibling tab
+    (rich-text docs), one topic per block.
+-   Keep agent specs (`ai-spec.md`) and agent-only details separate: link them
+    only under a bottom `## For agents` heading in the project hub `README.md`,
+    or place them in a separate rich-text document.
 
 ### Example: key numbers inline, bulk data in an appendix
 
@@ -318,10 +329,12 @@ Structure, overview, and objectives:
         replicated SQL table keyed by `user_id`."
     -   Good (outcome-focused objective): "Serve user profile lookups under 5ms
         at p99 across regions while surviving a single-zone outage."
--   In `2.1 Overview`, summarize the concrete changes (and how rules or
-    components stay updated over time where relevant):
-    -   Place trade-off rationale in `Local Design Trade-Offs` or
-        `Alternative Solutions`.
+-   Put the concrete mechanism on Page 1 in Section 1 (Proposal & Decision) in
+    plain roles.
+-   Separate static schemas from runtime data flow and reuse in Section 2
+    (Architecture).
+-   Put hard-to-reverse choices and accepted trade-offs in Section 3 (Open
+    Decisions & Accepted Trade-Offs).
 
 Non-goals, alternatives, and verification:
 
@@ -347,7 +360,9 @@ Non-goals, alternatives, and verification:
     -   Runtime probes verify live enforcement (for example: sending
         unauthenticated and authenticated probes to confirm HTTP 403 vs. HTTP
         200).
--   Keep citations one-way: human `design.md` docs never link `ai-spec.md`.
+-   Keep citations one-way: human `design.md` docs never link `ai-spec.md` (the
+    sole inbound pointer belongs under `## For agents` at the bottom of the
+    project hub `README.md`).
 
 ### Example: two-dimensional rule table
 

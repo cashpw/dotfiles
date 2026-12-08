@@ -8,8 +8,10 @@
 -   **Approvers**: @approver-1, @approver-2
 -   **Impacted Partner Teams**: [Team names, or "None"]
 -   **Status**: `DRAFT` | `IN_REVIEW` | `APPROVED` | `DEFERRED`
--   **Tracking Bug**: b/<project-bug-id> *(Link this doc in the root bug
-    description so all project docs are discoverable in one place)*
+-   **Project Hub**: [README.md](README.md) *(omit if standalone; link all
+    active project docs from the hub)*
+-   **Tracking Issue**: <issue-id> *(Link this doc in the root issue description
+    so all project docs are discoverable in one place)*
 -   **Last Updated**: YYYY-MM-DD
 
 ## 1. Problem Summary

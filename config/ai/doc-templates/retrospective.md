@@ -9,44 +9,48 @@
 > through a chain of prior documents, make this doc self-contained and delete
 > all prompt blockquotes as you write.
 >
-> **Tip: Let an LLM Draft This via Bug-Mining**: For long-running projects where
-> it is hard to remember what happened months ago, paste the prompt below into
-> an agent with Buganizer access to generate a first draft from your bug tree:
+> **Tip: Let an LLM Draft This via Issue-Mining**: For long-running projects
+> where it is hard to remember what happened months ago, paste the prompt below
+> into an agent with issue-tracker access to generate a first draft from your
+> issue tree:
 >
 > ```text
-> Read the root Project Bug (b/<project-bug-id>), along with the linked Problem
+> Read the root Project Issue (<issue-id>), along with the linked Problem
 > Statement, Solution Alternatives, Design Document, and Project Plan.
-> 1. Fetch child Milestone Bugs and their child Task Bugs in Buganizer
->    (including any linked hotlist b/hotlists/<id>). Prioritize Milestone Bug
->    summary comments, design-change notes, and rollbacks rather than reading
->    every routine task CL.
+> 1. Fetch child Milestone Issues and their child Task Issues in the issue
+>    tracker (including any linked cross-team tracking list). Prioritize
+>    Milestone Issue summary comments, design-change notes, and rollbacks rather
+>    than reading every routine task change.
 > 2. Reconstruct the calendar window for each milestone from when work began
->    (first active CL or status update, since Milestone Bugs are often created
->    together at plan approval) to when the milestone finished (or today's date
->    for the Closeout milestone). Do not equate elapsed calendar weeks with
->    actual SWE-weeks of effort; factor in the staffing and blackout assumptions
->    from the Project Plan or leave <TODO> placeholders for actual SWE-weeks.
-> 3. From the bug comments and key CL descriptions, identify:
+>    (first active change or status update, since Milestone Issues are often
+>    created together at plan approval) to when the milestone finished (or
+>    today's date for the Closeout milestone). Do not equate elapsed calendar
+>    weeks with actual SWE-weeks of effort; factor in the staffing and blackout
+>    assumptions from the Project Plan or leave [NEEDS HUMAN INPUT: ...]
+>    placeholders for actual SWE-weeks.
+> 3. From the issue comments and key change descriptions, identify:
 >    - Where the shipped implementation diverged from the Design Document while
 >      still solving the underlying problem.
 >    - What caused schedule delays, rework, or unexpected friction.
->    - Which milestone or task bugs are still open or were closed as Obsolete /
->      Won't Fix.
-> 4. List any still-open child bugs so I can mark them Obsolete or move them to
->    a backlog component.
+>    - Which milestone or task issues are still open or were closed as Obsolete
+>      / Won't Fix.
+> 4. List any still-open child issues so I can mark them Obsolete or move them
+>    to a backlog.
 > 5. Using these findings, write a first draft of the Retrospective following
 >    ~/.config/ai/doc-templates/retrospective.md (leaving
->    <TODO> placeholders in Section 1.2 if production dashboard metrics are not
->    recorded in the bugs).
+>    [NEEDS HUMAN INPUT: ...] placeholders in Section 1.2 if production
+>    dashboard metrics are not recorded in the issues).
 > ```
 
 -   **Author(s)**: @author
 -   **Reviewers**: @reviewer-1, @reviewer-2
 -   **Impacted Partner Teams**: [Team names, or "None"]
 -   **Status**: `DRAFT` | `IN_REVIEW` | `COMPLETED`
--   **Tracking Bug**: b/<project-bug-id> *(Link this doc in the root bug
-    description so all project docs are discoverable in one place; optional:
-    b/hotlists/<id>)*
+-   **Project Hub**: [README.md](README.md) *(omit if standalone; link all
+    active project docs from the hub)*
+-   **Tracking Issue**: <issue-id> *(Link this doc in the root issue description
+    so all project docs are discoverable in one place; include any cross-team
+    tracking list link)*
 -   **Last Updated**: YYYY-MM-DD
 
 ## 1. Summary & Results
@@ -87,8 +91,8 @@ For earlier context, see the [Problem Statement](link-to-problem-statement),
 -   **[Component / Area 1, e.g., Storage Schema or RPC Interface]**
     -   **Original Design**: [What the Design Document specified.]
     -   **What We Built Instead & Why**: [How the final code differs (with links
-        to relevant task bugs or CLs), why we changed course, and how it still
-        solves the problem.]
+        to relevant task issues or changes), why we changed course, and how it
+        still solves the problem.]
 -   **Permanent Documentation Updates**: [Confirm that `README.md`,
     `ARCHITECTURE.md`, `AGENTS.md`, and on-call runbooks were updated to match
     the shipped code, or link to the follow-up bug in Section 4.3.]
@@ -101,26 +105,26 @@ For earlier context, see the [Problem Statement](link-to-problem-statement),
 > (using the retrospective completion date as the end date for the Closeout
 > milestone), and note what drove any major differences.
 
-<!-- mdformat off(reason: standard GFM table rendering in Critique and Code Search) -->
-Milestone Bug | Planned Effort (P50-P90) | Planned Window (P50-P90) | Actual Window (Start - Close) | Actual Effort & Why It Differed
-:------------ | :--------------------------- | :--------------------------- | :---------------------------- | :------------------------------
-**[M1: Core Foundation](http://b/MILESTONE_BUG_ID)** | <Xw - Yw> | <Start Date - End Date> | <Start Date - End Date> | <Actual SWE-weeks & why it landed near P50 or differed>
-**[M2: Feature Integration](http://b/MILESTONE_BUG_ID)** | <Xw - Yw> | <Start Date - End Date> | <Start Date - End Date> | <Actual SWE-weeks & what drove any slip or speedup>
-**[M3: Closeout](http://b/MILESTONE_BUG_ID)** | <Xw - Yw> | <Start Date - End Date> | <Start Date - End Date> | <Actual SWE-weeks through retro completion>
+<!-- mdformat off(reason: standard GFM table rendering) -->
+Milestone Issue | Planned Effort (P50-P90) | Planned Window (P50-P90) | Actual Window (Start - Close) | Actual Effort & Why It Differed
+:-------------- | :------------------------- | :----------------------- | :---------------------------- | :------------------------------
+**[M1: Core Foundation](<tracking-issue-url>)** | <Xw - Yw> | <Start Date - End Date> | <Start Date - End Date> | <Actual SWE-weeks & why it landed near P50 or differed>
+**[M2: Feature Integration](<tracking-issue-url>)** | <Xw - Yw> | <Start Date - End Date> | <Start Date - End Date> | <Actual SWE-weeks & what drove any slip or speedup>
+**[M3: Closeout](<tracking-issue-url>)** | <Xw - Yw> | <Start Date - End Date> | <Start Date - End Date> | <Actual SWE-weeks through retro completion>
 **Total Project** | **<Total Xw - Yw>** | **<Planned Window>** | **<Actual Window>** | <Summary of overall staffing & velocity vs. plan>
 <!-- mdformat on -->
 
-### 3.2 Incomplete Work & Bug Hygiene
+### 3.2 Incomplete Work & Issue Hygiene
 
-> Before marking the root Project Bug `Fixed`, **clean up the Buganizer tree**:
-> close dropped milestone or task bugs as `Obsolete` (`Won't Fix (Obsolete)`)
-> with a link to this retro, or move still-needed bugs out to a team backlog
+> Before marking the root Project Issue `Done` or `Fixed`, **clean up the issue
+> tree**: close dropped milestone or task issues as `Obsolete` (`Won't Fix`)
+> with a link to this retro, or move still-needed issues out to a team backlog
 > (and list active post-closeout tasks in Section 4.3). Explain below what was
 > cut or deferred and why it was safe to stop here.
 
--   **Cut or Deferred Scope**: [Which milestones, nice-to-have features, or
+-   **Cut or Deferred Scope**: [Which milestones, secondary workflows, or
     de-scoping levers were dropped or paused, with links to the obsoleted or
-    backlog bugs (b/<bug-id>).]
+    backlog issues (<issue-id>).]
 -   **Why We Stopped Here & Remaining Risk**: [Why the project was marked done
     without this work (e.g., diminishing returns, priority shift, or deadline)
     and any caveats left behind.]
@@ -141,13 +145,13 @@ Milestone Bug | Planned Effort (P50-P90) | Planned Window (P50-P90) | Actual Win
 
 ### 4.3 Remaining Follow-Up Bugs
 
-> Assign an owner and a live Buganizer ticket to every remaining post-closeout
-> task (such as deleting rollout flags after a 30-day soak or paying down
-> intentional shortcuts). Delete this subsection if zero follow-up work remains.
+> Assign an owner and a live ticket to every remaining post-closeout task (such
+> as deleting rollout flags after a 30-day soak or paying down intentional
+> shortcuts). Delete this subsection if zero follow-up work remains.
 
-<!-- mdformat off(reason: standard GFM table rendering in Critique and Code Search) -->
-Follow-Up Task / Tech Debt | Owner | Tracking Bug | Target Date / Trigger
-:------------------------- | :---- | :----------- | :--------------------
-<e.g., Remove rollout flag `--enable_foo` and legacy `v1` handler> | @owner | b/<bug-id> | <e.g., After 30-day prod soak (YYYY-MM-DD)>
-<e.g., Update team playbook / `AGENTS.md` with new schema rules> | @owner | b/<bug-id> | <YYYY-MM-DD>
+<!-- mdformat off(reason: standard GFM table rendering) -->
+Follow-Up Task / Tech Debt | Owner | Tracking Issue | Target Date / Trigger
+:------------------------- | :---- | :------------- | :--------------------
+<e.g., Remove rollout flag `--enable_foo` and legacy `v1` handler> | @owner | <issue-id> | <e.g., After 30-day prod soak (YYYY-MM-DD)>
+<e.g., Update team runbook / `AGENTS.md` with new schema rules> | @owner | <issue-id> | <YYYY-MM-DD>
 <!-- mdformat on -->
