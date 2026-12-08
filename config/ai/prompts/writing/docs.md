@@ -6,9 +6,8 @@ under `writing/for-agents.md`.
 
 ## Choose the smallest document
 
--   Start every multi-change project (skip for single-change fixes) with a small
-    `README.md` hub (~20-40 lines) linking its active sub-docs instead of one
-    monolith:
+-   Start every multi-change project (skip for single-change fixes) with a brief
+    `README.md` hub linking its active sub-docs instead of one monolith:
     -   Include goal, status, tracking issue, links to active human sub-docs
         (problem statement, alternatives, design, project plan, retrospective),
         and a bottom `## For agents` pointer to `ai-spec.md` so human design
@@ -17,19 +16,19 @@ under `writing/for-agents.md`.
         map the hub to the opening `Overview` tab and each human sub-doc to a
         sibling tab, keeping `ai-spec.md` in a separate document to preserve the
         one-way citation fence.
--   Design note or 1-2 pager (0.5-2 pages): focused feature (1-5 changes),
-    finding, or single-component change.
--   Proposal (1-3 pages): early exploration comparing two or three real options.
--   Full design doc (2-4 pages typical; split sub-problems past ~10 pages):
-    cross-team or multi-milestone architecture.
+-   Design note or 1-2 pager: focused feature, finding, or single-component
+    change that a reader can scan in one sitting.
+-   Proposal: early exploration comparing two or three real options.
+-   Full design doc: cross-team or multi-milestone architecture; split sprawling
+    sub-problems into linked sub-documents or tabs when one doc grows hard to
+    scan.
 
 ## Plain roles before code symbols
 
 Roles and backtick discipline:
 
 -   Frame human docs around roles, boundaries, and failure modes so an engineer
-    on an adjacent team follows the causal chain in 60 seconds without package
-    names.
+    on an adjacent team follows the causal chain quickly without package names.
 -   Re-read overviews skipping code identifiers; if the logic breaks, rewrite in
     plain words first.
 -   Backtick a code symbol only for three reasons:
@@ -108,8 +107,8 @@ Headings, prose, lists, and wording:
     -   When a section needs H4+ headings, flatten it, convert repeated
         sub-items into a 2D table, or split sub-problems into linked 1-pagers.
 -   Match structure to the relationship between ideas:
-    -   Write connected 2-4 sentence prose paragraphs for causal reasoning
-        (because, but, trade-offs).
+    -   Write short connected prose paragraphs for causal reasoning (because,
+        but, trade-offs).
     -   Use a 2D table for compact metric comparisons or multi-attribute
         trade-offs, pushing bulk datasets to an appendix.
     -   Use bulleted or numbered lists for parallel items, steps, or checklists,
@@ -316,25 +315,26 @@ Verification and cleanup:
 
 Structure, overview, and objectives:
 
--   Lead key sections with plain unbolded anchor labels (for example:
-    `Problem:`, `Objective:`, `Decision:`, or `Fallback:`) so skimming readers
-    can jump straight to the topic they need.
--   Distill Section 1 and the overview (up to one page) to the two or three
+-   Follow `~/.config/ai/doc-templates/design.md` for the document outline,
+    status metadata, and touchpoint checklist, ordering detail subsections from
+    high-level concepts down to low-level specifics so readers do not jump
+    around.
+-   Distill the overview to the concrete mechanism in plain roles and its
     load-bearing tensions (for example: ownership, failure boundaries, or
     rollback safety) before any code contract.
--   Keep objectives qualitative and free of solution mechanisms, stating the
-    user or system outcome without naming files, tables, or implementation
-    details:
-    -   Bad (objective tied to a mechanism): "Store user profiles in a 3-way
+-   Keep goals qualitative and free of solution mechanisms, stating the user or
+    system outcome without naming files, tables, or implementation details:
+    -   Bad (goal tied to a mechanism): "Store user profiles in a 3-way
         replicated SQL table keyed by `user_id`."
-    -   Good (outcome-focused objective): "Serve user profile lookups under 5ms
-        at p99 across regions while surviving a single-zone outage."
--   Put the concrete mechanism on Page 1 in Section 1 (Proposal & Decision) in
-    plain roles.
--   Separate static schemas from runtime data flow and reuse in Section 2
-    (Architecture).
--   Put hard-to-reverse choices and accepted trade-offs in Section 3 (Open
-    Decisions & Accepted Trade-Offs).
+    -   Good (outcome-focused goal): "Serve user profile lookups under 5ms at
+        p99 across regions while surviving a single-zone outage."
+-   Keep reuse and consolidation discussions at the big-picture level (naming a
+    key subsystem, service, or class worth reusing, and referencing helper
+    collections generally or via a code search link rather than enumerating
+    individual helpers).
+-   In compact memos or subsections, lead with plain unbolded anchor labels (for
+    example: `Problem:`, `Decision:`, or `Fallback:`) when they help skimming
+    readers jump straight to a topic.
 
 Non-goals, alternatives, and verification:
 

@@ -10,7 +10,7 @@ working specs (`ai-spec.md`), and subagent or handoff briefs.
 | Artifact | Consumer and lifespan | Distinctive focus |
 | :--- | :--- | :--- |
 | Persistent rules (`AGENTS.md`, `GEMINI.md`, rule files) | Every session (always-on; months) | Thin hub under 24 KB: scope, toolchain commands, cross-file traps (cause, failure, and rule), and conditional spoke links (no symbol catalogs or topic guides). |
-| Issue-tracker `Agent instructions` | Single-commit implementer | `<details><summary>Agent instructions</summary>` with observable `## Acceptance Criteria` (`- [ ]`) and `## Invariants & Boundaries`. |
+| Issue-tracker `Agent instructions` | Single-commit implementer | `<details><summary>Agent instructions</summary>` with observable `## Acceptance criteria` (`- [ ]`) and `## Invariants and boundaries`. |
 | AI working specs (`ai-spec.md`) | Orchestrators, task planners, and workers | AI-only banner, starting target floor, pinned contracts, concurrency and rollback invariants, canary gates, and 80/20 deferrals. |
 | Subagent and handoff briefs | Leaf subagent or next session (`scratch/state.md`) | Pointer-based brief (no pasted files): write scope, `scratch/` paths, verified vs. inferred state, dead ends, and `<= 5` line status reply. |
 

@@ -36,7 +36,8 @@ of inventing filler nits.
     -   Run all three perspectives inline without spawning subagents when
         running in leaf mode (or when `<subagent_reminder>` is present).
     -   Pass each subagent the path to the document under review and the full
-        paths resolved in Step 2.
+        paths resolved in Step 2 so each critic evaluates directly against the
+        template and audience guide.
     -   Instruct each subagent to inspect live raw sources (implementation code,
         schemas, configs, tests) rather than trusting docstrings, comments, or
         document claims alone, write detailed findings and only high-impact
@@ -59,42 +60,22 @@ of inventing filler nits.
 ### 1. Comprehension, accuracy, repetition, and plain language
 
 Check whether a cold engineer or stakeholder can trust and follow the document
-from its text and links alone.
+from its text and links alone, evaluating prose and audience altitude against
+`writing_style.md` and the matched audience guide:
 
-#### Raw-source fact-checking
-
--   Verify concrete technical claims (for example: call paths, defaults, schema
-    bounds, existing helper behavior, rollout flags, metrics) against raw
-    implementation sources rather than comments, docstrings, or author summaries
-    alone.
--   Flag stale links, renamed symbols, or unverified claims missing an explicit
-    `[UNVERIFIED: ...]` or `[NEEDS HUMAN INPUT: ...]` tag.
-
-#### Plain English, repetition, and list structure
-
--   Flag heavy jargon, invented shorthand, wordy multi-clause sentences, filler
-    words (for example: "essentially", "simply"), and mechanical AI phrasing per
-    `writing_style.md`.
+-   Verify concrete technical claims (call paths, defaults, schema bounds,
+    existing helper behavior, rollout flags, metrics) against raw implementation
+    sources rather than comments, docstrings, or author summaries alone,
+    flagging stale links, renamed symbols, or unverified claims missing
+    `[UNVERIFIED: ...]` or `[NEEDS HUMAN INPUT: ...]`.
+-   Read the opening summary cold to confirm skipping inline code names leaves
+    the plain causal chain intact, and verify the document stands on its own
+    without forcing readers through linked chains.
 -   Audit qualitatively for cross-section repetition (restated rationale,
-    repeated caveats, or duplicated tables); state each fact once with a forward
-    or back reference.
--   Flag walls of bullets with bold labels, multi-part bullets that hide
-    trailing requirements, and inline enumerations that belong in plain lists.
--   Run a 60-second check reading the upfront summary cold to confirm skipping
-    inline code names leaves the plain causal chain intact.
-
-#### Audience altitude and self-contained context
-
--   Verify human docs (`problem-statement`, `alternatives`, `design`,
-    `project-plan`, `retrospective`) use plain roles before code names, keep
-    backticks off ordinary nouns and out of prose chains, and contain zero links
-    to internal `ai-spec.md` working specs (allowed only under a bottom
-    `## For agents` heading in a project hub `README.md`).
--   Verify `ai-spec.md` pins concrete public contracts per
-    `writing/for-agents.md` and separates verified state from assumptions.
--   Confirm the opening summary stands on its own without forcing readers
-    through prior documents, linking repo paths and supporting docs instead of
-    re-explaining standard infrastructure.
+    repeated caveats, or duplicated tables), walls of bullets with bold labels,
+    and audience-fence leaks (human docs must never link `ai-spec.md`, which
+    belongs only under a bottom `## For agents` heading in the project hub
+    `README.md`).
 
 ### 2. Heilmeier soundness, proportionality, and reuse
 
@@ -104,8 +85,8 @@ reuse, and unaddressed risks suited to the document's lifecycle stage:
 1.  What problem is solved, and where is the verified baseline evidence?
 2.  How does the system work today, and what are the hard constraints (SLOs,
     QPS, quotas, privacy)?
-3.  Why does the chosen direction win over alternatives (including Status Quo /
-    Do Nothing), and what trade-offs or steady-state costs does it accept?
+3.  Why does the chosen direction win over alternatives (including status quo /
+    do nothing), and what trade-offs or steady-state costs does it accept?
 4.  What are the failure modes, second-order operational effects, rollback
     hazards, or schedule risks?
 5.  How will success be measured and verified in production?
@@ -118,91 +99,38 @@ Apply a proportionality and reuse-first check alongside those five questions:
 -   Sketch a brief greenfield baseline sized to real stakes and challenge
     proposals where glue layers, indirection, or ceremony outweigh the problem.
 -   Flag speculative features, unrequested flags or runtime tuning knobs,
-    strawman alternatives, and empty or superficial reuse entries.
+    strawman alternatives, and empty or superficial reuse discussions (and in
+    human design docs, flag overly granular helper-by-helper reuse inventories
+    that belong in `ai-spec.md`).
 -   Flag both premature unification (caller-specific flag forks across divergent
     callers) and overdue unification (duplicating shared logic that evolves
     together).
 
 ### 3. Template alignment and stage-specific readiness
 
-Compare the document against `~/.config/ai/doc-templates/<template>.md` and
-judge readiness for downstream consumers. Confirm multi-change human docs carry
-`Project Hub: [README.md](README.md)` (or live as sibling tabs under a rich-text
-`Overview` tab with `ai-spec.md` in a separate doc).
+Evaluate the document directly against the matched template in
+`~/.config/ai/doc-templates/<template>.md` as the canonical source of truth for
+required sections, status metadata, content rules, and removed prompt
+blockquotes, plus these adversarial stage gates:
 
-#### Problem statement (`problem-statement.md`)
-
--   Verify the document stays around one page, avoids prescribing premature
-    technical solutions, quantifies the cost of inaction, and links a verified
-    query or dashboard for `baseline X` (or notes Milestone 1 adds it).
-
-#### Solution alternatives (`alternatives.md`)
-
--   Verify rejected alternatives appear at full strength (including a minimalist
-    or extend-existing option and Status Quo when relevant), steady-state
-    resource cost and P50-P90 effort ranges are evaluated, and low-level
-    questions stay deferred to the Design Document.
-
-#### Human design document (`design.md`)
-
--   Verify Page 1 (`## 1. Proposal & Decision`): 3-5 sentences of background,
-    plain unbolded labels (`Objective:`, `Decision:`, `Non-goals:`), a
-    qualitative objective free of solution mechanisms, a concrete mechanism in
-    plain roles before code, a compact 2-3 option table (or 1-paragraph summary
-    linking `alternatives.md`), and plausible non-goals with reasons.
--   Verify `## 2. Architecture` cleanly separates static contracts (`2.1`),
-    end-to-end runtime flow and mutation/side-effect boundaries including
-    fast-path or early-return skips (`2.2`), and existing code reused,
-    consolidated, or deleted (`2.3`), keeping exhaustive file manifests and
-    build wiring in an appendix or `ai-spec.md`.
--   Verify `## 3. Open Decisions & Accepted Trade-Offs` covers only one-way open
-    decisions alongside candid downsides and blunt v1 deferrals.
--   Verify `## 4. Test Strategy & Local Fluency Precedents` separates
-    build-time, control-plane, and runtime floors, covers flag-branch parity
-    when gated, splits verbatim refactors from behavior changes, and links 1-2
-    local fluent test exemplars.
--   Run an independent `T1`-`T8` touchpoint audit against the proposed change
-    (do not rely on the draft's own scope claims):
+-   Confirm multi-change human docs carry a project hub reference (or live as
+    sibling tabs under a rich-text `Overview` tab with `ai-spec.md` in a
+    separate document).
+-   For `design.md`, verify detail subsections flow naturally from high-level
+    concepts down to low-level specifics without forcing readers to jump around,
+    and run an independent `T1`-`T8` touchpoint audit against the proposed
+    change rather than relying on the draft's own scope claims:
     -   Raise a `P0` or `P1` stage-readiness blocker for any silently omitted
-        triggered touchpoint (including `T8` local package instructions, repo
-        docs, or recent rollbacks) or any unverified skip adjective (for
-        example: `"negligible"`, `"minimal"`, `"trivial"`).
+        triggered touchpoint (including `T8` local package instructions and
+        nested subdirectories, repo docs, downstream consumer-code invariants,
+        or recent rollbacks) or any unverified skip adjective (for example:
+        `"negligible"`, `"minimal"`, `"trivial"`) in skipped claims or triggered
+        detail prose.
     -   Confirm deferred triggered measurements carry
-        `[UNVERIFIED: measure via <command> before <milestone>]`.
-    -   Confirm `## 5` is deleted when no `###` subsections populate it, zero
-        `"N/A"` placeholders remain, and the removable Touchpoint Trigger Matrix
-        block is stripped.
-
-#### Project plan (`project-plan.md`)
-
--   Verify milestones stay capped at 4-6 SWE-weeks with standalone value and
-    P50-P90 effort and calendar bounds.
--   Confirm staffing accounts for operational drag, a dedicated closeout
-    milestone exists (covering invalidated docs from Design Document Section 5
-    when triggered), and pre-agreed de-scoping levers stay clear.
-
-#### Retrospective (`retrospective.md`)
-
--   Verify actual production metrics are graded against approved goals,
-    divergences between design and shipped code (with reasons) are recorded,
-    planned P50-P90 milestones are compared against reality, and remaining
-    follow-up tasks have owners and tracking issues.
-
-#### AI working spec (`ai-spec.md`)
-
--   Verify the explicit Audience banner is present and citations stay one-way
-    (may link human docs; never linked from them, except under `## For agents`
-    in the project hub `README.md`).
--   Verify all core sections and execution locks per `writing/for-agents.md`:
-    -   80/20 scope split plus settled decisions and rejected alternatives
-        (`1.1`).
-    -   Starting target manifest paired with a reuse and consolidation manifest
-        (`2.1`).
-    -   Pinned public contracts, compact per-milestone internal data shapes and
-        ownership seams, and build visibility rules (`3`).
-    -   Invariants, untouched boundaries, and rollout, flag, and diff-test rules
-        (`4`).
-    -   Non-obvious verification floors with affected-test discovery and 1-2
-        local fluent test exemplars (`5`), plus `Observed / Inferred / Unknown`
-        state (`6`).
-    -   Omits private helper recipes and closed test target lists.
+        `[UNVERIFIED: measure via <command> before <milestone>]`, zero `"N/A"`
+        placeholders remain, and the removable touchpoint checklist block is
+        stripped.
+-   For `ai-spec.md`, confirm it pins public contracts, ownership seams, and
+    non-obvious verification floors paired with open caller/target discovery per
+    `writing/for-agents.md`, without prescribing private helper recipes or
+    closed target lists.

@@ -29,7 +29,11 @@ embody the style it asks for.
 -   Prescribe exact steps (how) only when a specific command, schema, or safety
     boundary requires it.
 -   Prefer qualitative criteria and clear mental models over arbitrary numeric
-    thresholds or exhaustive edge-case lists that break on unseen inputs.
+    thresholds or exhaustive edge-case lists that break on unseen inputs:
+    -   Avoid abstract length targets (such as `"2-4 pages"` or `"~500 words"`)
+        that agents fail to calibrate; concrete structural bounds (such as
+        `"a single sentence"` or `"1-3 paragraphs"`) are fine when brevity
+        matters.
 -   Label non-exhaustive lists as starting points and direct the agent to look
     beyond them, because agents otherwise anchor on only the listed items:
     -   Mark a list explicitly as a closed boundary when the agent must stay
