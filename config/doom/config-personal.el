@@ -4178,11 +4178,6 @@ See: https://jethrokuan.github.io/org-roam-guide"
         files-with-archive
       (cashpw/revert-file it))))
 
-;; (defun vulpea-agenda-files-update (&rest _)
-;;   "Update the value of `org-agenda-files'."
-;;   (setq
-;;    org-agenda-files (cashpw/org-agenda-files 'notes-with-todo)))
-
 (use-package! websocket
   :after org-roam)
 
@@ -5183,8 +5178,6 @@ Invokes SUCCESS on success."
   (advice-add 'org-roam-node-find :override #'org-node-find)
   (advice-add 'org-roam-node-insert :override #'org-node-insert-link))
 
-(use-package! vulpea)
-
 (defun cashpw/org-roam--get-filetags ()
   "Return a list of all tags used in roam."
   (org-roam-db-query [:select
@@ -5429,32 +5422,133 @@ because it's slow."
    (not
     (eq major-mode 'magit-process-mode))))
 
+(defvar cashpw/notes-extra-directories nil
+  "Additional note directories matched by `cashpw/notes-buffer-p'.")
+
+(defun cashpw/notes-buffer-p ()
+  "Return non-nil if the current buffer visits a file in a note directory."
+  (when-let* ((file-dir (and buffer-file-name
+                             (file-name-directory
+                              (expand-file-name buffer-file-name)))))
+    (seq-some (lambda (dir)
+                (string-prefix-p
+                 (expand-file-name (file-name-as-directory dir))
+                 file-dir))
+              (remq nil (cons org-roam-directory
+                              cashpw/notes-extra-directories)))))
+
+(defun cashpw/notes--scan-filetag-lines ()
+  "Scan top-level `#+filetags:' lines before the first Org heading.
+Skips verbatim `src', `example', `export', and `comment' blocks.
+Returns a plist with `:raw-tags', `:regions', and `:insert-pos'."
+  (save-excursion
+    (save-restriction
+      (widen)
+      (goto-char (point-min))
+      (let ((case-fold-search t)
+            (in-raw-block nil)
+            (in-drawer nil)
+            (in-preamble t)
+            (done nil)
+            (insert-pos (point-min))
+            (raw-tags nil)
+            (regions nil))
+        (while (and (not done) (not (eobp)))
+          (let* ((beg (line-beginning-position))
+                 (end (line-end-position))
+                 (next (min (1+ end) (point-max)))
+                 (line (buffer-substring-no-properties beg end)))
+            (cond
+             (in-raw-block
+              (when (string-match-p
+                     (concat "^[ \t]*#\\+end_" (regexp-quote in-raw-block) "[ \t]*$")
+                     line)
+                (setq in-raw-block nil)))
+             ((string-match
+               "^[ \t]*#\\+begin_\\(src\\|example\\|export\\|comment\\)\\(?:[ \t]\\|$\\)"
+               line)
+              (setq in-raw-block (downcase (match-string 1 line))
+                    in-preamble nil))
+             ((string-match-p "^\\*+[ \t]" line)
+              (setq done t))
+             (in-drawer
+              (setq insert-pos next)
+              (when (string-match-p "^[ \t]*:END:[ \t]*$" line)
+                (setq in-drawer nil)))
+             ((string-match "^[ \t]*#\\+filetags:[ \t]*\\(.*\\)$" line)
+              (push (cons beg next) regions)
+              (setq raw-tags
+                    (nconc raw-tags
+                           (split-string (match-string 1 line) "[: \t]+" t)))
+              (when in-preamble
+                (setq insert-pos next)))
+             (in-preamble
+              (cond
+               ((string-match-p "^[ \t]*:PROPERTIES:[ \t]*$" line)
+                (setq in-drawer t
+                      insert-pos next))
+               ((string-match-p "^[ \t]*#\\+begin_" line)
+                (setq in-preamble nil))
+               ((string-match-p "^[ \t]*#\\(?:\\+[^ \t:]+:\\|[ \t]\\|$\\)" line)
+                (setq insert-pos next))
+               (t
+                (setq in-preamble nil))))))
+          (forward-line 1))
+        (list :raw-tags raw-tags
+              :regions (nreverse regions)
+              :insert-pos insert-pos)))))
+
+(defun cashpw/notes-buffer-filetags ()
+  "Return deduplicated `#+filetags:' entries for the current Org buffer."
+  (seq-uniq (plist-get (cashpw/notes--scan-filetag-lines) :raw-tags)))
+
+(defun cashpw/notes-buffer-set-filetags (tags)
+  "Set the current Org buffer's `#+filetags:' header line to TAGS.
+Consolidates header `#+filetags:' lines outside verbatim blocks and skips
+editing the buffer when a single canonical line already holds the same tag set."
+  (let* ((scan (cashpw/notes--scan-filetag-lines))
+         (raw-tags (plist-get scan :raw-tags))
+         (current (seq-uniq raw-tags))
+         (regions (plist-get scan :regions))
+         (desired (seq-uniq (seq-remove #'string-empty-p tags))))
+    (unless (and (= (length regions) (if desired 1 0))
+                 (= (length raw-tags) (length desired))
+                 (null (seq-difference desired current))
+                 (null (seq-difference current desired)))
+      (save-excursion
+        (save-restriction
+          (widen)
+          (let ((insert-pos (if regions
+                                (caar regions)
+                              (plist-get scan :insert-pos))))
+            (dolist (region (reverse regions))
+              (delete-region (car region) (cdr region)))
+            (when desired
+              (goto-char insert-pos)
+              (unless (bolp)
+                (insert "\n"))
+              (insert "#+filetags: :" (mapconcat #'identity desired ":") ":\n"))))))))
+
+(defun cashpw/notes-buffer--set-filetag (tag present-p)
+  "Ensure filetag TAG is present in the current buffer iff PRESENT-P is non-nil."
+  (let* ((tags (cashpw/notes-buffer-filetags))
+         (has-tag (member tag tags)))
+    (cond
+     ((and present-p (not has-tag))
+      (cashpw/notes-buffer-set-filetags (append tags (list tag))))
+     ((and (not present-p) has-tag)
+      (cashpw/notes-buffer-set-filetags (remove tag tags))))))
+
 (defun cashpw/org-roam-update-hastodo-tag ()
-  "Update HASTODO tag in the current buffer."
+  "Update `hastodo' filetag in the current note buffer."
   (when (and (not (active-minibuffer-window))
              (not (cashpw/magit-buffer-p))
-             (vulpea-buffer-p))
+             (cashpw/notes-buffer-p))
     (save-excursion
-      (goto-char (point-min))
-      (let* ((tags (vulpea-buffer-tags-get))
-             (original-tags tags))
-        (if (cashpw/org-mode--buffer-has-todo-p)
-            (setq tags (cons "hastodo" tags))
-          (setq tags (remove "hastodo" tags)))
-
-        ;; cleanup duplicates
-        (setq tags (seq-uniq tags))
-
-        ;; update tags if changed
-        (when (or (seq-difference tags original-tags)
-                  (seq-difference original-tags tags))
-          (apply #'vulpea-buffer-tags-set tags))))))
-
-(defun vulpea-buffer-p ()
-  "Return non-nil if the currently visited buffer is a note."
-  (and buffer-file-name
-       (string-prefix-p (expand-file-name (file-name-as-directory org-roam-directory))
-                        (file-name-directory buffer-file-name))))
+      (save-restriction
+        (widen)
+        (cashpw/notes-buffer--set-filetag
+         "hastodo" (cashpw/org-mode--buffer-has-todo-p))))))
 
 (defun cashpw/org-mode--buffer-has-gallery-p ()
   "Return non-nil if current buffer has a heading tagged as a gallery entry.
@@ -5472,25 +5566,15 @@ because it's slow."
      ":gallery:")))
 
 (defun cashpw/org-roam-update-has-gallery-tag ()
-  "Update :has-gallery: tag in the current buffer."
+  "Update `has_gallery' filetag in the current note buffer."
   (when (and (not (active-minibuffer-window))
              (not (cashpw/magit-buffer-p))
-             (vulpea-buffer-p))
+             (cashpw/notes-buffer-p))
     (save-excursion
-      (goto-char (point-min))
-      (let* ((tags (vulpea-buffer-tags-get))
-             (original-tags tags))
-        (if (cashpw/org-mode--buffer-has-gallery-p)
-            (setq tags (cons "has_gallery" tags))
-          (setq tags (remove "has_gallery" tags)))
-
-        ;; cleanup duplicates
-        (setq tags (seq-uniq tags))
-
-        ;; update tags if changed
-        (when (or (seq-difference tags original-tags)
-                  (seq-difference original-tags tags))
-          (apply #'vulpea-buffer-tags-set tags))))))
+      (save-restriction
+        (widen)
+        (cashpw/notes-buffer--set-filetag
+         "has_gallery" (cashpw/org-mode--buffer-has-gallery-p))))))
 
 (defcustom cashpw/notes-background-color--private "#1d1f21"
   "Background color used for private notes."
@@ -5797,7 +5881,7 @@ Optional:
 
 (defun cashpw/org-roam-before-save ()
   "Perform cleanup and update tasks before saving an org-roam buffer."
-  (when (vulpea-buffer-p)
+  (when (cashpw/notes-buffer-p)
     (org-footnote-normalize)
     (cashpw/org-roam-rewrite-smart-to-ascii)
     (cashpw/org-roam-manage-bibliography)
@@ -5813,7 +5897,7 @@ Optional:
 (defun cashpw/org-hugo-set-custom-front-matter ()
   "Set custom hugo front-matter."
   (interactive)
-  (when (vulpea-buffer-p)
+  (when (cashpw/notes-buffer-p)
     (when-let* ((fm (cashpw/org-hugo--get-custom-front-matter)))
       (org-roam-set-keyword "hugo_custom_front_matter" fm))))
 (add-hook

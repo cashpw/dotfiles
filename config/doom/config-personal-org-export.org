@@ -135,7 +135,7 @@ Optional:
 
 (defun cashpw/org-roam-before-save ()
   "Perform cleanup and update tasks before saving an org-roam buffer."
-  (when (vulpea-buffer-p)
+  (when (cashpw/notes-buffer-p)
     (org-footnote-normalize)
     (cashpw/org-roam-rewrite-smart-to-ascii)
     (cashpw/org-roam-manage-bibliography)
@@ -151,7 +151,7 @@ Optional:
 (defun cashpw/org-hugo-set-custom-front-matter ()
   "Set custom hugo front-matter."
   (interactive)
-  (when (vulpea-buffer-p)
+  (when (cashpw/notes-buffer-p)
     (when-let* ((fm (cashpw/org-hugo--get-custom-front-matter)))
       (org-roam-set-keyword "hugo_custom_front_matter" fm))))
 (add-hook

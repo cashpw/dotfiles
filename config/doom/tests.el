@@ -234,6 +234,126 @@ Defines the struct lazily at runtime so `tests.el' loads cleanly under
       (setq-default gptel-backend orig-backend
                     gptel-model orig-model))))
 
+;;; Note Directory and Filetag Tests
+
+(ert-deftest cashpw/notes-buffer-p-test ()
+  "Verify `cashpw/notes-buffer-p' matches roam and extra directories cleanly."
+  (let ((org-roam-directory "/tmp/notes")
+        (cashpw/notes-extra-directories '("/tmp/extra-notes")))
+    (with-temp-buffer
+      (setq-local buffer-file-name "/tmp/notes/a.org")
+      (should (cashpw/notes-buffer-p)))
+    (with-temp-buffer
+      (setq-local buffer-file-name "/tmp/notes/nested/sub/a.org")
+      (should (cashpw/notes-buffer-p)))
+    (with-temp-buffer
+      (setq-local buffer-file-name "/tmp/extra-notes/a.org")
+      (should (cashpw/notes-buffer-p)))
+    (with-temp-buffer
+      (setq-local buffer-file-name "/tmp/extra-notes/nested/a.org")
+      (should (cashpw/notes-buffer-p)))
+    (with-temp-buffer
+      (setq-local buffer-file-name "/tmp/notes-other/a.org")
+      (should-not (cashpw/notes-buffer-p)))
+    (with-temp-buffer
+      (setq-local buffer-file-name "/tmp/extra-notes-other/a.org")
+      (should-not (cashpw/notes-buffer-p)))
+    (with-temp-buffer
+      (setq-local buffer-file-name nil)
+      (should-not (cashpw/notes-buffer-p))))
+  (let* ((extra (list nil "/tmp/extra-notes" nil))
+         (org-roam-directory nil)
+         (cashpw/notes-extra-directories extra))
+    (with-temp-buffer
+      (setq-local buffer-file-name "/tmp/extra-notes/a.org")
+      (should (cashpw/notes-buffer-p)))
+    (with-temp-buffer
+      (setq-local buffer-file-name "/tmp/notes/a.org")
+      (should-not (cashpw/notes-buffer-p)))
+    (should (equal extra (list nil "/tmp/extra-notes" nil))))
+  (let ((org-roam-directory nil)
+        (cashpw/notes-extra-directories '(nil)))
+    (with-temp-buffer
+      (setq-local buffer-file-name "/tmp/notes/a.org")
+      (should-not (cashpw/notes-buffer-p)))))
+
+(ert-deftest cashpw/notes-buffer-filetags-test ()
+  "Verify reading, consolidating, inserting, and skipping verbatim filetags."
+  ;; Reads case-insensitive keyword, preserves tag case, ignores raw blocks.
+  (with-temp-buffer
+    (insert ":PROPERTIES:\n:ID: abc\n:END:\n"
+            "#+title: Demo\n"
+            "#+FILETAGS: :Concept:meta:\n"
+            "#+filetags: :meta:public:\n\n"
+            "#+begin_src org\n"
+            "#+filetags: :ignored:\n"
+            "#+end_src\n\n"
+            "* Heading\n"
+            "#+filetags: :under_heading:\n")
+    (should (equal (cashpw/notes-buffer-filetags) '("Concept" "meta" "public")))
+    (cashpw/notes-buffer-set-filetags '("Concept" "meta" "public"))
+    (should (equal (buffer-string)
+                   (concat ":PROPERTIES:\n:ID: abc\n:END:\n"
+                           "#+title: Demo\n"
+                           "#+filetags: :Concept:meta:public:\n\n"
+                           "#+begin_src org\n"
+                           "#+filetags: :ignored:\n"
+                           "#+end_src\n\n"
+                           "* Heading\n"
+                           "#+filetags: :under_heading:\n")))
+    ;; Unchanged normalized tag set leaves buffer unmodified.
+    (set-buffer-modified-p nil)
+    (cashpw/notes-buffer-set-filetags '("public" "Concept" "meta"))
+    (should-not (buffer-modified-p))
+    ;; Removing all tags drops the header line without touching raw block or heading.
+    (cashpw/notes-buffer-set-filetags nil)
+    (should (equal (buffer-string)
+                   (concat ":PROPERTIES:\n:ID: abc\n:END:\n"
+                           "#+title: Demo\n\n"
+                           "#+begin_src org\n"
+                           "#+filetags: :ignored:\n"
+                           "#+end_src\n\n"
+                           "* Heading\n"
+                           "#+filetags: :under_heading:\n"))))
+  ;; Inserts after top properties drawer without a trailing newline.
+  (with-temp-buffer
+    (insert ":PROPERTIES:\n:ID: abc\n:END:")
+    (cashpw/notes-buffer-set-filetags '("hastodo"))
+    (should (equal (buffer-string)
+                   ":PROPERTIES:\n:ID: abc\n:END:\n#+filetags: :hastodo:\n")))
+  ;; Inserts after leading keywords and before a preamble raw block.
+  (with-temp-buffer
+    (insert "#+title: Demo\n#+begin_src org\n#+filetags: :ignored:\n#+end_src\n")
+    (should-not (cashpw/notes-buffer-filetags))
+    (cashpw/notes-buffer-set-filetags '("concept"))
+    (should (equal (buffer-string)
+                   "#+title: Demo\n#+filetags: :concept:\n#+begin_src org\n#+filetags: :ignored:\n#+end_src\n")))
+  ;; Empty tag set with no existing header line is a no-op.
+  (with-temp-buffer
+    (insert "#+title: Demo\n")
+    (set-buffer-modified-p nil)
+    (cashpw/notes-buffer-set-filetags nil)
+    (should-not (buffer-modified-p))))
+
+(ert-deftest cashpw/org-roam-update-hastodo-tag-extra-directory-test ()
+  "Verify `hastodo' tag updates for notes under `cashpw/notes-extra-directories'."
+  (let ((org-roam-directory "/tmp/notes")
+        (cashpw/notes-extra-directories '("/tmp/extra-notes")))
+    (with-temp-buffer
+      (unwind-protect
+          (progn
+            (org-mode)
+            (setq-local buffer-file-name "/tmp/extra-notes/sample.org")
+            (insert "#+title: Sample\n#+filetags: :concept:\n\n* TODO Follow up\n")
+            (cashpw/org-roam-update-hastodo-tag)
+            (should (equal (cashpw/notes-buffer-filetags) '("concept" "hastodo")))
+            (goto-char (point-min))
+            (re-search-forward "^\\* TODO Follow up\n")
+            (replace-match "")
+            (cashpw/org-roam-update-hastodo-tag)
+            (should (equal (cashpw/notes-buffer-filetags) '("concept"))))
+        (set-buffer-modified-p nil)))))
+
 ;;; Org TODO Management Tests
 
 (ert-deftest

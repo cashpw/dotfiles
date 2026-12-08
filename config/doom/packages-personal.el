@@ -263,8 +263,6 @@
 
 (package! org-transclusion)
 
-(package! vulpea)
-
 (package! org-vcard)
 
 (package! ox-hugo)
