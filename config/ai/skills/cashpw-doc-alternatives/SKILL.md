@@ -1,9 +1,9 @@
 ---
 name: cashpw-doc-alternatives
 description: >-
-  Collaborates with the user step by step to evaluate high-level architectural
-  approaches and draft a Solution Alternatives document following
-  ~/.config/ai/doc-templates/alternatives.md. Use when comparing candidate
+  Aligns on 1-3 ranked candidate options upfront, then batch-drafts a Solution
+  Alternatives document following ~/.config/ai/doc-templates/alternatives.md
+  with a fresh critic pass against raw sources. Use when comparing candidate
   technical directions before a detailed design. Don't use for detailed design
   docs (cashpw-doc-design), doc reviews (cashpw-doc-review), or prose editing
   (cashpw-edit).
@@ -11,98 +11,100 @@ description: >-
 
 # Solution alternatives drafting
 
-Collaborate with the Human Lead section by section to draft a 1-2 page Solution
-Alternatives document that aligns stakeholders on a high-level technical
-direction before writing a detailed Design Document.
+Draft a 1-2 page Solution Alternatives document that aligns stakeholders on a
+high-level technical direction before writing a detailed Design Document.
+Explore the codebase first, narrow to 1-3 candidate options in chat, batch-draft
+the full document to `scratch/` in one pass, and run a clean-session source
+check before human review.
 
 ## Template and guides
 
-Read the canonical template at `~/.config/ai/doc-templates/alternatives.md` and
+Read `~/.config/ai/doc-templates/alternatives.md` and
 `~/.config/ai/prompts/writing/docs.md` (plus
 `~/.config/ai/prompts/writing/non-technical.md` when approvers include PMs, EMs,
-or TPMs) via `read_file` before asking questions or drafting content.
+or TPMs) via `read_file` before asking questions or drafting.
 
--   Keep the template's metadata header and exact section headings
+-   Keep the metadata header (including `Project Hub: [README.md](README.md)` on
+    multi-change projects) and exact section headings
     (`## 1. Context & Requirements`, `## 2. Comparison`,
     `## 3. Recommended Solution`, `## 4. Rejected Alternatives`,
-    `## 5. Shared Findings & Deferred Scope`) as the document structure.
--   Follow the template's `>` blockquotes as section instructions and evaluation
-    criteria, and omit them from the drafted output.
+    `## 5. Shared Findings & Deferred Scope`).
+-   Follow the `>` blockquotes as instructions and evaluation criteria, and omit
+    them from the drafted output.
 
-## Subagent research
+## Subagent research and evidence
 
--   Deploy focused parallel subagents (staying within the 10-process concurrency
-    cap) using `TypeName: "self"` and `Model: "inherit"` with a descriptive
-    `Role` such as `"Reader"` or `"Critic"` to explore candidate system
-    boundaries in the codebase, check partner team interfaces, estimate
-    steady-state resource footprints, and run or inspect prototype spikes.
--   Skip third-party subagent personas (`architect`, `reviewer`, `planner`)
-    because their sandboxes lack `write_file` access to `scratch/`.
+-   Run focused parallel `Reader` subagents (typically up to 5; stay within the
+    10-process cap) using `TypeName: "self"` and `Model: "inherit"` to explore
+    candidate boundaries, partner interfaces, steady-state resource footprints,
+    and prototype findings.
+-   Skip third-party personas (`architect`, `reviewer`, `planner`) because their
+    sandboxes lack `write_file` access to `scratch/`.
+-   Verify system capabilities, coupling, and limits against raw sources
+    (implementation code, schemas, configs) rather than comments or docstrings
+    alone.
 
-## Collaboration rules
+## Collaboration and pacing
 
--   Work in a tight iterative loop, presenting proposed section drafts and
-    trade-off tables to the Human Lead for review before moving on.
--   Draft sequentially, one top-level section at a time (Metadata & Section 1,
-    Section 2, Section 3, Section 4, Section 5), noting deferred low-level
-    questions in Section 5.2 as they come up.
--   Wait for explicit Human Lead approval before writing to or modifying the
-    target Markdown file.
--   Stop and ask clarifying questions whenever candidate options, evaluation
-    priorities, or effort bounds are ambiguous rather than guessing.
+-   Stop after the Alignment Brief (Step 4) for Human Lead approval on the
+    option list and differentiating criteria before drafting.
+-   Draft the complete document into
+    `<appDataDir>/brain/<conversation-id>/scratch/<slug>-draft.md` in one pass
+    once aligned:
+    -   Switch to section-by-section pacing only when the Human Lead explicitly
+        requests it.
+-   Write to or modify the target Markdown file only after explicit Human Lead
+    approval.
+-   Insert `[NEEDS HUMAN INPUT: ...]` whenever research cannot verify a system
+    capability or quota limit instead of guessing.
 
 ## Constraints
 
-### Scope and presentation
-
 -   Keep the document to 1-2 pages focused on component boundaries, data flow,
     cross-team coupling, steady-state resource and quota cost, and P50-P90
-    effort ranges, following `writing/docs.md` (and `writing/non-technical.md`
-    for leadership approvers).
--   Defer exact schema field names and retry parameters to Section 5.2
-    (Questions Deferred to the Design Document).
--   Present approaches in plain prose and leave diagrams out by default:
-    -   Ask the Human Lead first with a brief reason only when a diagram
-        materially clarifies complex boundaries.
-
-### Candor, estimates, and verification
-
+    effort ranges, deferring exact schema fields and retry tuning to Section
+    5.2.
 -   Present the strongest version of each rejected alternative at the same level
-    of detail as the recommended solution, including Status Quo / Do Nothing (or
-    a non-engineering workaround) when relevant, and state the exact dealbreaker
-    that ruled each option out.
--   Express every effort figure in the Section 2 comparison table as a P50-P90
-    range (for example: 3w-5w) and never use single-point effort numbers.
--   Insert `[NEEDS HUMAN INPUT: ...]` and ask the Human Lead whenever subagent
-    research cannot verify a system capability or quota limit.
+    of detail as the recommended option (including a minimalist or
+    extend-existing option and Status Quo / Do Nothing when relevant), stating
+    the specific dealbreaker that ruled each out.
+-   Express every effort figure in Section 2 as a P50-P90 range (for example:
+    3w-5w) rather than single-point numbers.
+-   Present approaches in plain prose and omit diagrams by default; ask first
+    with a brief reason only when a diagram materially clarifies complex
+    boundaries.
+-   Remind the Human Lead to link the document from the project hub `README.md`
+    (or `Overview` tab in rich-text docs) and root tracking issue.
 
 ## Execution steps
 
-1.  Acknowledge these instructions and read
-    `~/.config/ai/doc-templates/alternatives.md` and
+1.  Read `~/.config/ai/doc-templates/alternatives.md` and
     `~/.config/ai/prompts/writing/docs.md` (plus
     `~/.config/ai/prompts/writing/non-technical.md` for leadership approvers)
-    via `read_file` without writing or editing any target files yet.
-2.  Ask the Human Lead for any missing initial context (skip asking for items
-    already provided inline):
-    -   Link or path to the Problem Statement.
-    -   Target output file path and root tracking issue.
-    -   Candidate approaches in mind.
-    -   Specific technical questions to guide subagent research.
-3.  Deploy parallel `Reader` subagents (`TypeName: "self"`, `Model: "inherit"`)
-    once context arrives to investigate the codebase and candidate
-    architectures, then synthesize findings and confirm which options to compare
-    before drafting.
-4.  Draft the Metadata Header and Section 1 (Context & Requirements) internally,
-    dispatch `TypeName: "self"` (`Role: "Critic"`, `Model: "inherit"`) subagents
-    to critique it against the template prompts and `writing/docs.md` (plus
-    `writing/non-technical.md` for leadership approvers), and present the draft
-    and critiques for review.
-5.  Iterate until the current section is approved, then repeat the draft,
-    critique, present, and iterate cycle through Sections 2, 3, 4, and 5.
-6.  Run `cashpw-edit` (`~/.config/ai/skills/cashpw-edit/SKILL.md`) with
-    `~/.config/ai/prompts/writing/docs.md` (plus
-    `~/.config/ai/prompts/writing/non-technical.md` for leadership approvers)
-    before committing a complete draft.
-7.  Write to the target Markdown file only when the Human Lead explicitly
-    authorizes committing a section or the full document.
+    via `read_file` without modifying target files.
+2.  Ask only for missing initial context (skip items already provided inline):
+    -   Paths or links to the project hub (`README.md` or `Overview` tab) and
+        Problem Statement.
+    -   Target output path and root tracking issue.
+    -   Candidate approaches in mind and specific research questions.
+3.  Dispatch parallel `Reader` subagents (`TypeName: "self"`,
+    `Model: "inherit"`) to inspect raw sources for each candidate direction.
+4.  Present a concise Alignment Brief in chat listing 1-3 ranked options (noting
+    any minimalist or Status Quo baseline), differentiating criteria, and any
+    throwaway spike worth running before drafting; wait for approval.
+    -   Run any approved throwaway spike in an isolated workspace, discard its
+        code afterward, and carry only verified seams and measurements into the
+        draft.
+5.  Batch-draft the full document to
+    `<appDataDir>/brain/<conversation-id>/scratch/<slug>-draft.md` in one pass,
+    marking unverified facts with `[NEEDS HUMAN INPUT: ...]`.
+6.  Dispatch one clean-session `Critic` subagent (`TypeName: "self"`,
+    `Role: "Critic"`, `Model: "inherit"`) to verify claims against raw sources
+    rather than comments or docstrings, catch strawman alternatives or missing
+    P50-P90 ranges, and flag cross-section repetition qualitatively (output zero
+    findings if clean).
+7.  Patch real defects in the scratch draft, run `cashpw-edit`
+    (`~/.config/ai/skills/cashpw-edit/SKILL.md`) with the loaded writing
+    guide(s), and present the draft plus open `[NEEDS HUMAN INPUT: ...]` items
+    for Human Lead review.
+8.  Write to the target Markdown file only on explicit approval.

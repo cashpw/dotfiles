@@ -1,104 +1,103 @@
 ---
 name: cashpw-doc-problem
 description: >-
-  Collaborates with the user step by step to draft a concise, evidence-backed
-  Problem Statement following ~/.config/ai/doc-templates/problem-statement.md.
-  Use when framing a problem and measurable success criteria before proposing
-  solutions. Don't use for architectural options (cashpw-doc-alternatives), doc
-  reviews (cashpw-doc-review), or prose editing (cashpw-edit).
+  Aligns on verified problem scope and baseline evidence upfront, then
+  batch-drafts a concise Problem Statement following
+  ~/.config/ai/doc-templates/problem-statement.md with a clean-session source
+  check. Use when framing a problem and measurable success criteria before
+  proposing solutions. Don't use for architectural options
+  (cashpw-doc-alternatives), doc reviews (cashpw-doc-review), or prose editing
+  (cashpw-edit).
 ---
 
 # Problem statement drafting
 
-Collaborate with the Human Lead section by section to draft a one-page
-(~500-word) Problem Statement that aligns stakeholders on what is broken, why it
-matters now, and what measurable outcome defines success.
+Draft a one-page (~500-word) Problem Statement that aligns stakeholders on what
+is broken, why it matters now, and what measurable outcome defines success.
+Gather raw-source evidence and align on scope upfront, batch-draft the full doc
+to `scratch/` in one pass, and run a clean-session critic pass before human
+review.
 
 ## Template and guides
 
-Read the canonical template at `~/.config/ai/doc-templates/problem-statement.md`
-and `~/.config/ai/prompts/writing/docs.md` via `read_file` before asking
-questions or drafting content.
+Read `~/.config/ai/doc-templates/problem-statement.md` and
+`~/.config/ai/prompts/writing/docs.md` via `read_file` before asking questions
+or drafting.
 
--   Keep the template's metadata header and exact section headings
-    (`## 1. Problem Summary`, `## 2. Significance`,
-    `## 3. Solution Requirements`) as the document structure.
--   Follow the template's `>` blockquotes as section requirements and prompts,
-    and omit them from the drafted output.
+-   Keep the metadata header (including `Project Hub: [README.md](README.md)` on
+    multi-change projects) and exact section headings (`## 1. Problem Summary`,
+    `## 2. Significance`, `## 3. Solution Requirements`).
+-   Follow the `>` blockquotes as starting prompts and omit them from the
+    drafted output.
 
-## Subagent research
+## Subagent research and evidence
 
--   Deploy focused parallel subagents (staying within the 10-process concurrency
-    cap) using `TypeName: "self"` and `Model: "inherit"` with a descriptive
-    `Role` such as `"Reader"` or `"Critic"` to inspect existing code paths,
-    search issue trackers, locate postmortems, and find dashboards or metric
-    queries measuring the current baseline.
--   Skip third-party subagent personas (`architect`, `reviewer`, `planner`)
-    because their sandboxes lack `write_file` access to `scratch/`.
+-   Run focused parallel `Reader` subagents (typically up to 5; stay within the
+    10-process cap) using `TypeName: "self"` and `Model: "inherit"` to inspect
+    code paths, issue trackers, postmortems, and dashboards or queries measuring
+    the current baseline.
+-   Skip third-party personas (`architect`, `reviewer`, `planner`) because their
+    sandboxes lack `write_file` access to `scratch/`.
+-   Verify claims against raw sources (live code, metrics, incidents, and issue
+    records) rather than trusting secondhand summaries alone.
 
-## Collaboration rules
+## Collaboration and pacing
 
--   Work in a tight iterative loop, presenting proposed section drafts and edits
-    to the Human Lead for review before moving on.
--   Draft sequentially, one top-level section at a time (Metadata & Section 1,
-    Section 2, Section 3), briefly noting items for later sections as they come
-    up.
--   Wait for explicit Human Lead approval before writing to or modifying the
-    target Markdown file.
--   Stop and ask clarifying questions instead of guessing whenever scope
-    boundaries, baseline metrics, or constraints are unclear.
+-   Stop after the Alignment Brief (Step 4) for Human Lead approval before
+    drafting.
+-   Draft the complete document into
+    `<appDataDir>/brain/<conversation-id>/scratch/<slug>-draft.md` in one pass
+    once aligned:
+    -   Switch to section-by-section pacing only when the Human Lead explicitly
+        requests it.
+-   Write to or modify the target Markdown file only after explicit Human Lead
+    approval.
+-   Insert `[NEEDS HUMAN INPUT: ...]` whenever research cannot locate a metric,
+    quota, or SLO target instead of guessing.
 
 ## Constraints
 
-### Scope and prose
-
 -   Follow `~/.config/ai/prompts/writing/docs.md` for plain roles before code
-    names and plain unbolded bullets.
--   Keep the finished document to roughly one page (~500 words).
--   Describe what is broken and the required black-box outcomes without
+    names and plain unbolded bullets, keeping the doc to roughly one page (~500
+    words).
+-   Describe what is broken and the required observable outcomes without
     prescribing internal code changes or architectures (save technical options
-    for the Solution Alternatives document).
-
-### Evidence and baselines
-
+    for `alternatives.md`).
 -   Link every claim about reach, toil, or degradation to concrete evidence
     (issues, postmortems, dashboards, or code paths).
 -   Verify in Section 3.1 (Definition of Done) that a query or dashboard
     measures `baseline X` today:
-    -   State explicitly that Milestone 1 of the Project Plan must add
-        instrumentation before locking `target Y` when `baseline X` is not yet
-        measured.
--   Insert `[NEEDS HUMAN INPUT: ...]` and ask the Human Lead whenever subagent
-    research cannot find a metric, quota, or SLO target.
-
-### Root issue discoverability
-
--   Remind the Human Lead to link the Problem Statement in the root tracking
-    issue description so all project documents stay discoverable in one place.
+    -   State that Milestone 1 of the Project Plan must add instrumentation
+        before locking `target Y` when `baseline X` is not yet measured.
+-   Remind the Human Lead to link the Problem Statement from the project hub
+    `README.md` (or `Overview` tab in rich-text docs) and root tracking issue.
 
 ## Execution steps
 
-1.  Acknowledge these instructions and read
-    `~/.config/ai/doc-templates/problem-statement.md` and
-    `~/.config/ai/prompts/writing/docs.md` via `read_file` without writing or
-    editing any target files yet.
-2.  Ask the Human Lead for any missing initial context (skip asking for items
-    already provided inline):
+1.  Read `~/.config/ai/doc-templates/problem-statement.md` and
+    `~/.config/ai/prompts/writing/docs.md` via `read_file` without modifying
+    target files.
+2.  Ask only for missing initial context (skip items already provided inline):
     -   The problem area.
-    -   Target output file path and root tracking issue.
-    -   Specific questions to guide subagent research.
-3.  Deploy parallel `Reader` subagents (`TypeName: "self"`, `Model: "inherit"`)
-    once context arrives to gather evidence from the codebase, issue tracker, or
-    docs, then synthesize findings before drafting.
-4.  Draft the Metadata Header and Section 1 (Problem Summary) internally,
-    dispatch `TypeName: "self"` (`Role: "Critic"`, `Model: "inherit"`) subagents
-    to critique it against the template prompts and `writing/docs.md` (checking
-    for leaked technical solutions or vague claims), and present the draft and
-    critiques for review.
-5.  Iterate until the current section is approved, then repeat the draft,
-    critique, present, and iterate cycle for Section 2 (Significance) and
-    Section 3 (Solution Requirements).
-6.  Run `cashpw-edit` (`~/.config/ai/skills/cashpw-edit/SKILL.md`) with
-    `~/.config/ai/prompts/writing/docs.md` before committing a complete draft.
-7.  Write to the target Markdown file only when the Human Lead explicitly
-    authorizes committing a section or the full document.
+    -   Project hub path (`README.md` or `Overview` tab), target output path,
+        and root tracking issue.
+    -   Specific questions to guide research.
+3.  Dispatch parallel `Reader` subagents (`TypeName: "self"`,
+    `Model: "inherit"`) to gather raw-source evidence across the codebase, issue
+    tracker, postmortems, and baseline metrics.
+4.  Present a concise Alignment Brief in chat (problem boundary, non-scope,
+    verified baseline evidence or missing `baseline X`, and open questions) and
+    wait for approval before drafting.
+5.  Batch-draft the full document to
+    `<appDataDir>/brain/<conversation-id>/scratch/<slug>-draft.md` in one pass,
+    using `[NEEDS HUMAN INPUT: ...]` for missing metrics or decisions.
+6.  Dispatch one clean-session `Critic` subagent (`TypeName: "self"`,
+    `Role: "Critic"`, `Model: "inherit"`) to verify claims against raw sources
+    rather than secondhand summaries, catch leaked technical solutions or
+    unverified baselines, and flag cross-section repetition qualitatively
+    (output zero findings if clean).
+7.  Patch real defects in the scratch draft, run `cashpw-edit`
+    (`~/.config/ai/skills/cashpw-edit/SKILL.md`) with
+    `~/.config/ai/prompts/writing/docs.md`, and present the draft plus open
+    `[NEEDS HUMAN INPUT: ...]` items for Human Lead review.
+8.  Write to the target Markdown file only on explicit approval.
