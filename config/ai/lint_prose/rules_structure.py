@@ -675,10 +675,10 @@ def _check_summary_plain_text(
   )
 
 
-def check_details_layer(
-    doc: models.MaskedDocument, cfg: models.DetailsLayerConfig
-) -> tuple[models.Finding, ...]:
-  """Checks `<details>` spacing, `<summary>` plain text, and above-fold cap."""
+def _check_details_tags_and_summaries(
+    doc: models.MaskedDocument,
+) -> list[models.Finding]:
+  """Validates `<details>`/`<summary>` blank-line spacing and plain text."""
   findings: list[models.Finding] = []
   line_count = len(doc.source_lines)
 
@@ -738,8 +738,14 @@ def check_details_layer(
                   f'Insert a blank line {side} {tag}.',
               )
           )
+  return findings
 
-  max_backticks = cfg.max_backticks_per_paragraph_above_details
+
+def _check_above_details_backtick_cap(
+    doc: models.MaskedDocument, max_backticks: int
+) -> list[models.Finding]:
+  """Enforces per-paragraph inline code span cap above `<details>` blocks."""
+  findings: list[models.Finding] = []
   for paragraph in mask_blocks.iter_prose_paragraphs(
       doc, skip_zones=_DETAILS_CAP_SKIP
   ):
@@ -760,4 +766,16 @@ def check_details_layer(
               'Use plain prose above <details> and move symbols inside.',
           )
       )
-  return tuple(findings)
+  return findings
+
+
+def check_details_layer(
+    doc: models.MaskedDocument, cfg: models.DetailsLayerConfig
+) -> tuple[models.Finding, ...]:
+  """Checks `<details>` spacing, `<summary>` plain text, and above-fold cap."""
+  return tuple(
+      _check_details_tags_and_summaries(doc)
+      + _check_above_details_backtick_cap(
+          doc, cfg.max_backticks_per_paragraph_above_details
+      )
+  )

@@ -1,6 +1,6 @@
 """Pure block-level Markdown parsers, zone scanners, and shared structure."""
 
-from collections.abc import Sequence, Set
+from collections.abc import Iterator, Sequence, Set
 import re
 
 from . import models
@@ -9,7 +9,11 @@ from . import models
 ATX_HEADING_RE = re.compile(r'^[ \t]*(#{1,6})[ \t]+(.+?)(?:[ \t]+#+[ \t]*)?$')
 FOOTNOTE_DEF_RE = re.compile(r'^[ \t]{0,3}\[\^([A-Za-z0-9_-]+)\]:(.*)$')
 LINK_DEF_RE = re.compile(
-    r'^[ \t]{0,3}\[(?!\^)([^\]]+)\]:[ \t]*(<[^>]+>|\S+)(.*)$'
+    r'^[ \t]{0,3}\[(?!\^)([^\]]+)\]:[ \t]*'
+    r'(<[^<>]+>|[A-Za-z][A-Za-z0-9+.-]*:\S+|#\S+|/\S*|\S+/\S*|'
+    r'[^\s./][^\s/]*\.[A-Za-z][A-Za-z0-9]{0,7}(?:#\S+)?)'
+    r'(?:[ \t]+(?:"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'|'
+    r'\((?:\\.|[^()\\])*\)))?[ \t]*$'
 )
 HTML_BLOCK_TAG_RE = re.compile(
     r'^[ \t]*</?(?:details|summary)\b', re.IGNORECASE
@@ -66,7 +70,16 @@ def is_escaped(text: Sequence[str], index: int) -> bool:
 
 
 def scan_backtick_span(line: str, start: int) -> tuple[int, int | None, int]:
-  """Scans a CommonMark backtick run from `start` -> `(in_start, in_end, next)`."""
+  """Scans a CommonMark backtick run starting at `start`.
+
+  Args:
+    line: Source line text.
+    start: 0-based index of the opening backtick run.
+
+  Returns:
+    Tuple `(in_start, in_end, next_pos)`. When no matching closing backtick run
+    is found on `line`, `in_end` is None and `next_pos` equals `in_start`.
+  """
   line_len = len(line)
   tick_end = start
   while tick_end < line_len and line[tick_end] == '`':
@@ -362,6 +375,7 @@ def mark_section_and_details_zones(
   in_for_agents = False
   seen_h1 = False
   seen_h2 = False
+  appendix_level = 0
   agents_level = 0
   details_depth = 0
   top_state = 'before_h1'
@@ -395,10 +409,13 @@ def mark_section_and_details_zones(
       else:
         seen_h2 = True
         top_state = 'done'
+        if in_appendix and heading_level <= appendix_level:
+          in_appendix = False
         if in_for_agents and heading_level <= agents_level:
           in_for_agents = False
         if _APPENDIX_TITLE_RE.match(normalized):
           in_appendix = True
+          appendix_level = heading_level
         if _FOR_AGENTS_TITLE_RE.match(normalized):
           in_for_agents = True
           agents_level = heading_level
@@ -422,9 +439,18 @@ def iter_prose_paragraphs(
     *,
     skip_zones: models.LineZone,
     eligible_lines: Set[int] | None = None,
-) -> tuple[tuple[int, ...], ...]:
-  """Groups contiguous eligible prose line indices into paragraph tuples."""
-  paragraphs: list[tuple[int, ...]] = []
+) -> Iterator[tuple[int, ...]]:
+  """Yields contiguous eligible prose line-index tuples for each paragraph.
+
+  Args:
+    doc: Masked document to segment into paragraphs.
+    skip_zones: Bitmask of `LineZone` flags that break or exclude lines.
+    eligible_lines: Optional set of allowed 0-based line indices, or None to
+      treat all non-skipped, non-boundary lines as eligible.
+
+  Yields:
+    Tuples of 0-based line indices forming each prose paragraph.
+  """
   current: list[int] = []
   for line_index, line in enumerate(doc.uncommented_lines):
     is_boundary = (
@@ -436,16 +462,15 @@ def iter_prose_paragraphs(
     )
     if is_boundary:
       if current:
-        paragraphs.append(tuple(current))
+        yield tuple(current)
         current = []
       continue
     if current and starts_block(line):
-      paragraphs.append(tuple(current))
+      yield tuple(current)
       current = []
     current.append(line_index)
   if current:
-    paragraphs.append(tuple(current))
-  return tuple(paragraphs)
+    yield tuple(current)
 
 
 def locate_cl_trailers_and_footers(

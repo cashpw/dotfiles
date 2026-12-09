@@ -16,9 +16,20 @@ def _cl_finding(
     *,
     rule: str = 'cl-hygiene',
     severity: models.Severity = 'error',
+    non_overridable: bool = False,
 ) -> models.Finding:
+  """Builds a structural CL description `Finding` with shared defaults."""
   return models.Finding(
-      doc.filename, line, col, rule, severity, 'structural', match, message, fix
+      doc.filename,
+      line,
+      col,
+      rule,
+      severity,
+      'structural',
+      match,
+      message,
+      fix,
+      non_overridable=non_overridable,
   )
 
 
@@ -188,7 +199,7 @@ def check_cl_required_footers(
     footer_spans: models.ClFooterSpans,
     required_tags: Sequence[str],
 ) -> tuple[models.Finding, ...]:
-  """Flags required footer tags absent from the bottom block (`cl-required-footer`)."""
+  """Flags required footer tags absent from the bottom footer block."""
   if not required_tags or not doc.source_lines:
     return ()
   last_line_number = _last_nonblank_line_number(doc.source_lines)
@@ -202,6 +213,7 @@ def check_cl_required_footers(
           'description.',
           f'Place "{tag}" in the final footer tag block.',
           rule='cl-required-footer',
+          non_overridable=True,
       )
       for tag in required_tags
       if tag not in footer_spans.footer_values
@@ -213,7 +225,19 @@ def check_cl_hygiene(
     cfg: models.ClHygieneConfig,
     footer_spans: models.ClFooterSpans | None = None,
 ) -> tuple[models.Finding, ...]:
-  """Runs all CL description hygiene checks (subject, body, tag, footers)."""
+  """Runs all CL description hygiene checks (subject, body, tag, footers).
+
+  Args:
+    doc: Masked CL description document.
+    cfg: Compiled CL hygiene configuration for the active profile.
+    footer_spans: Precomputed trailer/footer spans, or None to compute them via
+      `mask_blocks.locate_cl_trailers_and_footers` using
+      `cfg.footer_ignore_prefixes`.
+
+  Returns:
+    Tuple of structural findings from subject, body, Markdown tag, and required
+    footer checks.
+  """
   if not doc.source_lines:
     return ()
   if footer_spans is None:

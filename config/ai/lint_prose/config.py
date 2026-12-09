@@ -3,10 +3,12 @@
 from collections.abc import Iterable, Mapping, Sequence
 import copy
 import dataclasses
+import functools
 import json
 import os
 import re
 import types
+from typing import TypeAlias
 
 from . import models
 
@@ -14,18 +16,20 @@ _OVERLAY_ENV_VAR = 'LINT_PROSE_OVERLAY_DIR'
 _DEFAULT_BACKTICK_MSG = 'Avoid backticking plain prose token.'
 _DEFAULT_BACKTICK_FIX = 'Remove backticks around the plain prose term.'
 _MAX_CACHE_ENTRIES = 32
+_MISSING = object()
 _PROFILE_NAMES: Mapping[str, models.ProfileName] = types.MappingProxyType({
     'human-doc': 'human-doc',
     'cl-desc': 'cl-desc',
     'bug': 'bug',
 })
-_SEVERITIES: Mapping[str, models.Severity] = types.MappingProxyType(
-    {'error': 'error', 'info': 'info', 'suggestion': 'info'}
-)
+_SEVERITIES: Mapping[str, models.Severity] = types.MappingProxyType({
+    'error': 'error',
+    'warning': 'warning',
+    'info': 'info',
+    'suggestion': 'info',
+})
 
-_FileStamp = tuple[int, int] | None
-_CacheKey = tuple[str, str | None, _FileStamp, _FileStamp]
-_CONFIG_CACHE: dict[_CacheKey, models.CompiledConfig] = {}
+_FileStamp: TypeAlias = tuple[int, int] | None
 
 
 def validate_profile(profile: str) -> models.ProfileName:
@@ -49,20 +53,45 @@ def resolve_overlay_dir(
     overlay_dir: str | None = None,
     base_dir: str | None = None,
 ) -> str | None:
-  """Resolves an explicit or auto-discovered overlay directory, or None."""
+  """Resolves an explicit or auto-discovered overlay directory, or None.
+
+  Args:
+    overlay_dir: Explicit overlay directory path. Passing None or `""` falls
+      through to auto-discovery (`LINT_PROSE_OVERLAY_DIR`, sibling
+      `work_overlay/`, then `~/.config/lint_prose/overlay`) instead of disabling
+      overlays.
+    base_dir: Base package directory used to locate a sibling `work_overlay/`,
+      or None to resolve via `resolve_base_dir`.
+
+  Returns:
+    Real path of the resolved overlay directory, or None when no candidate
+    directory exists.
+
+  Raises:
+    FileNotFoundError: If a non-empty `overlay_dir` argument or a non-empty
+      `LINT_PROSE_OVERLAY_DIR` environment variable points to a missing
+      directory.
+  """
   if overlay_dir:
     expanded = os.path.expanduser(overlay_dir)
     if not os.path.isdir(expanded):
       raise FileNotFoundError(f'Overlay directory not found: {expanded}')
     return os.path.realpath(expanded)
+  env_overlay = os.environ.get(_OVERLAY_ENV_VAR, '')
+  if env_overlay:
+    expanded = os.path.expanduser(env_overlay)
+    if not os.path.isdir(expanded):
+      raise FileNotFoundError(
+          f'{_OVERLAY_ENV_VAR} directory not found: {expanded}'
+      )
+    return os.path.realpath(expanded)
   resolved_base = base_dir if base_dir is not None else resolve_base_dir()
   candidates = (
-      os.environ.get(_OVERLAY_ENV_VAR, ''),
       os.path.join(resolved_base, 'work_overlay'),
       os.path.join('~', '.config', 'lint_prose', 'overlay'),
   )
   for candidate in candidates:
-    if candidate and os.path.isdir(expanded := os.path.expanduser(candidate)):
+    if os.path.isdir(expanded := os.path.expanduser(candidate)):
       return os.path.realpath(expanded)
   return None
 
@@ -70,7 +99,7 @@ def resolve_overlay_dir(
 def deep_merge(
     base_data: models.JsonObject,
     overlay_data: models.JsonObject,
-) -> dict[str, object]:
+) -> models.JsonObject:
   """Deeply merges `overlay_data` into a fresh copy of `base_data`."""
   merged: dict[str, object] = {
       str(key): copy.deepcopy(item) for key, item in base_data.items()
@@ -87,8 +116,19 @@ def deep_merge(
 
 
 def _normalize_severity(raw: object, default: str) -> models.Severity:
-  text = str(default if raw is None else raw).lower()
-  return _SEVERITIES.get(text, 'warning')
+  """Normalizes and validates a severity string against `_SEVERITIES`."""
+  candidate = default if raw is None else raw
+  if not isinstance(candidate, str):
+    raise ValueError(
+        f'Invalid severity {candidate!r}; expected a severity string.'
+    )
+  normalized = _SEVERITIES.get(candidate.lower())
+  if normalized is None:
+    valid = ', '.join(sorted(_SEVERITIES))
+    raise ValueError(
+        f'Unknown severity {candidate!r}; expected one of: {valid}'
+    )
+  return normalized
 
 
 def _as_mapping(raw: object) -> models.JsonObject:
@@ -125,7 +165,13 @@ def _get_float(data: models.JsonObject, key: str, default: float) -> float:
 
 def _get_bool(data: models.JsonObject, key: str, default: bool) -> bool:
   raw = data.get(key)
-  return default if raw is None else bool(raw)
+  if raw is None:
+    return default
+  if not isinstance(raw, bool):
+    raise ValueError(
+        f'Invalid boolean value for {key!r}: {raw!r}; expected true or false.'
+    )
+  return raw
 
 
 def _parse_scope(
@@ -150,30 +196,78 @@ def _compile_regex(pattern: str, flags: int = 0) -> re.Pattern[str]:
     raise ValueError(f'Invalid regex pattern {pattern!r}: {err}') from err
 
 
-def _as_pattern_entry(
-    raw_entry: object,
-) -> tuple[models.JsonObject, str] | None:
+def _as_pattern_entry(raw_entry: object) -> tuple[models.JsonObject, str]:
   """Normalizes a string or mapping JSON entry into `(entry, pattern)`."""
   if isinstance(raw_entry, str):
-    entry: models.JsonObject = {'pattern': raw_entry}
-  elif isinstance(raw_entry, Mapping):
-    entry = raw_entry
-  else:
-    return None
-  pattern = entry.get('pattern')
+    if not raw_entry:
+      raise ValueError('Pattern entry must be a non-empty string.')
+    return ({'pattern': raw_entry}, raw_entry)
+  if not isinstance(raw_entry, Mapping):
+    raise ValueError(
+        f'Invalid pattern entry {raw_entry!r}; expected a string or object.'
+    )
+  pattern = raw_entry.get('pattern')
   if not isinstance(pattern, str) or not pattern:
-    return None
-  return (entry, pattern)
+    raise ValueError(
+        f'Pattern entry {raw_entry!r} requires a non-empty string "pattern".'
+    )
+  return (raw_entry, pattern)
 
 
 def _parse_optional_profiles(
     raw: object,
     default_profiles: frozenset[models.ProfileName] | None,
 ) -> frozenset[models.ProfileName] | None:
-  items = _as_sequence(raw)
-  if not items:
+  if raw is None:
     return default_profiles
-  return frozenset(validate_profile(str(item)) for item in items)
+  if not isinstance(raw, Sequence) or isinstance(raw, (str, bytes)):
+    raise ValueError(
+        f'Invalid profiles {raw!r}; expected a list of profile names.'
+    )
+  return frozenset(validate_profile(str(item)) for item in raw)
+
+
+def _parse_footnote_mode(footnote: models.JsonObject) -> models.FootnoteMode:
+  """Parses explicit `mode` or legacy `(enabled, ban_all)` footnote config."""
+  raw_mode = footnote.get('mode')
+  if raw_mode is not None:
+    if not isinstance(raw_mode, str):
+      raise ValueError(
+          f'Invalid footnote_integrity mode {raw_mode!r}; expected a string.'
+      )
+    try:
+      return models.FootnoteMode(raw_mode)
+    except ValueError as err:
+      valid = ', '.join(mode.value for mode in models.FootnoteMode)
+      raise ValueError(
+          f'Unknown footnote_integrity mode {raw_mode!r}; '
+          f'expected one of: {valid}'
+      ) from err
+  enabled = _get_bool(footnote, 'enabled', False)
+  ban_all = _get_bool(footnote, 'ban_all', False)
+  if not enabled and ban_all:
+    raise ValueError(
+        'Invalid footnote_integrity config: enabled=False conflicts with '
+        'ban_all=True.'
+    )
+  if not enabled:
+    return models.FootnoteMode.DISABLED
+  if ban_all:
+    return models.FootnoteMode.BAN_ALL
+  return models.FootnoteMode.VALIDATE
+
+
+def _parse_require_markdown_tag(cl_data: models.JsonObject) -> str:
+  raw_tag = cl_data.get('require_markdown_tag', _MISSING)
+  if raw_tag is _MISSING:
+    return 'MARKDOWN=true'
+  if raw_tag is None:
+    return ''
+  if not isinstance(raw_tag, str):
+    raise ValueError(
+        f'Invalid require_markdown_tag {raw_tag!r}; expected a string or null.'
+    )
+  return raw_tag
 
 
 def _collect_cl_strings(
@@ -219,8 +313,7 @@ def _parse_profile_config(
           warn_whole_paragraph=_get_bool(wall, 'warn_whole_paragraph', True),
       ),
       footnote_integrity=models.FootnoteIntegrityConfig(
-          enabled=_get_bool(footnote, 'enabled', False),
-          ban_all=_get_bool(footnote, 'ban_all', False),
+          mode=_parse_footnote_mode(footnote),
       ),
       details_layer=models.DetailsLayerConfig(
           enabled=_get_bool(details, 'enabled', False),
@@ -232,9 +325,7 @@ def _parse_profile_config(
           enabled=_get_bool(cl_data, 'enabled', False),
           max_subject_len=_get_int(cl_data, 'max_subject_len', 72),
           banned_headers=banned_headers,
-          require_markdown_tag=str(
-              cl_data.get('require_markdown_tag', 'MARKDOWN=true')
-          ),
+          require_markdown_tag=_parse_require_markdown_tag(cl_data),
           footer_ignore_prefixes=_collect_cl_strings(
               merged, profile_data, cl_data, 'footer_ignore_prefixes'
           ),
@@ -256,10 +347,7 @@ def _expand_pattern_entry(
     default_profiles: frozenset[models.ProfileName] | None,
 ) -> tuple[models.CompiledPatternRule, ...]:
   """Compiles one JSON pattern entry (expanding `profile_overrides` if set)."""
-  parsed = _as_pattern_entry(raw_entry)
-  if parsed is None:
-    return ()
-  entry, pattern = parsed
+  entry, pattern = _as_pattern_entry(raw_entry)
 
   rule_name = str(entry.get('rule', default_rule))
   re_flags = (re.IGNORECASE if _get_bool(entry, 'ignorecase', True) else 0) | (
@@ -347,10 +435,7 @@ def _parse_backtick_rules(
   """Compiles a sequence of JSON backticked-prose entries."""
   rules: list[models.CompiledBacktickRule] = []
   for raw_entry in _as_sequence(raw_entries):
-    parsed = _as_pattern_entry(raw_entry)
-    if parsed is None:
-      continue
-    entry, pattern = parsed
+    entry, pattern = _as_pattern_entry(raw_entry)
     re_flags = re.IGNORECASE if _get_bool(entry, 'ignorecase', False) else 0
     rules.append(
         models.CompiledBacktickRule(
@@ -378,17 +463,25 @@ def _parse_shortlink_config(
     return None
   escaped = '|'.join(re.escape(prefix) for prefix in cleaned)
   compiled_regex = _compile_regex(
-      r'(?<![/\w.])(?:'
-      + escaped
-      + r')/(?:[A-Za-z0-9._-]+/(?:[A-Za-z0-9._/-]*[A-Za-z0-9_/-])?|'
+      rf'(?<![/\w.])(?:{escaped})/'
+      r'(?:[A-Za-z0-9._-]+/(?:[A-Za-z0-9._/-]*[A-Za-z0-9_/-])?|'
       r'[A-Za-z0-9._-]+\.[A-Za-z0-9]+)'
   )
-  raw_profiles = _as_sequence(
-      merged.get('shortlink_collision_profiles', ('bug',))
-  )
+  raw_profiles = merged.get('shortlink_collision_profiles', ('bug',))
+  if raw_profiles is None:
+    profiles: frozenset[models.ProfileName] = frozenset()
+  elif isinstance(raw_profiles, Sequence) and not isinstance(
+      raw_profiles, (str, bytes)
+  ):
+    profiles = frozenset(validate_profile(str(item)) for item in raw_profiles)
+  else:
+    raise ValueError(
+        f'Invalid shortlink_collision_profiles {raw_profiles!r}; '
+        'expected a list of profile names or null.'
+    )
   return models.ShortlinkCollisionConfig(
       regex=compiled_regex,
-      profiles=frozenset(validate_profile(str(item)) for item in raw_profiles),
+      profiles=profiles,
       severity=_normalize_severity(
           merged.get('shortlink_collision_severity'), 'error'
       ),
@@ -455,12 +548,6 @@ def parse_config(
           merged.get('backticked_prose_patterns')
       ),
       shortlink_collisions=_parse_shortlink_config(merged),
-      footer_ignore_prefixes=_dedupe_strings(
-          _as_sequence(merged.get('footer_ignore_prefixes'))
-      ),
-      required_final_footer_tags=_dedupe_strings(
-          _as_sequence(merged.get('required_final_footer_tags'))
-      ),
       base_dir=base_dir,
       overlay_dir=overlay_dir,
   )
@@ -485,6 +572,29 @@ def _stat_stamp(path: str) -> _FileStamp:
   return (stat_res.st_mtime_ns, stat_res.st_size)
 
 
+@functools.lru_cache(maxsize=_MAX_CACHE_ENTRIES)
+def _load_compiled_config_cached(
+    resolved_base: str,
+    resolved_overlay: str | None,
+    profiles_stamp: _FileStamp,
+    overlay_stamp: _FileStamp,
+) -> models.CompiledConfig:
+  """Loads and compiles base + overlay JSON keyed by file stat stamps."""
+  del profiles_stamp  # Used as cache-invalidation key.
+  profiles_path = os.path.join(resolved_base, 'profiles.json')
+  overlay_data = (
+      _load_json_dict(os.path.join(resolved_overlay, 'overlay.json'))
+      if resolved_overlay is not None and overlay_stamp is not None
+      else None
+  )
+  return parse_config(
+      _load_json_dict(profiles_path),
+      overlay_data,
+      base_dir=resolved_base,
+      overlay_dir=resolved_overlay,
+  )
+
+
 def load_config(
     overlay_dir: str | None = None,
     base_dir: str | None = None,
@@ -502,8 +612,8 @@ def load_config(
     Compiled, immutable `CompiledConfig` cached by file modification timestamps.
 
   Raises:
-    FileNotFoundError: If `profiles.json` or an explicit `overlay_dir` is
-      missing.
+    FileNotFoundError: If `profiles.json`, an explicit `overlay_dir`, or a
+      non-empty `LINT_PROSE_OVERLAY_DIR` is missing.
     ValueError: If JSON syntax, profile names, scopes, or regexes are invalid.
   """
   resolved_base = base_dir if base_dir is not None else resolve_base_dir()
@@ -515,27 +625,9 @@ def load_config(
       else None
   )
   overlay_stamp = _stat_stamp(overlay_path) if overlay_path else None
-  cache_key: _CacheKey = (
+  return _load_compiled_config_cached(
       resolved_base,
       resolved_overlay,
       _stat_stamp(profiles_path),
       overlay_stamp,
   )
-  if (cached := _CONFIG_CACHE.get(cache_key)) is not None:
-    return cached
-
-  overlay_data = (
-      _load_json_dict(overlay_path)
-      if overlay_path and overlay_stamp is not None
-      else None
-  )
-  compiled = parse_config(
-      _load_json_dict(profiles_path),
-      overlay_data,
-      base_dir=resolved_base,
-      overlay_dir=resolved_overlay,
-  )
-  if len(_CONFIG_CACHE) >= _MAX_CACHE_ENTRIES:
-    _CONFIG_CACHE.clear()
-  _CONFIG_CACHE[cache_key] = compiled
-  return compiled

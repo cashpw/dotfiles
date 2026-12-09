@@ -1,8 +1,10 @@
 """Hermetic pure-stdlib unit tests for the `lint_prose` package."""
 
+import io
 import json
 import os
 import subprocess
+import sys
 import tempfile
 import textwrap
 import unittest
@@ -188,7 +190,7 @@ class MaskerInvariantsAndSyntaxTest(unittest.TestCase):
     self.assertFalse(bool(masked.zones[1] & models.LineZone.TABLE))
 
   def test_inline_backticked_details_does_not_bypass_above_fold_safety(self):
-    # Regression for P0-1: `<details>` in inline code must not open DETAILS.
+    # `<details>` in inline code must not open LineZone.DETAILS.
     compiled = config.parse_config(_load_base_data(), _synthetic_overlay_data())
     bug_text = (
         'Use `<details>` to fold verbose logs.\n\n'
@@ -210,7 +212,7 @@ class MaskerInvariantsAndSyntaxTest(unittest.TestCase):
     self.assertIn('dismissive-triage', _rules(result))
 
   def test_escaped_backticks_do_not_open_code_spans(self):
-    # Regression for P2-1a: escaped backticks stay literal prose.
+    # Escaped backticks stay literal prose.
     text = r'Use \`HTTP 403\` and \`prod\` in docs, plus \\`real` span.'
     masked = lint_prose.mask_markdown(text)
     self.assertEqual([span.content for span in masked.code_spans], ['real'])
@@ -223,7 +225,7 @@ class MaskerInvariantsAndSyntaxTest(unittest.TestCase):
     self.assertIn('*', masked.suppressions[1].disabled_rules)
 
   def test_reference_link_title_does_not_leak_code_spans(self):
-    # Regression for P2-1b: backticks in reference-link title are masked.
+    # Backticks inside a reference-link title are masked.
     text = '[foo]: https://example.com "See `HTTP 403`"\n'
     masked = lint_prose.mask_markdown(text)
     self.assertEqual(masked.code_spans, ())
@@ -233,11 +235,53 @@ class MaskerInvariantsAndSyntaxTest(unittest.TestCase):
     result = lint_prose.lint_text(text, use_vale=False)
     self.assertEqual(_by_rule(result, 'backticked-prose'), [])
 
+  def test_link_def_regex_preserves_bracket_prose_and_matches_real_defs(self):
+    compiled = config.parse_config(_load_base_data(), _synthetic_overlay_data())
+    prose = (
+        '[NOTE]: this race condition is benign and trivial.\n'
+        '[NOTE]: benign\n'
+        '[NOTE]: http://example.org is broken — fix it.\n'
+    )
+    masked_prose = lint_prose.mask_markdown(prose)
+    self.assertIn('trivial', masked_prose.prose_lines[0])
+    self.assertIn('benign', masked_prose.prose_lines[1])
+    self.assertIn('\u2014', masked_prose.prose_lines[2])
+
+    result = lint_prose.lint_text(
+        prose, profile='bug', use_vale=False, config=compiled
+    )
+    self.assertEqual(
+        [(finding.rule, finding.line) for finding in result.findings],
+        [('dismissive-triage', 1), ('em-dash', 3)],
+    )
+
+    real_defs = (
+        '[a]: https://example.org/doc "Quoted title"\n'
+        "[b]: <https://example.org/a b> 'Single title'\n"
+        '[c]: path/to/file.md (Paren title)\n'
+        '[d]: #overview\n'
+        '[e]: mailto:user@example.org\n'
+        '[f]: README.md\n'
+    )
+    masked_defs = lint_prose.mask_markdown(real_defs)
+    self.assertEqual(
+        [dest.url for dest in masked_defs.link_dests],
+        [
+            'https://example.org/doc',
+            'https://example.org/a b',
+            'path/to/file.md',
+            '#overview',
+            'mailto:user@example.org',
+            'README.md',
+        ],
+    )
+    self.assertTrue(all(not line.strip() for line in masked_defs.prose_lines))
+
 
 class ConfigParsingTest(unittest.TestCase):
 
   def test_unknown_pattern_scope_raises_value_error(self):
-    # Regression for P0-3: fail fast on unknown scopes.
+    # Unknown pattern scopes fail fast during config compilation.
     base = _load_base_data()
     bad_overlay: dict[str, object] = {
         'safety_patterns': [{
@@ -282,14 +326,15 @@ class ConfigParsingTest(unittest.TestCase):
       config.parse_config(base, bad_overlay)
 
   def test_deep_merge_does_not_mutate_base_nested_lists(self):
-    # Regression for P0-4: nested dicts inside lists must be deep-copied.
+    # Nested dicts inside lists must be deep-copied.
     base: dict[str, object] = {'items': [{'count': 1}]}
     merged = config.deep_merge(base, {})
     items = merged['items']
-    self.assertIsInstance(items, list)
-    assert isinstance(items, list)
+    if not isinstance(items, list):
+      self.fail(f'Expected list for items, got {items!r}')
     first = items[0]
-    assert isinstance(first, dict)
+    if not isinstance(first, dict):
+      self.fail(f'Expected dict for first item, got {first!r}')
     first['count'] = 999
     self.assertEqual(base, {'items': [{'count': 1}]})
 
@@ -306,20 +351,19 @@ class ConfigParsingTest(unittest.TestCase):
         'required_final_footer_tags': ['TAG=ok', 'TAG=ok'],
     }
     compiled = config.parse_config(base, overlay)
+    cl_hygiene = compiled.profiles['cl-desc'].cl_hygiene
     self.assertEqual(
         compiled.profiles['bug'].vale_disabled_rules,
         ('cashpw.EmDash', 'cashpw.Slop'),
     )
-    self.assertEqual(compiled.footer_ignore_prefixes, ('TRAILER:',))
-    self.assertEqual(compiled.required_final_footer_tags, ('TAG=ok',))
-    self.assertIn(
-        'what?', compiled.profiles['cl-desc'].cl_hygiene.banned_headers
-    )
-    self.assertIn(
-        'summary', compiled.profiles['cl-desc'].cl_hygiene.banned_headers
-    )
-    assert compiled.shortlink_collisions is not None
-    self.assertEqual(compiled.shortlink_collisions.profiles, frozenset({'bug'}))
+    self.assertEqual(cl_hygiene.footer_ignore_prefixes, ('TRAILER:',))
+    self.assertEqual(cl_hygiene.required_final_footer_tags, ('TAG=ok',))
+    self.assertIn('what?', cl_hygiene.banned_headers)
+    self.assertIn('summary', cl_hygiene.banned_headers)
+    shortlinks = compiled.shortlink_collisions
+    if shortlinks is None:
+      self.fail('Expected compiled shortlink_collisions config')
+    self.assertEqual(shortlinks.profiles, frozenset({'bug'}))
 
   def test_profile_overrides_shares_regex_and_applies_per_profile_scopes(self):
     compiled = config.parse_config(_load_base_data(), _synthetic_overlay_data())
@@ -352,7 +396,10 @@ class ConfigParsingTest(unittest.TestCase):
       first = lint_prose.load_config(overlay_dir=overlay_dir)
       second = lint_prose.load_config(overlay_dir=overlay_dir)
       self.assertIs(first, second)
-      self.assertEqual(first.required_final_footer_tags, ('TAG=v1',))
+      self.assertEqual(
+          first.profiles['cl-desc'].cl_hygiene.required_final_footer_tags,
+          ('TAG=v1',),
+      )
 
       with open(overlay_path, 'w', encoding='utf-8') as file_obj:
         json.dump(
@@ -360,7 +407,10 @@ class ConfigParsingTest(unittest.TestCase):
         )
       third = lint_prose.load_config(overlay_dir=overlay_dir)
       self.assertIsNot(first, third)
-      self.assertEqual(third.required_final_footer_tags, ('TAG=v2', 'EXTRA=1'))
+      self.assertEqual(
+          third.profiles['cl-desc'].cl_hygiene.required_final_footer_tags,
+          ('TAG=v2', 'EXTRA=1'),
+      )
 
   def test_explicit_overlay_dir_overrides_env_var(self):
     with tempfile.TemporaryDirectory() as tmp_dir:
@@ -375,9 +425,184 @@ class ConfigParsingTest(unittest.TestCase):
 
       with mock.patch.dict(os.environ, {'LINT_PROSE_OVERLAY_DIR': env_overlay}):
         from_env = lint_prose.load_config()
-        self.assertEqual(from_env.required_final_footer_tags, ('TAG=env',))
+        self.assertEqual(
+            from_env.profiles['cl-desc'].cl_hygiene.required_final_footer_tags,
+            ('TAG=env',),
+        )
         from_explicit = lint_prose.load_config(overlay_dir=empty_overlay)
-        self.assertEqual(from_explicit.required_final_footer_tags, ())
+        self.assertEqual(
+            from_explicit.profiles[
+                'cl-desc'
+            ].cl_hygiene.required_final_footer_tags,
+            (),
+        )
+
+  def test_missing_overlay_env_var_raises_file_not_found(self):
+    with mock.patch.dict(
+        os.environ, {'LINT_PROSE_OVERLAY_DIR': '/nonexistent/overlay/dir'}
+    ):
+      with self.assertRaisesRegex(FileNotFoundError, 'LINT_PROSE_OVERLAY_DIR'):
+        config.resolve_overlay_dir()
+
+  def test_optional_profiles_empty_disables_and_non_sequence_raises(self):
+    base = _load_base_data()
+    disabled_overlay: dict[str, object] = {
+        'safety_patterns': [{
+            'rule': 'disabled-rule',
+            'pattern': 'canary',
+            'profiles': [],
+        }]
+    }
+    compiled = config.parse_config(base, disabled_overlay)
+    disabled_rule = next(
+        rule
+        for rule in compiled.safety_patterns
+        if rule.rule == 'disabled-rule'
+    )
+    self.assertEqual(disabled_rule.profiles, frozenset())
+    res = lint_prose.lint_text(
+        'canary text.\n', profile='human-doc', use_vale=False, config=compiled
+    )
+    self.assertEqual(_by_rule(res, 'disabled-rule'), [])
+
+    bad_overlay: dict[str, object] = {
+        'safety_patterns': [{
+            'rule': 'bad-profiles',
+            'pattern': 'canary',
+            'profiles': 'bug',
+        }]
+    }
+    with self.assertRaisesRegex(ValueError, 'Invalid profiles'):
+      config.parse_config(base, bad_overlay)
+
+  def test_unknown_severity_raises_value_error(self):
+    base = _load_base_data()
+    for bad_severity in ('eror', 'critical', 42):
+      with self.subTest(severity=bad_severity):
+        bad_overlay: dict[str, object] = {
+            'safety_patterns': [{
+                'rule': 'bad-sev',
+                'pattern': 'canary',
+                'severity': bad_severity,
+            }]
+        }
+        with self.assertRaisesRegex(ValueError, 'severity'):
+          config.parse_config(base, bad_overlay)
+
+  def test_malformed_pattern_entries_raise_value_error(self):
+    base = _load_base_data()
+    bad_entries: tuple[object, ...] = (
+        '',
+        123,
+        {'regex': 'foo'},
+        {'pattern': ''},
+    )
+    for bad_entry in bad_entries:
+      with self.subTest(entry=bad_entry):
+        with self.assertRaisesRegex(ValueError, 'pattern|Pattern'):
+          config.parse_config(base, {'safety_patterns': [bad_entry]})
+        with self.assertRaisesRegex(ValueError, 'pattern|Pattern'):
+          config.parse_config(base, {'backticked_prose_patterns': [bad_entry]})
+
+  def test_require_markdown_tag_null_disables_and_non_string_raises(self):
+    base = _load_base_data()
+    compiled_null = config.parse_config(
+        base,
+        {
+            'profiles': {
+                'cl-desc': {'cl_hygiene': {'require_markdown_tag': None}}
+            }
+        },
+    )
+    self.assertEqual(
+        compiled_null.profiles['cl-desc'].cl_hygiene.require_markdown_tag, ''
+    )
+    res = lint_prose.lint_text(
+        'Fix parser\n\nSee `symbol` in body.\n',
+        profile='cl-desc',
+        use_vale=False,
+        config=compiled_null,
+    )
+    self.assertEqual(_by_rule(res, 'cl-hygiene'), [])
+
+    with self.assertRaisesRegex(ValueError, 'require_markdown_tag'):
+      config.parse_config(
+          base,
+          {
+              'profiles': {
+                  'cl-desc': {'cl_hygiene': {'require_markdown_tag': 7}}
+              }
+          },
+      )
+
+  def test_non_boolean_config_values_raise_value_error(self):
+    base = _load_base_data()
+    with self.assertRaisesRegex(ValueError, 'Invalid boolean'):
+      config.parse_config(
+          base,
+          {
+              'profiles': {
+                  'human-doc': {'backtick_density': {'enabled': 'false'}}
+              }
+          },
+      )
+    with self.assertRaisesRegex(ValueError, 'Invalid boolean'):
+      config.parse_config(
+          base,
+          {
+              'safety_patterns': [{
+                  'rule': 'bad-bool',
+                  'pattern': 'canary',
+                  'ignorecase': 'false',
+              }]
+          },
+      )
+
+  def test_footnote_mode_enum_parsing_and_conflict_rejection(self):
+    base = _load_base_data()
+    compiled = config.parse_config(base)
+    self.assertEqual(
+        compiled.profiles['human-doc'].footnote_integrity.mode,
+        models.FootnoteMode.VALIDATE,
+    )
+    self.assertEqual(
+        compiled.profiles['bug'].footnote_integrity.mode,
+        models.FootnoteMode.BAN_ALL,
+    )
+    self.assertEqual(
+        compiled.profiles['cl-desc'].footnote_integrity.mode,
+        models.FootnoteMode.BAN_ALL,
+    )
+
+    override = config.parse_config(
+        base,
+        {'profiles': {'bug': {'footnote_integrity': {'mode': 'disabled'}}}},
+    )
+    self.assertEqual(
+        override.profiles['bug'].footnote_integrity.mode,
+        models.FootnoteMode.DISABLED,
+    )
+
+    with self.assertRaisesRegex(ValueError, 'conflicts with ban_all=True'):
+      config.parse_config(
+          base,
+          {
+              'profiles': {
+                  'human-doc': {
+                      'footnote_integrity': {'enabled': False, 'ban_all': True}
+                  }
+              }
+          },
+      )
+    with self.assertRaisesRegex(ValueError, 'Unknown footnote_integrity mode'):
+      config.parse_config(
+          base,
+          {
+              'profiles': {
+                  'human-doc': {'footnote_integrity': {'mode': 'bogus'}}
+              }
+          },
+      )
 
   def test_invalid_json_overlay_raises_value_error(self):
     with tempfile.TemporaryDirectory() as tmp_dir:
@@ -439,6 +664,31 @@ class BacktickRulesTest(unittest.TestCase):
     )
     result = lint_prose.lint_text(doc, use_vale=False)
     self.assertEqual(_by_rule(result, 'backtick-density'), [])
+
+  def test_sibling_heading_after_appendix_resumes_backtick_density(self):
+    doc = (
+        '# Guide\n\n'
+        '## Appendix\n\n'
+        'Symbols `a`, `b`, `c`, `d` stay exempt.\n\n'
+        '### Sub-appendix\n\n'
+        'Nested `e`, `f`, `g`, `h` stay exempt.\n\n'
+        '## Next section\n\n'
+        'Use `alpha`, `beta`, and `gamma` right here.\n'
+    )
+    masked = lint_prose.mask_markdown(doc)
+    self.assertTrue(bool(masked.zones[4] & models.LineZone.APPENDIX))
+    self.assertTrue(bool(masked.zones[8] & models.LineZone.APPENDIX))
+    self.assertFalse(bool(masked.zones[10] & models.LineZone.APPENDIX))
+    self.assertFalse(bool(masked.zones[12] & models.LineZone.APPENDIX))
+
+    result = lint_prose.lint_text(doc, use_vale=False)
+    density = _by_rule(result, 'backtick-density')
+    self.assertEqual(
+        [(finding.line, finding.match) for finding in density],
+        [
+            (13, 'alpha'),
+        ],
+    )
 
   def test_backticked_prose_flags_plain_tokens(self):
     bad = 'Returned `HTTP 403` at `P95` affecting `12.5%` of traffic.\n'
@@ -572,8 +822,13 @@ class BoldColonWallAndFootnotesTest(unittest.TestCase):
     result = lint_prose.lint_text(doc, use_vale=False)
     findings = _by_rule(result, 'bold-colon-wall')
     self.assertEqual(
-        [finding.severity for finding in findings], ['warning', 'warning']
+        [(finding.line, finding.severity) for finding in findings],
+        [(3, 'warning'), (8, 'warning')],
     )
+    self.assertIn(
+        'unordered list items use bold-colon leads', findings[0].message
+    )
+    self.assertIn('Entire paragraph is wrapped in bold', findings[1].message)
 
   def test_footnote_integrity_valid_human_doc(self):
     valid = (
@@ -589,20 +844,35 @@ class BoldColonWallAndFootnotesTest(unittest.TestCase):
     broken = (
         'Repeat[^dup] and again[^dup] plus missing[^undef].\n\n'
         '[^dup]: First def.\n'
+        '[^dup]: Second def.\n'
         '[^orphan]: Never cited.\n'
     )
     result = lint_prose.lint_text(broken, profile='human-doc', use_vale=False)
     findings = _by_rule(result, 'footnote-integrity')
     self.assertEqual(
-        [finding.severity for finding in findings], ['error', 'error', 'error']
+        [(finding.match, finding.line) for finding in findings],
+        [
+            ('[^dup]', 1),
+            ('[^undef]', 1),
+            ('[^dup]:', 4),
+            ('[^orphan]:', 5),
+        ],
     )
+    self.assertIn('Duplicate footnote reference', findings[0].message)
+    self.assertIn('has no definition', findings[1].message)
+    self.assertIn('Duplicate footnote definition', findings[2].message)
+    self.assertIn('Orphaned footnote definition', findings[3].message)
 
   def test_footnote_integrity_banned_on_bug_and_cl_desc(self):
     doc = 'Summary with note[^1].\n\n[^1]: Detail.\n'
     for profile in ('bug', 'cl-desc'):
       with self.subTest(profile=profile):
         result = lint_prose.lint_text(doc, profile=profile, use_vale=False)
-        self.assertGreaterEqual(len(_by_rule(result, 'footnote-integrity')), 2)
+        findings = _by_rule(result, 'footnote-integrity')
+        self.assertEqual(
+            [(finding.match, finding.line) for finding in findings],
+            [('[^1]', 1), ('[^1]:', 3)],
+        )
 
 
 class DetailsLayerTest(unittest.TestCase):
@@ -646,7 +916,7 @@ class DetailsLayerTest(unittest.TestCase):
     self.assertIn('after </details>', messages)
 
   def test_details_layer_ignores_html_comment_before_details(self):
-    # Regression for P2-1c: comment line before <details> is blank uncommented.
+    # Comment line before <details> is blank once uncommented.
     doc = (
         'Summary above fold.\n\n'
         '<!-- note -->\n'
@@ -715,7 +985,7 @@ class ClHygieneAndRequiredFooterTest(unittest.TestCase):
     self.assertIn('MARKDOWN=true', messages)
 
   def test_cl_hygiene_flags_all_already_indented_first_bullets(self):
-    # Regression for P2-1: indented first bullet must not become base_indent.
+    # Indented first bullet must not become base_indent.
     doc = (
         'Update worker queue\n\n'
         '  - First indented bullet\n'
@@ -730,7 +1000,7 @@ class ClHygieneAndRequiredFooterTest(unittest.TestCase):
     self.assertEqual(nested, [3, 4])
 
   def test_cl_required_footer_emits_stable_rule_id(self):
-    # Regression for P0-2: dedicated 'cl-required-footer' rule ID.
+    # Missing required footer emits the dedicated 'cl-required-footer' rule ID.
     compiled = config.parse_config(_load_base_data(), _synthetic_overlay_data())
     bad_cl = 'Update scheduler\n\nTAG=ok\n\nBody text after tag.\n'
     result = lint_prose.lint_text(
@@ -739,11 +1009,35 @@ class ClHygieneAndRequiredFooterTest(unittest.TestCase):
     footer_findings = _by_rule(result, 'cl-required-footer')
     self.assertEqual(len(footer_findings), 1)
     self.assertEqual(footer_findings[0].severity, 'error')
-    self.assertFalse(footer_findings[0].non_overridable)
+    self.assertTrue(footer_findings[0].non_overridable)
     self.assertEqual(footer_findings[0].match, 'TAG=ok')
 
+  def test_cl_required_footer_cannot_be_suppressed_by_inline_directives(self):
+    compiled = config.parse_config(_load_base_data(), _synthetic_overlay_data())
+    cases = (
+        (
+            'disable',
+            'Update scheduler\n\n<!-- lint-prose: disable -->\nBody.\n',
+        ),
+        ('keep', 'Update scheduler\n\n<!-- keep -->\nBody.\n<!-- /keep -->\n'),
+    )
+    for name, cl_text in cases:
+      for safety_only in (False, True):
+        with self.subTest(directive=name, safety_only=safety_only):
+          result = lint_prose.lint_text(
+              cl_text,
+              profile='cl-desc',
+              safety_only=safety_only,
+              use_vale=False,
+              config=compiled,
+          )
+          self.assertFalse(result.ok)
+          footer_findings = _by_rule(result, 'cl-required-footer')
+          self.assertEqual(len(footer_findings), 1)
+          self.assertTrue(footer_findings[0].non_overridable)
+
   def test_cl_required_footer_runs_in_safety_only_without_cl_hygiene(self):
-    # Regression for P0-2: safety_only on cl-desc checks footers, not hygiene.
+    # safety_only on cl-desc checks required footers without running cl-hygiene.
     compiled = config.parse_config(_load_base_data(), _synthetic_overlay_data())
     bad_cl = 'Fix `code` in subject.\n\n## What?\n\nBody text.\n'
     result = lint_prose.lint_text(
@@ -793,7 +1087,8 @@ class SafetyDirectivesAndOrgTest(unittest.TestCase):
         'Non-trivial change, not a trivial bug.\n\n'
         '<details>\n\n'
         '<summary>Agent details</summary>\n\n'
-        'Link [spec](https://example.org/internal-spec.md) and trivial.\n\n'
+        'Link [spec](https://example.org/internal-spec.md) and trivial.\n'
+        'Inside details: docs/inside/details.py stays exempt.\n\n'
         '</details>\n'
     )
     result = lint_prose.lint_text(
@@ -819,18 +1114,81 @@ class SafetyDirectivesAndOrgTest(unittest.TestCase):
     )
     self.assertIn('internal-spec-leak', _rules(above_fold))
 
-  def test_non_for_agents_scope_allows_for_agents_section(self):
+  def test_shortlink_collisions_empty_or_null_profiles_disable_rule(self):
+    base = _load_base_data()
+    configs = (
+        (
+            'empty_in_base',
+            config.parse_config({
+                **base,
+                'shortlink_collision_prefixes': ['docs/'],
+                'shortlink_collision_profiles': [],
+            }),
+        ),
+        (
+            'null_in_overlay',
+            config.parse_config(
+                base,
+                {
+                    'shortlink_collision_prefixes': ['docs/'],
+                    'shortlink_collision_profiles': None,
+                },
+            ),
+        ),
+    )
+    for name, compiled in configs:
+      with self.subTest(case=name):
+        shortlinks = compiled.shortlink_collisions
+        if shortlinks is None:
+          self.fail('Expected compiled shortlink_collisions config')
+        self.assertEqual(shortlinks.profiles, frozenset())
+        for profile in ('bug', 'human-doc', 'cl-desc'):
+          result = lint_prose.lint_text(
+              'See docs/pkg/server.py in text.\n',
+              profile=profile,
+              use_vale=False,
+              config=compiled,
+          )
+          self.assertEqual(_by_rule(result, 'shortlink-collisions'), [])
+
+  def test_non_for_agents_scope_allows_for_agents_and_resumes_after_sibling(
+      self,
+  ):
     compiled = config.parse_config(_load_base_data(), _synthetic_overlay_data())
     doc = (
         '# Guide\n\n'
         'Plain summary.\n\n'
         '## For agents\n\n'
-        'See https://example.org/internal-spec.md for details.\n'
+        'See https://example.org/internal-spec.md for details.\n\n'
+        '## Next section\n\n'
+        'Leaked https://example.org/internal-spec.md outside agents.\n'
     )
     result = lint_prose.lint_text(
         doc, profile='human-doc', use_vale=False, config=compiled
     )
-    self.assertEqual(_by_rule(result, 'internal-spec-leak'), [])
+    leaks = _by_rule(result, 'internal-spec-leak')
+    self.assertEqual(
+        [(finding.line, finding.rule) for finding in leaks],
+        [
+            (11, 'internal-spec-leak'),
+        ],
+    )
+
+  def test_disable_next_line_and_selective_enable_directives(self):
+    doc_text = (
+        '<!-- lint-prose: disable-next-line [em-dash] -->\n'
+        'Suppressed — em-dash on line 2.\n'
+        'Active — em-dash on line 3.\n\n'
+        '<!-- lint-prose: disable [em-dash, typography] -->\n'
+        'Both suppressed — and \u201cquoted\u201d on line 6.\n'
+        '<!-- lint-prose: enable em-dash -->\n'
+        'Re-enabled — but \u201cquoted\u201d stays off on line 8.\n'
+    )
+    result = lint_prose.lint_text(doc_text, use_vale=False)
+    self.assertEqual(
+        [(finding.line, finding.rule) for finding in result.findings],
+        [(3, 'em-dash'), (8, 'em-dash')],
+    )
 
   def test_inline_directives_filter_overridable_python_and_vale_findings(self):
     doc_text = (
@@ -881,6 +1239,28 @@ class SafetyDirectivesAndOrgTest(unittest.TestCase):
         [finding for finding in result.findings if finding.line == 4], []
     )
 
+  def test_org_file_runs_all_pattern_scopes_outside_src_blocks(self):
+    compiled = config.parse_config(_load_base_data(), _synthetic_overlay_data())
+    org_doc = (
+        '* Notes\n\n'
+        '#+BEGIN_SRC text\n'
+        'I hope this helps. This is trivial.\n'
+        '#+END_SRC\n\n'
+        'I hope this helps. This bug is trivial.\n'
+    )
+    result = lint_prose.lint_text(
+        org_doc,
+        filename='notes.org',
+        profile='bug',
+        safety_only=True,
+        use_vale=False,
+        config=compiled,
+    )
+    self.assertEqual(
+        [(finding.line, finding.rule) for finding in result.findings],
+        [(7, 'chatbot-residue'), (7, 'dismissive-triage')],
+    )
+
 
 class ValeAndEngineTest(unittest.TestCase):
 
@@ -926,8 +1306,8 @@ class ValeAndEngineTest(unittest.TestCase):
         }]
     })
     parsed = vale.parse_vale_json(payload, 'doc.md')
-    self.assertIsNotNone(parsed)
-    assert parsed is not None
+    if parsed is None:
+      self.fail('Expected parsed Vale findings')
     self.assertEqual(len(parsed), 1)
     self.assertEqual(parsed[0].file, 'doc.md')
     self.assertEqual(parsed[0].line, 2)
@@ -984,17 +1364,27 @@ class ValeAndEngineTest(unittest.TestCase):
       with open(file_b, 'w', encoding='utf-8') as file_obj:
         file_obj.write('Clean B.\n')
 
-      seen_configs: list[str] = []
+      seen_cmds: list[list[str]] = []
+      seen_envs: list[dict[str, str]] = []
 
-      def fake_run(cmd, **_kwargs):
-        config_arg = next(arg for arg in cmd if arg.startswith('--config='))
-        seen_configs.append(config_arg)
+      def fake_run(cmd, **kwargs):
+        seen_cmds.append(list(cmd))
+        seen_envs.append(dict(kwargs.get('env') or {}))
         return subprocess.CompletedProcess(
             args=cmd, returncode=0, stdout='{}', stderr=''
         )
 
-      with mock.patch.object(
-          subprocess, 'run', autospec=True, side_effect=fake_run
+      with (
+          mock.patch.dict(
+              os.environ,
+              {
+                  'VALE_CONFIG_PATH': '/hostile/.vale.ini',
+                  'VALE_STYLES_PATH': '/hostile/styles',
+              },
+          ),
+          mock.patch.object(
+              subprocess, 'run', autospec=True, side_effect=fake_run
+          ),
       ):
         result = lint_prose.lint_files(
             [file_a, file_b],
@@ -1003,8 +1393,66 @@ class ValeAndEngineTest(unittest.TestCase):
         )
 
       self.assertEqual(result.backends, ('structural', 'vale'))
-      self.assertEqual(len(seen_configs), 2)
+      self.assertEqual(len(seen_cmds), 2)
+      seen_configs = [
+          next(arg for arg in cmd if arg.startswith('--config='))
+          for cmd in seen_cmds
+      ]
       self.assertEqual(seen_configs[0], seen_configs[1])
+      for cmd, env in zip(seen_cmds, seen_envs, strict=True):
+        self.assertIn('--no-global', cmd)
+        self.assertIn('--no-exit', cmd)
+        self.assertIn('--ext=.md', cmd)
+        self.assertIn('--output=JSON', cmd)
+        self.assertNotIn('VALE_CONFIG_PATH', env)
+        self.assertNotIn('VALE_STYLES_PATH', env)
+
+  def test_passing_both_config_and_overlay_dir_raises_and_config_owns_overlay(
+      self,
+  ):
+    with tempfile.TemporaryDirectory() as tmp_dir:
+      overlay = os.path.join(tmp_dir, 'overlay')
+      os.makedirs(os.path.join(overlay, 'vale_styles', 'work'))
+      with open(
+          os.path.join(overlay, 'overlay.json'), 'w', encoding='utf-8'
+      ) as file_obj:
+        json.dump({}, file_obj)
+
+      compiled = lint_prose.load_config(overlay_dir=overlay)
+      self.assertEqual(compiled.overlay_dir, os.path.realpath(overlay))
+
+      with self.assertRaisesRegex(ValueError, 'Cannot specify both config'):
+        lint_prose.lint_text(
+            'Clean.\n', use_vale=False, overlay_dir=overlay, config=compiled
+        )
+      with self.assertRaisesRegex(ValueError, 'Cannot specify both config'):
+        lint_prose.lint_files(
+            ['-'], use_vale=False, overlay_dir=overlay, config=compiled
+        )
+
+      fake_vale = os.path.join(tmp_dir, 'vale')
+      with open(fake_vale, 'w', encoding='utf-8') as file_obj:
+        file_obj.write('#!/bin/sh\nexit 0\n')
+      os.chmod(fake_vale, 0o755)
+      captured_ini: list[str] = []
+
+      def fake_run(cmd, **_kwargs):
+        config_arg = next(arg for arg in cmd if arg.startswith('--config='))
+        with open(config_arg.split('=', 1)[1], encoding='utf-8') as ini_file:
+          captured_ini.append(ini_file.read())
+        return subprocess.CompletedProcess(
+            args=cmd, returncode=0, stdout='{}', stderr=''
+        )
+
+      with mock.patch.object(
+          subprocess, 'run', autospec=True, side_effect=fake_run
+      ):
+        result = lint_prose.lint_text(
+            'Clean.\n', use_vale=True, vale_bin=fake_vale, config=compiled
+        )
+      self.assertEqual(result.backends, ('structural', 'vale'))
+      self.assertEqual(len(captured_ini), 1)
+      self.assertIn('BasedOnStyles = cashpw, work', captured_ini[0])
 
   def test_vale_timeout_and_error_outcomes_preserve_diagnostics(self):
     session = vale.ValeSession(
@@ -1048,6 +1496,81 @@ class ValeAndEngineTest(unittest.TestCase):
     self.assertEqual(oserr_outcome.skip_reason, 'execution_error')
     self.assertIn('exec format error', oserr_outcome.detail)
 
+    with mock.patch.object(
+        subprocess,
+        'run',
+        autospec=True,
+        return_value=subprocess.CompletedProcess(
+            args=['/fake/vale'], returncode=0, stdout='{broken', stderr=''
+        ),
+    ):
+      json_outcome = vale.run_vale_with_session(
+          session, text='Hi.\n', filename='a.md', extension='.md'
+      )
+    self.assertEqual(json_outcome.skip_reason, 'invalid_json')
+    self.assertIn('invalid JSON', json_outcome.detail)
+
+  def test_vale_batch_preserves_details_and_breaks_on_execution_error(self):
+    with tempfile.TemporaryDirectory() as tmp_dir:
+      fake_vale = os.path.join(tmp_dir, 'vale')
+      with open(fake_vale, 'w', encoding='utf-8') as file_obj:
+        file_obj.write('#!/bin/sh\nexit 0\n')
+      os.chmod(fake_vale, 0o755)
+      paths = [os.path.join(tmp_dir, name) for name in ('a.md', 'b.md', 'c.md')]
+      for path in paths:
+        with open(path, 'w', encoding='utf-8') as file_obj:
+          file_obj.write('Clean prose.\n')
+
+      partial_calls = 0
+
+      def partial_run(cmd, **_kwargs):
+        nonlocal partial_calls
+        partial_calls += 1
+        if partial_calls == 1:
+          raise subprocess.TimeoutExpired(cmd=cmd, timeout=1.0)
+        if partial_calls == 2:
+          return subprocess.CompletedProcess(
+              args=cmd, returncode=0, stdout='{not json', stderr=''
+          )
+        return subprocess.CompletedProcess(
+            args=cmd, returncode=0, stdout='{}', stderr=''
+        )
+
+      with mock.patch.object(
+          subprocess, 'run', autospec=True, side_effect=partial_run
+      ):
+        partial_res = lint_prose.lint_files(
+            paths, use_vale=True, vale_bin=fake_vale
+        )
+      self.assertEqual(partial_calls, 3)
+      self.assertEqual(partial_res.backends, ('structural', 'vale'))
+      vale_skip = partial_res.skipped_backends['vale']
+      self.assertIn(f'timeout: {paths[0]}:', vale_skip)
+      self.assertIn('timed out', vale_skip)
+      self.assertIn(f'invalid_json: {paths[1]}:', vale_skip)
+
+      exec_err_calls = 0
+
+      def exec_err_run(cmd, **_kwargs):
+        nonlocal exec_err_calls
+        exec_err_calls += 1
+        return subprocess.CompletedProcess(
+            args=cmd, returncode=2, stdout='', stderr='invalid style'
+        )
+
+      with mock.patch.object(
+          subprocess, 'run', autospec=True, side_effect=exec_err_run
+      ):
+        err_res = lint_prose.lint_files(
+            paths, use_vale=True, vale_bin=fake_vale
+        )
+      self.assertEqual(exec_err_calls, 1)
+      self.assertEqual(err_res.backends, ('structural',))
+      self.assertEqual(
+          err_res.skipped_backends['vale'],
+          f'execution_error: {paths[0]}: invalid style',
+      )
+
   def test_missing_vale_binary_and_styles_degrade_gracefully(self):
     res_missing_bin = lint_prose.lint_text(
         'Clean sentence.\n', use_vale=True, vale_bin='/nonexistent/vale'
@@ -1058,6 +1581,14 @@ class ValeAndEngineTest(unittest.TestCase):
     )
     self.assertTrue(res_missing_bin.ok)
 
+    with vale.stage_vale_workspace(
+        base_dir=config.resolve_base_dir(),
+        overlay_dir=None,
+        disabled_rules=(),
+        vale_bin='/nonexistent/vale',
+    ) as staged_missing_bin:
+      self.assertEqual(staged_missing_bin, 'binary_not_found')
+
     with tempfile.TemporaryDirectory() as tmp_dir:
       fake_vale = os.path.join(tmp_dir, 'vale')
       with open(fake_vale, 'w', encoding='utf-8') as file_obj:
@@ -1066,16 +1597,82 @@ class ValeAndEngineTest(unittest.TestCase):
       with mock.patch.object(
           vale, 'resolve_base_styles_dir', autospec=True, return_value=None
       ):
-        outcome = vale.run_vale(
-            text='Clean.\n',
-            filename='a.md',
-            extension='.md',
+        with vale.stage_vale_workspace(
             base_dir=tmp_dir,
             overlay_dir=None,
             disabled_rules=(),
             vale_bin=fake_vale,
+        ) as staged_missing_styles:
+          self.assertEqual(staged_missing_styles, 'styles_not_found')
+
+  def test_strict_mode_flips_warning_only_ok_and_cli_exit_code(self):
+    warning_doc = 'Status returned `HTTP 403` on retry.\n'
+    non_strict = lint_prose.lint_text(warning_doc, strict=False, use_vale=False)
+    strict_res = lint_prose.lint_text(warning_doc, strict=True, use_vale=False)
+    self.assertTrue(non_strict.ok)
+    self.assertFalse(strict_res.ok)
+    self.assertEqual(
+        [finding.severity for finding in strict_res.findings], ['warning']
+    )
+
+    with tempfile.TemporaryDirectory() as tmp_dir:
+      sample = os.path.join(tmp_dir, 'warn.md')
+      with open(sample, 'w', encoding='utf-8') as file_obj:
+        file_obj.write(warning_doc)
+      out_default, out_strict = io.StringIO(), io.StringIO()
+      with mock.patch.object(sys, 'stdout', out_default):
+        rc_default = lint_prose.main(['--no-vale', '--format=json', sample])
+      with mock.patch.object(sys, 'stdout', out_strict):
+        rc_strict = lint_prose.main(
+            ['--no-vale', '--strict', '--format=json', sample]
         )
-    self.assertEqual(outcome.skip_reason, 'styles_not_found')
+      self.assertEqual(rc_default, 0)
+      self.assertTrue(json.loads(out_default.getvalue())['ok'])
+      self.assertEqual(rc_strict, 1)
+      self.assertFalse(json.loads(out_strict.getvalue())['ok'])
+
+  def test_cli_main_exit_code_2_and_missing_vale_json_stderr_separation(self):
+    with tempfile.TemporaryDirectory() as tmp_dir:
+      bad_overlay = os.path.join(tmp_dir, 'bad_overlay')
+      os.makedirs(bad_overlay)
+      with open(
+          os.path.join(bad_overlay, 'overlay.json'), 'w', encoding='utf-8'
+      ) as file_obj:
+        file_obj.write('{invalid json')
+
+      sample = os.path.join(tmp_dir, 'clean.md')
+      with open(sample, 'w', encoding='utf-8') as file_obj:
+        file_obj.write('Clean prose.\n')
+
+      exit_2_cases = (
+          ('unknown_flag', ['--unknown-flag']),
+          ('missing_file', [os.path.join(tmp_dir, 'missing.md')]),
+          ('missing_overlay', ['--overlay=/nonexistent/overlay', sample]),
+          ('invalid_config', [f'--overlay={bad_overlay}', '--no-vale', sample]),
+      )
+      for name, argv in exit_2_cases:
+        with self.subTest(case=name):
+          err = io.StringIO()
+          with mock.patch.object(sys, 'stderr', err):
+            self.assertEqual(lint_prose.main(argv), 2)
+          self.assertTrue(err.getvalue().strip())
+
+      out = io.StringIO()
+      err = io.StringIO()
+      with (
+          mock.patch.object(
+              vale, 'resolve_vale_binary', autospec=True, return_value=None
+          ),
+          mock.patch.object(sys, 'stdout', out),
+          mock.patch.object(sys, 'stderr', err),
+      ):
+        rc = lint_prose.main(['--format=json', sample])
+      self.assertEqual(rc, 0)
+      payload = json.loads(out.getvalue())
+      self.assertEqual(
+          payload['skipped_backends'], {'vale': 'binary_not_found'}
+      )
+      self.assertIn('skipped vale (binary_not_found)', err.getvalue())
 
   def test_format_result_text_and_json_multi_file(self):
     with tempfile.TemporaryDirectory() as tmp_dir:

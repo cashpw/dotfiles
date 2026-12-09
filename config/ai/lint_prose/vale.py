@@ -36,7 +36,16 @@ def _is_executable_file(path: str) -> bool:
 
 
 def resolve_vale_binary(vale_bin: str | None = None) -> str | None:
-  """Resolves an executable `vale` binary from override, `PATH`, or local."""
+  """Resolves an executable `vale` binary from override, `PATH`, or local.
+
+  Args:
+    vale_bin: Explicit path to a `vale` binary, or None to search `PATH` and
+      then `~/.local/bin/vale`. An explicit non-executable path returns None
+      without falling back.
+
+  Returns:
+    Path to an executable `vale` binary, or None when none is found.
+  """
   if vale_bin is not None:
     return vale_bin if _is_executable_file(vale_bin) else None
   if found := shutil.which('vale'):
@@ -62,8 +71,17 @@ def resolve_base_styles_dir(base_dir: str) -> str | None:
   return None
 
 
-def build_vale_env(base_env: Mapping[str, str] | None = None) -> dict[str, str]:
-  """Returns a copy of `base_env` stripped of host Vale override variables."""
+def build_vale_env(
+    base_env: Mapping[str, str] | None = None,
+) -> Mapping[str, str]:
+  """Returns a copy of `base_env` stripped of host Vale override variables.
+
+  Args:
+    base_env: Source environment mapping to copy, or None to copy `os.environ`.
+
+  Returns:
+    Environment mapping with host Vale override variables removed.
+  """
   source = os.environ if base_env is None else base_env
   return {
       key: value for key, value in source.items() if key not in _VALE_ENV_STRIP
@@ -191,16 +209,30 @@ def stage_vale_workspace(
     overlay_dir: str | None,
     disabled_rules: Sequence[str],
     vale_bin: str | None = None,
-) -> Iterator[tuple[ValeSession | None, str | None]]:
-  """Stages one ephemeral `.vale.ini` and style symlink tree for a batch."""
+) -> Iterator[ValeSession | models.ValeSkipReason]:
+  """Stages one ephemeral `.vale.ini` and style symlink tree for a batch.
+
+  Args:
+    base_dir: Base package directory used to locate `cashpw` Vale styles.
+    overlay_dir: Optional overlay directory for extra `work` styles and
+      vocabularies, or None to use only base styles.
+    disabled_rules: Vale rule names disabled in the generated `.vale.ini`.
+    vale_bin: Explicit `vale` binary path, or None to auto-discover via
+      `resolve_vale_binary`.
+
+  Returns:
+    A `ValeSession` when Vale and base styles are available, or a
+    `models.ValeSkipReason` (`'binary_not_found'` or `'styles_not_found'`) when
+    staging is skipped.
+  """
   resolved_bin = resolve_vale_binary(vale_bin)
   if resolved_bin is None:
-    yield (None, 'binary_not_found')
+    yield 'binary_not_found'
     return
 
   base_styles = resolve_base_styles_dir(base_dir)
   if base_styles is None:
-    yield (None, 'styles_not_found')
+    yield 'styles_not_found'
     return
 
   with tempfile.TemporaryDirectory(prefix='lint_prose_vale_') as tmp_dir:
@@ -226,7 +258,7 @@ def stage_vale_workspace(
       ini_file.write(
           render_vale_ini(enabled_styles, vocab_names, disabled_rules)
       )
-    yield (ValeSession(resolved_bin, ini_path, build_vale_env()), None)
+    yield ValeSession(resolved_bin, ini_path, build_vale_env())
 
 
 def run_vale_with_session(
@@ -270,36 +302,7 @@ def run_vale_with_session(
   parsed = parse_vale_json(proc.stdout, filename)
   if parsed is None:
     return models.ValeRunOutcome(
-        skip_reason='execution_error',
+        skip_reason='invalid_json',
         detail=stderr_text or 'invalid JSON output from vale',
     )
   return models.ValeRunOutcome(findings=parsed, detail=stderr_text)
-
-
-def run_vale(
-    *,
-    text: str,
-    filename: str,
-    extension: str,
-    base_dir: str,
-    overlay_dir: str | None,
-    disabled_rules: Sequence[str],
-    vale_bin: str | None = None,
-    timeout_s: float = models.DEFAULT_VALE_TIMEOUT_S,
-) -> models.ValeRunOutcome:
-  """Runs Vale once in an isolated ephemeral directory and returns the outcome."""
-  with stage_vale_workspace(
-      base_dir=base_dir,
-      overlay_dir=overlay_dir,
-      disabled_rules=disabled_rules,
-      vale_bin=vale_bin,
-  ) as (session, skip_reason):
-    if session is None:
-      return models.ValeRunOutcome(skip_reason=skip_reason)
-    return run_vale_with_session(
-        session,
-        text=text,
-        filename=filename,
-        extension=extension,
-        timeout_s=timeout_s,
-    )

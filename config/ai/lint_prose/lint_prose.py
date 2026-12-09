@@ -10,10 +10,9 @@ from collections.abc import Sequence
 import os
 import sys
 import types
-import typing
-from typing import TextIO
+from typing import TYPE_CHECKING, TextIO
 
-if typing.TYPE_CHECKING:
+if TYPE_CHECKING:
   import argparse  # pylint: disable=g-import-not-at-top
 
 
@@ -91,7 +90,10 @@ def _build_arg_parser() -> 'argparse.ArgumentParser':
   parser.add_argument(
       '--safety-only',
       action='store_true',
-      help='Run non-overridable Python safety rules only.',
+      help=(
+          'Run non-overridable Python safety rules '
+          '(including required CL footers on cl-desc).'
+      ),
   )
   parser.add_argument(
       '--no-vale',

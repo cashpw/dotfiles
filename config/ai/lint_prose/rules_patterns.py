@@ -51,7 +51,19 @@ def check_pattern_rules(
     safety_only: bool,
     allowed_scopes: Set[models.PatternScope] | None = None,
 ) -> tuple[models.Finding, ...]:
-  """Evaluates precompiled data-driven regex rules against scoped views."""
+  """Evaluates precompiled data-driven regex rules against scoped views.
+
+  Args:
+    doc: Masked document to scan.
+    rules: Precompiled pattern rules to evaluate.
+    profile: Active lint profile name.
+    safety_only: When True, skips rules with `non_overridable=False`.
+    allowed_scopes: Optional subset of `PatternScope` values to run, or None to
+      permit all pattern scopes.
+
+  Returns:
+    Tuple of structural findings produced by matching rules.
+  """
   findings: list[models.Finding] = []
   scoped_texts: dict[models.PatternScope, str] = {}
   for rule in rules:
@@ -131,18 +143,29 @@ def check_shortlink_collisions(
     profile: models.ProfileName,
     safety_only: bool,
 ) -> tuple[models.Finding, ...]:
-  """Flags unbackticked relative paths colliding with shortlink prefixes."""
+  """Flags unbackticked relative paths colliding with shortlink prefixes.
+
+  Args:
+    doc: Masked document to scan.
+    collision_config: Precompiled shortlink collision settings, or None to skip
+      the check and return an empty tuple.
+    profile: Active lint profile name.
+    safety_only: When True, skips the check unless `non_overridable` is True.
+
+  Returns:
+    Tuple of `'shortlink-collisions'` findings outside `<details>` blocks.
+  """
   if (
       collision_config is None
       or (safety_only and not collision_config.non_overridable)
-      or (
-          collision_config.profiles and profile not in collision_config.profiles
-      )
+      or profile not in collision_config.profiles
   ):
     return ()
 
   findings: list[models.Finding] = []
   for line_index, line in enumerate(doc.prose_lines):
+    if doc.zones[line_index] & models.LineZone.DETAILS:
+      continue
     for match in collision_config.regex.finditer(line):
       token = match.group(0)
       findings.append(

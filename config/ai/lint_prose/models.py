@@ -6,16 +6,23 @@ import dataclasses
 import enum
 import re
 import types
-from typing import Literal
+from typing import Literal, TypeAlias
 
 SCHEMA_VERSION = '1'
 SUPPORTED_PROFILES: frozenset[str] = frozenset({'human-doc', 'cl-desc', 'bug'})
 DEFAULT_VALE_TIMEOUT_S = 5.0
 
-Severity = Literal['error', 'warning', 'info']
-Backend = Literal['structural', 'vale']
-ProfileName = Literal['human-doc', 'cl-desc', 'bug']
-JsonObject = Mapping[str, object]
+Severity: TypeAlias = Literal['error', 'warning', 'info']
+Backend: TypeAlias = Literal['structural', 'vale']
+ProfileName: TypeAlias = Literal['human-doc', 'cl-desc', 'bug']
+JsonObject: TypeAlias = Mapping[str, object]
+ValeSkipReason: TypeAlias = Literal[
+    'binary_not_found',
+    'styles_not_found',
+    'timeout',
+    'execution_error',
+    'invalid_json',
+]
 
 
 class LineZone(enum.IntFlag):
@@ -233,7 +240,7 @@ class ValeRunOutcome:
   """Result of running Vale on one document, preserving failure diagnostics."""
 
   findings: tuple[Finding, ...] = ()
-  skip_reason: str | None = None
+  skip_reason: ValeSkipReason | None = None
   detail: str = ''
 
 
@@ -259,12 +266,23 @@ class BoldColonWallConfig:
   warn_whole_paragraph: bool = True
 
 
+class FootnoteMode(str, enum.Enum):
+  """Policy for Markdown footnote validation or banning on a profile."""
+
+  DISABLED = 'disabled'
+  VALIDATE = 'validate'
+  BAN_ALL = 'ban_all'
+
+
 @dataclasses.dataclass(frozen=True, slots=True)
 class FootnoteIntegrityConfig:
-  """Settings for Markdown footnote validation or surface-level banning."""
+  """Settings for Markdown footnote validation or surface-level banning.
 
-  enabled: bool = False
-  ban_all: bool = False
+  Attributes:
+    mode: Footnote enforcement policy (`DISABLED`, `VALIDATE`, or `BAN_ALL`).
+  """
+
+  mode: FootnoteMode = FootnoteMode.DISABLED
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -301,7 +319,18 @@ class ProfileConfig:
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class CompiledPatternRule:
-  """A validated, precompiled data-driven regex rule."""
+  """A validated, precompiled data-driven regex rule.
+
+  Attributes:
+    rule: Stable rule identifier emitted on findings.
+    regex: Precompiled regular expression pattern.
+    message: Human-readable explanation of the violation.
+    fix: Optional suggested remediation text.
+    severity: Normalized severity level.
+    non_overridable: True if inline disable/keep comments cannot suppress it.
+    scope: Document view scanned by this rule.
+    profiles: Profiles where the rule runs, or None to match all profiles.
+  """
 
   rule: str
   regex: re.Pattern[str]
@@ -315,7 +344,16 @@ class CompiledPatternRule:
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class CompiledBacktickRule:
-  """A validated, precompiled rule flagging backticked plain-prose tokens."""
+  """A validated, precompiled rule flagging backticked plain-prose tokens.
+
+  Attributes:
+    regex: Precompiled full-match regular expression for span content.
+    message: Human-readable explanation of the violation.
+    fix: Optional suggested remediation text.
+    severity: Normalized severity level.
+    non_overridable: True if inline disable/keep comments cannot suppress it.
+    profiles: Profiles where the rule runs, or None to match all profiles.
+  """
 
   regex: re.Pattern[str]
   message: str
@@ -347,8 +385,6 @@ class CompiledConfig:
     backticked_prose_patterns: Precompiled backticked-prose token rules.
     shortlink_collisions: Precompiled shortlink collision settings, or None when
       no collision prefixes are configured.
-    footer_ignore_prefixes: Top-level deduplicated ignored trailer prefixes.
-    required_final_footer_tags: Top-level deduplicated required footer tags.
     base_dir: Base directory containing `profiles.json` when loaded from disk,
       or empty string for in-memory parsed configs.
     overlay_dir: Resolved overlay directory path when loaded from disk, or None
@@ -361,7 +397,5 @@ class CompiledConfig:
   dismissive_triage_patterns: tuple[CompiledPatternRule, ...]
   backticked_prose_patterns: tuple[CompiledBacktickRule, ...]
   shortlink_collisions: ShortlinkCollisionConfig | None
-  footer_ignore_prefixes: tuple[str, ...]
-  required_final_footer_tags: tuple[str, ...]
   base_dir: str = ''
   overlay_dir: str | None = None
