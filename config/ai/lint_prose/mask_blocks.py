@@ -31,6 +31,11 @@ _RULE_SPLIT_RE = re.compile(r'[,\s]+')
 _HEADING_NUM_PREFIX_RE = re.compile(r'^\d+(?:\.\d+)*\.?\s+')
 _APPENDIX_TITLE_RE = re.compile(r'^(?:appendix\b|implementation\s+reference\b)')
 _FOR_AGENTS_TITLE_RE = re.compile(r'^for\s+agents\b')
+_FOOTNOTE_STOP_ZONES = (
+    models.LineZone.HORIZONTAL_RULE
+    | models.LineZone.SETEXT_UNDERLINE
+    | models.LineZone.TABLE
+)
 
 
 def compute_line_starts(lines: Sequence[str]) -> tuple[int, ...]:
@@ -61,16 +66,7 @@ def is_escaped(text: Sequence[str], index: int) -> bool:
 
 
 def scan_backtick_span(line: str, start: int) -> tuple[int, int | None, int]:
-  """Scans a CommonMark backtick run starting at `start`.
-
-  Args:
-    line: Single source line containing ``'`'`` at `start`.
-    start: 0-based index of the opening backtick.
-
-  Returns:
-    `(inner_start, inner_end, next_pos)`. `inner_end` is None when no matching
-    closing backtick run exists on the line.
-  """
+  """Scans a CommonMark backtick run from `start` -> `(in_start, in_end, next)`."""
   line_len = len(line)
   tick_end = start
   while tick_end < line_len and line[tick_end] == '`':
@@ -100,8 +96,7 @@ def starts_block(line: str) -> bool:
 
 
 def build_source_document(
-    source_text: str,
-    filename: str = '<stdin>',
+    source_text: str, filename: str = '<stdin>'
 ) -> models.SourceDocument:
   """Builds Stage 1 `SourceDocument` from raw text."""
   source_lines = tuple(source_text.splitlines())
@@ -120,13 +115,12 @@ def _apply_directive(
     vale_off: bool,
     keep_active: bool,
 ) -> tuple[frozenset[str], frozenset[str], bool, bool]:
-  """Computes updated inline directive state from one HTML comment body."""
+  """Updates inline directive suppression state from one HTML comment body."""
   body = comment_body.strip()
   if not body:
     return (lint_disabled, next_disabled, vale_off, keep_active)
 
-  directive_match = _DIRECTIVE_LINT_RE.match(body)
-  if directive_match:
+  if directive_match := _DIRECTIVE_LINT_RE.match(body):
     action = directive_match.group(1).lower()
     raw_rules = (directive_match.group(2) or '').strip()
     if raw_rules:
@@ -139,9 +133,8 @@ def _apply_directive(
       return (lint_disabled, next_disabled | rules, vale_off, keep_active)
     if action == 'disable':
       return (lint_disabled | rules, next_disabled, vale_off, keep_active)
-    if not raw_rules:
-      return (frozenset(), next_disabled, vale_off, keep_active)
-    return (lint_disabled - rules, next_disabled, vale_off, keep_active)
+    updated = lint_disabled - rules if raw_rules else frozenset()
+    return (updated, next_disabled, vale_off, keep_active)
 
   normalized = ' '.join(body.lower().split())
   if normalized in ('vale off', 'vale on'):
@@ -159,7 +152,6 @@ def _mask_frontmatter_and_fences(
   zones = [models.LineZone.NONE] * line_count
   uncommented = list(source_lines)
 
-  # 1. Leading YAML frontmatter (`---` ... `---` or `...`).
   if line_count and source_lines[0].lstrip('\ufeff').strip() == '---':
     for end_index in range(1, line_count):
       if source_lines[end_index].strip() in ('---', '...'):
@@ -168,7 +160,6 @@ def _mask_frontmatter_and_fences(
           uncommented[line_index] = ' ' * len(source_lines[line_index])
         break
 
-  # 2. Fenced code blocks matching opening character and >= opening length.
   fence_char = ''
   fence_len = 0
   for line_index, line in enumerate(source_lines):
@@ -183,14 +174,12 @@ def _mask_frontmatter_and_fences(
         fence_len = 0
       continue
     fence_match = _FENCE_OPEN_RE.match(line)
-    if fence_match is None:
+    if not fence_match:
       continue
-    marker = fence_match.group(1)
-    info_string = fence_match.group(2)
+    marker, info_string = fence_match.group(1), fence_match.group(2)
     if marker[0] == '`' and '`' in info_string:
       continue
-    fence_char = marker[0]
-    fence_len = len(marker)
+    fence_char, fence_len = marker[0], len(marker)
     zones[line_index] |= models.LineZone.FENCE
     uncommented[line_index] = ' ' * len(line)
 
@@ -200,17 +189,7 @@ def _mask_frontmatter_and_fences(
 def mask_block_structures(
     source: models.SourceDocument,
 ) -> models.BlockMaskedDocument:
-  """Masks frontmatter, fenced blocks, and HTML comments with directives.
-
-  Preserves exact per-line character lengths so `source.line_starts` maps
-  character offsets identically between `source_lines` and `uncommented_lines`.
-
-  Args:
-    source: Stage 1 source document.
-
-  Returns:
-    Stage 2 `BlockMaskedDocument`.
-  """
+  """Masks frontmatter, fences, and HTML comments while preserving lengths."""
   uncommented, zones = _mask_frontmatter_and_fences(source.source_lines)
   suppressions: list[models.LineSuppression] = []
   lint_disabled: frozenset[str] = frozenset()
@@ -223,8 +202,9 @@ def mask_block_structures(
   for line_index, line in enumerate(source.source_lines):
     per_line_disabled = next_disabled
     next_disabled = frozenset()
-    in_code_or_fm = bool(zones[line_index] & models.CODE_OR_FRONTMATTER)
-    if not in_code_or_fm and (in_comment or '<!--' in line):
+    if not (zones[line_index] & models.CODE_OR_FRONTMATTER) and (
+        in_comment or '<!--' in line
+    ):
       chars = list(uncommented[line_index])
       pos = 0
       line_len = len(line)
@@ -262,13 +242,8 @@ def mask_block_structures(
 
     effective_disabled = lint_disabled | per_line_disabled
     if keep_active:
-      effective_disabled = effective_disabled | frozenset({'*'})
-    suppressions.append(
-        models.LineSuppression(
-            disabled_rules=effective_disabled,
-            vale_off=vale_off,
-        )
-    )
+      effective_disabled |= frozenset({'*'})
+    suppressions.append(models.LineSuppression(effective_disabled, vale_off))
 
   return models.BlockMaskedDocument(
       source=source,
@@ -288,13 +263,9 @@ def mark_footnotes(
   zones = list(base_zones)
   line_index = 0
   while line_index < line_count:
-    skip_start = bool(
-        zones[line_index] & (models.CODE_OR_FRONTMATTER | models.LineZone.TABLE)
-    )
-    if (
-        skip_start
-        or FOOTNOTE_DEF_RE.match(uncommented_lines[line_index]) is None
-    ):
+    if zones[line_index] & (
+        models.CODE_OR_FRONTMATTER | models.LineZone.TABLE
+    ) or not FOOTNOTE_DEF_RE.match(uncommented_lines[line_index]):
       line_index += 1
       continue
     zones[line_index] |= models.LineZone.FOOTNOTE
@@ -319,21 +290,11 @@ def mark_footnotes(
           cursor = lookahead
           continue
         break
-      is_indented = candidate.startswith(('    ', '\t'))
-      if not is_indented and (
-          bool(
-              zones[cursor]
-              & (
-                  models.LineZone.HORIZONTAL_RULE
-                  | models.LineZone.SETEXT_UNDERLINE
-                  | models.LineZone.TABLE
-              )
-          )
-          or FOOTNOTE_DEF_RE.match(candidate) is not None
-          or ATX_HEADING_RE.match(candidate) is not None
-          or HTML_BLOCK_TAG_RE.match(candidate) is not None
-          or LIST_ANY_ITEM_RE.match(candidate) is not None
-          or candidate.lstrip().startswith('>')
+      if not candidate.startswith(('    ', '\t')) and (
+          (zones[cursor] & _FOOTNOTE_STOP_ZONES)
+          or FOOTNOTE_DEF_RE.match(candidate)
+          or HTML_BLOCK_TAG_RE.match(candidate)
+          or starts_block(candidate)
           or not uncommented_lines[cursor - 1].strip()
       ):
         break
@@ -350,43 +311,39 @@ def _extract_heading(
 ) -> tuple[int, str]:
   """Returns `(heading_level, title)` for an ATX or Setext heading line."""
   line = uncommented_lines[line_index]
-  atx_match = ATX_HEADING_RE.match(line)
-  if atx_match is not None:
+  if atx_match := ATX_HEADING_RE.match(line):
     return (len(atx_match.group(1)), atx_match.group(2).strip())
   if line_index + 1 < len(uncommented_lines) and (
       zones[line_index + 1] & models.LineZone.SETEXT_UNDERLINE
   ):
-    underline = uncommented_lines[line_index + 1].strip()
-    level = 1 if underline.startswith('=') else 2
+    level = (
+        1 if uncommented_lines[line_index + 1].strip().startswith('=') else 2
+    )
     return (level, line.strip())
   return (0, '')
 
 
 def _advance_top_metadata_state(
-    uncommented_lines: Sequence[str],
-    line_index: int,
-    top_state: str,
+    uncommented_lines: Sequence[str], line_index: int, top_state: str
 ) -> tuple[str, bool]:
-  """Advances the H1 top-metadata list state for one non-heading line."""
+  """Advances H1 top-metadata list tracking for one non-heading line."""
   line = uncommented_lines[line_index]
   if top_state == 'after_h1':
     if not line.strip():
       return ('after_h1', False)
-    if UNORDERED_ITEM_RE.match(line) is not None:
+    if UNORDERED_ITEM_RE.match(line):
       return ('in_list', True)
     return ('done', False)
-
   if top_state != 'in_list':
     return (top_state, False)
-  if UNORDERED_ITEM_RE.match(line) is not None or (
+  if UNORDERED_ITEM_RE.match(line) or (
       line.strip() and line.startswith((' ', '\t'))
   ):
     return ('in_list', True)
   if not line.strip():
     lookahead = next_nonblank_index(uncommented_lines, line_index + 1)
-    if (
-        lookahead < len(uncommented_lines)
-        and UNORDERED_ITEM_RE.match(uncommented_lines[lookahead]) is not None
+    if lookahead < len(uncommented_lines) and UNORDERED_ITEM_RE.match(
+        uncommented_lines[lookahead]
     ):
       return ('in_list', True)
   return ('done', False)
@@ -397,20 +354,9 @@ def mark_section_and_details_zones(
     prose_lines: Sequence[str],
     base_zones: Sequence[models.LineZone],
 ) -> tuple[models.LineZone, ...]:
-  """Marks `APPENDIX`, `FOR_AGENTS`, `TOP_METADATA`, and `DETAILS` zones.
-
-  `<details>` and `</details>` tags are scanned strictly against `prose_lines`
-  (where inline backtick spans have already been masked to spaces) so literal
-  mentions like `` `<details>` `` never open a `DETAILS` zone.
-
-  Args:
-    uncommented_lines: Block-masked lines for heading and list structure.
-    prose_lines: Inline-masked lines for `<details>` tag scanning.
-    base_zones: Per-line zones from earlier masking stages.
-
-  Returns:
-    Final per-line `LineZone` tuple.
-  """
+  """Marks `APPENDIX`, `FOR_AGENTS`, `TOP_METADATA`, and `DETAILS` zones."""
+  # Scan `<details>` tags strictly against code-masked `prose_lines` so literal
+  # inline mentions like `` `<details>` `` never open a `DETAILS` zone.
   zones = list(base_zones)
   in_appendix = False
   in_for_agents = False
@@ -477,22 +423,7 @@ def iter_prose_paragraphs(
     skip_zones: models.LineZone,
     eligible_lines: Set[int] | None = None,
 ) -> tuple[tuple[int, ...], ...]:
-  """Groups contiguous non-blank prose line indices into paragraph blocks.
-
-  Blank lines, lines matching `skip_zones`, reference link definitions,
-  `<details>`/`<summary>` tags, and non-eligible lines terminate the current
-  paragraph without being included. Lines starting a heading, list item, or
-  blockquote terminate the prior paragraph and begin a new block.
-
-  Args:
-    doc: Parsed masked document.
-    skip_zones: Zone flags excluded from paragraphs.
-    eligible_lines: Optional set of allowed 0-based line indices; when None, all
-      non-skipped lines are eligible.
-
-  Returns:
-    Tuple of paragraphs, each represented as a tuple of 0-based line indices.
-  """
+  """Groups contiguous eligible prose line indices into paragraph tuples."""
   paragraphs: list[tuple[int, ...]] = []
   current: list[int] = []
   for line_index, line in enumerate(doc.uncommented_lines):
@@ -500,8 +431,8 @@ def iter_prose_paragraphs(
         not line.strip()
         or bool(doc.zones[line_index] & skip_zones)
         or (eligible_lines is not None and line_index not in eligible_lines)
-        or HTML_BLOCK_TAG_RE.match(line) is not None
-        or LINK_DEF_RE.match(line) is not None
+        or bool(HTML_BLOCK_TAG_RE.match(line))
+        or bool(LINK_DEF_RE.match(line))
     )
     if is_boundary:
       if current:
@@ -518,19 +449,9 @@ def iter_prose_paragraphs(
 
 
 def locate_cl_trailers_and_footers(
-    source_lines: Sequence[str],
-    ignore_prefixes: Sequence[str],
+    source_lines: Sequence[str], ignore_prefixes: Sequence[str]
 ) -> models.ClFooterSpans:
-  """Locates ignored trailer blocks and trailing `KEY=value` footer tags.
-
-  Args:
-    source_lines: Original lines of a CL description.
-    ignore_prefixes: Line prefixes starting multi-line ignored trailer blocks.
-
-  Returns:
-    Immutable `ClFooterSpans` containing trailer indices, footer indices, and
-    stripped footer tag values.
-  """
+  """Locates ignored trailer blocks and trailing `KEY=value` footer tags."""
   line_count = len(source_lines)
   ignored: set[int] = set()
   if ignore_prefixes:
@@ -544,13 +465,13 @@ def locate_cl_trailers_and_footers(
       line_index += 1
       while line_index < line_count:
         next_line = source_lines[line_index]
-        is_continuation = next_line.startswith(
+        is_cont = next_line.startswith(
             (' ', '\t')
         ) or next_line.lstrip().startswith(prefixes)
         if (
             not next_line.strip()
-            or FOOTER_TAG_RE.match(next_line.strip()) is not None
-            or not is_continuation
+            or FOOTER_TAG_RE.match(next_line.strip())
+            or not is_cont
         ):
           break
         ignored.add(line_index)
@@ -568,14 +489,13 @@ def locate_cl_trailers_and_footers(
       line_index -= 1
       continue
     stripped = source_lines[line_index].strip()
-    if not stripped or FOOTER_TAG_RE.match(stripped) is None:
+    if not stripped or not FOOTER_TAG_RE.match(stripped):
       break
     footers.add(line_index)
     line_index -= 1
 
-  footer_values = frozenset(source_lines[idx].strip() for idx in footers)
   return models.ClFooterSpans(
       ignored_indices=frozenset(ignored),
       footer_indices=frozenset(footers),
-      footer_values=footer_values,
+      footer_values=frozenset(source_lines[idx].strip() for idx in footers),
   )

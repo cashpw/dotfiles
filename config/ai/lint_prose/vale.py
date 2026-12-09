@@ -24,13 +24,7 @@ _VALE_SEVERITY_MAP: Mapping[str, models.Severity] = types.MappingProxyType(
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class ValeSession:
-  """Staged ephemeral Vale configuration reusable across a batch of files.
-
-  Attributes:
-    vale_bin: Resolved path to the executable `vale` binary.
-    ini_path: Path to the ephemeral `.vale.ini` configuration file.
-    env: Sanitized environment mapping stripped of Vale override variables.
-  """
+  """Staged ephemeral Vale configuration reusable across a batch of files."""
 
   vale_bin: str
   ini_path: str
@@ -42,33 +36,17 @@ def _is_executable_file(path: str) -> bool:
 
 
 def resolve_vale_binary(vale_bin: str | None = None) -> str | None:
-  """Resolves an executable `vale` binary path.
-
-  Args:
-    vale_bin: Explicit binary path override, or None to search `PATH` and
-      `~/.local/bin/vale`.
-
-  Returns:
-    Executable path string, or None if no executable Vale binary was found.
-  """
+  """Resolves an executable `vale` binary from override, `PATH`, or local."""
   if vale_bin is not None:
     return vale_bin if _is_executable_file(vale_bin) else None
-  found = shutil.which('vale')
-  if found:
+  if found := shutil.which('vale'):
     return found
   fallback = os.path.expanduser(os.path.join('~', '.local', 'bin', 'vale'))
   return fallback if _is_executable_file(fallback) else None
 
 
 def resolve_base_styles_dir(base_dir: str) -> str | None:
-  """Resolves the `cashpw` Vale styles directory.
-
-  Args:
-    base_dir: Base directory containing `profiles.json`.
-
-  Returns:
-    Real path to the `cashpw` styles directory, or None if not found.
-  """
+  """Resolves the `cashpw` Vale styles directory, or None if absent."""
   candidates = (
       os.path.join(base_dir, 'vale_styles', 'cashpw'),
       os.path.normpath(
@@ -84,17 +62,8 @@ def resolve_base_styles_dir(base_dir: str) -> str | None:
   return None
 
 
-def build_vale_env(
-    base_env: Mapping[str, str] | None = None,
-) -> dict[str, str]:
-  """Returns a copy of `base_env` stripped of host Vale override variables.
-
-  Args:
-    base_env: Source environment mapping, or None to read `os.environ`.
-
-  Returns:
-    Environment dictionary safe to pass to `subprocess.run`.
-  """
+def build_vale_env(base_env: Mapping[str, str] | None = None) -> dict[str, str]:
+  """Returns a copy of `base_env` stripped of host Vale override variables."""
   source = os.environ if base_env is None else base_env
   return {
       key: value for key, value in source.items() if key not in _VALE_ENV_STRIP
@@ -106,16 +75,7 @@ def render_vale_ini(
     vocab_names: Sequence[str],
     disabled_rules: Sequence[str],
 ) -> str:
-  """Renders a deterministic `.vale.ini` configuration string.
-
-  Args:
-    enabled_styles: Ordered Vale style directory names to enable.
-    vocab_names: Ordered Vale vocabulary names to activate.
-    disabled_rules: Deduplicated Vale rule names to disable with `= NO`.
-
-  Returns:
-    Complete `.vale.ini` file content ending with a trailing newline.
-  """
+  """Renders a deterministic `.vale.ini` configuration string."""
   lines = ['StylesPath = styles', 'MinAlertLevel = suggestion']
   if vocab_names:
     lines.append(f'Vocab = {", ".join(vocab_names)}')
@@ -129,19 +89,9 @@ def render_vale_ini(
 
 
 def parse_vale_json(
-    raw_stdout: str,
-    filename: str,
+    raw_stdout: str, filename: str
 ) -> tuple[models.Finding, ...] | None:
-  """Parses Vale `--output=JSON` stdout into normalized `Finding` objects.
-
-  Args:
-    raw_stdout: Standard output captured from Vale.
-    filename: Logical filename to attach to each finding.
-
-  Returns:
-    Tuple of normalized findings (empty tuple for blank stdout), or None if
-    `raw_stdout` is not a valid JSON object.
-  """
+  """Parses Vale `--output=JSON` stdout, or returns None on invalid JSON."""
   text = raw_stdout.strip()
   if not text:
     return ()
@@ -192,10 +142,7 @@ def parse_vale_json(
 
 
 def _link_vocab_entry(
-    dest_root: str,
-    name: str,
-    source_dir: str,
-    linked_names: list[str],
+    dest_root: str, name: str, source_dir: str, linked_names: list[str]
 ) -> None:
   if name in linked_names or not os.path.isdir(source_dir):
     return
@@ -205,9 +152,7 @@ def _link_vocab_entry(
 
 
 def _link_vocab_subdirs(
-    dest_root: str,
-    parent_dir: str,
-    linked_names: list[str],
+    dest_root: str, parent_dir: str, linked_names: list[str]
 ) -> None:
   for entry in sorted(os.listdir(parent_dir)):
     _link_vocab_entry(
@@ -216,9 +161,7 @@ def _link_vocab_subdirs(
 
 
 def _link_vocab_dirs(
-    dest_root: str,
-    base_styles_dir: str,
-    overlay_dir: str | None,
+    dest_root: str, base_styles_dir: str, overlay_dir: str | None
 ) -> tuple[str, ...]:
   """Symlinks available Vale vocabularies and returns active vocab names."""
   linked_names: list[str] = []
@@ -227,10 +170,9 @@ def _link_vocab_dirs(
       candidate = os.path.join(overlay_dir, 'vale_styles', dirname)
       if not os.path.isdir(candidate):
         continue
-      has_flat_vocab = os.path.isfile(
+      if os.path.isfile(
           os.path.join(candidate, 'accept.txt')
-      ) or os.path.isfile(os.path.join(candidate, 'reject.txt'))
-      if has_flat_vocab:
+      ) or os.path.isfile(os.path.join(candidate, 'reject.txt')):
         _link_vocab_entry(dest_root, 'work', candidate, linked_names)
       _link_vocab_subdirs(dest_root, candidate, linked_names)
 
@@ -250,18 +192,7 @@ def stage_vale_workspace(
     disabled_rules: Sequence[str],
     vale_bin: str | None = None,
 ) -> Iterator[tuple[ValeSession | None, str | None]]:
-  """Stages one ephemeral `.vale.ini` and style symlink tree for a batch.
-
-  Args:
-    base_dir: Base directory containing `profiles.json` and `vale_styles/`.
-    overlay_dir: Resolved overlay directory path, or None.
-    disabled_rules: Deduplicated Vale rule IDs disabled for the profile.
-    vale_bin: Optional explicit Vale binary path, or None to auto-discover.
-
-  Returns:
-    Context manager yielding `(ValeSession, None)` on success, or
-    `(None, skip_reason)` when the binary or styles cannot be resolved.
-  """
+  """Stages one ephemeral `.vale.ini` and style symlink tree for a batch."""
   resolved_bin = resolve_vale_binary(vale_bin)
   if resolved_bin is None:
     yield (None, 'binary_not_found')
@@ -295,12 +226,7 @@ def stage_vale_workspace(
       ini_file.write(
           render_vale_ini(enabled_styles, vocab_names, disabled_rules)
       )
-    session = ValeSession(
-        vale_bin=resolved_bin,
-        ini_path=ini_path,
-        env=build_vale_env(),
-    )
-    yield (session, None)
+    yield (ValeSession(resolved_bin, ini_path, build_vale_env()), None)
 
 
 def run_vale_with_session(
@@ -311,18 +237,7 @@ def run_vale_with_session(
     extension: str,
     timeout_s: float = models.DEFAULT_VALE_TIMEOUT_S,
 ) -> models.ValeRunOutcome:
-  """Executes Vale against `text` using a pre-staged `ValeSession`.
-
-  Args:
-    session: Staged ephemeral Vale session.
-    text: Prepared document text to pass to Vale stdin.
-    filename: Logical filename attached to findings.
-    extension: Vale syntax extension (for example, `'.md'` or `'.org'`).
-    timeout_s: Subprocess timeout in seconds.
-
-  Returns:
-    `ValeRunOutcome` containing normalized findings or skip/error diagnostics.
-  """
+  """Executes Vale against `text` using a pre-staged `ValeSession`."""
   cmd = [
       session.vale_bin,
       f'--config={session.ini_path}',
@@ -358,11 +273,7 @@ def run_vale_with_session(
         skip_reason='execution_error',
         detail=stderr_text or 'invalid JSON output from vale',
     )
-  return models.ValeRunOutcome(
-      findings=parsed,
-      skip_reason=None,
-      detail=stderr_text,
-  )
+  return models.ValeRunOutcome(findings=parsed, detail=stderr_text)
 
 
 def run_vale(
@@ -376,21 +287,7 @@ def run_vale(
     vale_bin: str | None = None,
     timeout_s: float = models.DEFAULT_VALE_TIMEOUT_S,
 ) -> models.ValeRunOutcome:
-  """Runs Vale once in an isolated ephemeral directory and returns the outcome.
-
-  Args:
-    text: Prepared document text passed to Vale stdin.
-    filename: Logical filename attached to findings.
-    extension: Vale syntax extension (`'.md'` or `'.org'`).
-    base_dir: Base directory containing `profiles.json`.
-    overlay_dir: Resolved overlay directory path, or None.
-    disabled_rules: Deduplicated Vale rule IDs disabled for the profile.
-    vale_bin: Optional explicit Vale binary path, or None to auto-discover.
-    timeout_s: Subprocess timeout in seconds.
-
-  Returns:
-    `ValeRunOutcome` containing normalized findings or skip/error diagnostics.
-  """
+  """Runs Vale once in an isolated ephemeral directory and returns the outcome."""
   with stage_vale_workspace(
       base_dir=base_dir,
       overlay_dir=overlay_dir,

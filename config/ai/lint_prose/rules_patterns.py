@@ -17,18 +17,9 @@ def _blank_lines_in_zone(
 
 
 def build_scoped_text(
-    doc: models.MaskedDocument,
-    scope: models.PatternScope,
+    doc: models.MaskedDocument, scope: models.PatternScope
 ) -> str:
-  """Returns line-aligned text masked to the validated `PatternScope`.
-
-  Args:
-    doc: Parsed masked document.
-    scope: Validated `PatternScope` enum member.
-
-  Returns:
-    Newline-joined string aligned with `doc.line_starts`.
-  """
+  """Returns line-aligned text masked to the validated `PatternScope`."""
   match scope:
     case models.PatternScope.RAW:
       return '\n'.join(doc.source_lines)
@@ -60,19 +51,7 @@ def check_pattern_rules(
     safety_only: bool,
     allowed_scopes: Set[models.PatternScope] | None = None,
 ) -> tuple[models.Finding, ...]:
-  """Evaluates precompiled data-driven regex rules against scoped views.
-
-  Args:
-    doc: Parsed masked document.
-    rules: Precompiled pattern rules.
-    profile: Active lint profile.
-    safety_only: When True, skips rules with `non_overridable=False`.
-    allowed_scopes: Optional whitelist of supported scopes (for example, raw
-      scopes for Org-mode documents); when None, all scopes are allowed.
-
-  Returns:
-    Tuple of structural `Finding` objects.
-  """
+  """Evaluates precompiled data-driven regex rules against scoped views."""
   findings: list[models.Finding] = []
   scoped_texts: dict[models.PatternScope, str] = {}
   for rule in rules:
@@ -111,16 +90,7 @@ def check_backticked_prose(
     *,
     profile: models.ProfileName,
 ) -> tuple[models.Finding, ...]:
-  """Flags inline code spans whose full content matches plain-prose terms.
-
-  Args:
-    doc: Parsed masked document.
-    rules: Precompiled backticked-prose token rules.
-    profile: Active lint profile.
-
-  Returns:
-    Tuple of `'backticked-prose'` findings.
-  """
+  """Flags inline code spans whose full content matches plain-prose terms."""
   active_rules = tuple(
       rule
       for rule in rules
@@ -132,12 +102,10 @@ def check_backticked_prose(
   findings: list[models.Finding] = []
   for span in doc.code_spans:
     stripped = span.content.strip()
-    if not stripped or bool(
-        doc.zones[span.line - 1] & models.LineZone.FOR_AGENTS
-    ):
+    if not stripped or (doc.zones[span.line - 1] & models.LineZone.FOR_AGENTS):
       continue
     for rule in active_rules:
-      if rule.regex.fullmatch(stripped) is not None:
+      if rule.regex.fullmatch(stripped):
         findings.append(
             models.Finding(
                 file=doc.filename,
@@ -163,22 +131,14 @@ def check_shortlink_collisions(
     profile: models.ProfileName,
     safety_only: bool,
 ) -> tuple[models.Finding, ...]:
-  """Flags unbackticked relative paths colliding with shortlink prefixes.
-
-  Args:
-    doc: Parsed masked document.
-    collision_config: Precompiled shortlink config, or None when disabled.
-    profile: Active lint profile.
-    safety_only: When True, runs only if `collision_config.non_overridable`.
-
-  Returns:
-    Tuple of `'shortlink-collisions'` findings.
-  """
-  if collision_config is None:
-    return ()
-  if safety_only and not collision_config.non_overridable:
-    return ()
-  if collision_config.profiles and profile not in collision_config.profiles:
+  """Flags unbackticked relative paths colliding with shortlink prefixes."""
+  if (
+      collision_config is None
+      or (safety_only and not collision_config.non_overridable)
+      or (
+          collision_config.profiles and profile not in collision_config.profiles
+      )
+  ):
     return ()
 
   findings: list[models.Finding] = []

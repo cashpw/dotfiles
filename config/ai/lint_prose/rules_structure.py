@@ -1,6 +1,6 @@
 """Pure structural prose checks (density, typography, walls, footnotes)."""
 
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 import dataclasses
 import re
 
@@ -57,7 +57,7 @@ _INLINE_SUMMARY_RE = re.compile(r'<summary>(.*?)</summary>', re.IGNORECASE)
 _SUMMARY_FORBIDDEN_RE = re.compile(r'[*`\[<&]')
 
 
-def _structural_finding(
+def _finding(
     doc: models.MaskedDocument,
     line: int,
     col: int,
@@ -69,17 +69,32 @@ def _structural_finding(
     severity: models.Severity = 'error',
 ) -> models.Finding:
   return models.Finding(
-      file=doc.filename,
-      line=line,
-      col=col,
-      rule=rule,
-      severity=severity,
-      backend='structural',
-      match=match,
-      message=message,
-      fix=fix,
-      non_overridable=False,
+      doc.filename, line, col, rule, severity, 'structural', match, message, fix
   )
+
+
+def _scan_prose_regex(
+    doc: models.MaskedDocument,
+    pattern: re.Pattern[str],
+    rule: str,
+    message: str,
+    fix: str,
+    *,
+    needle: str = '',
+) -> list[models.Finding]:
+  """Scans `doc.prose_text` with `pattern` and emits structural findings."""
+  if needle and needle not in doc.prose_text:
+    return []
+  findings: list[models.Finding] = []
+  has_placeholder = '{token}' in message
+  for match in pattern.finditer(doc.prose_text):
+    line_number, column = doc.offset_to_line_col(match.start())
+    token = match.group(0)
+    rendered = message.format(token=token) if has_placeholder else message
+    findings.append(
+        _finding(doc, line_number, column, rule, token, rendered, fix)
+    )
+  return findings
 
 
 def _split_sentence_spans(text: str) -> list[tuple[int, int]]:
@@ -87,9 +102,8 @@ def _split_sentence_spans(text: str) -> list[tuple[int, int]]:
   spans: list[tuple[int, int]] = []
   last_end = 0
   for match in _SENTENCE_SPLIT_RE.finditer(text):
-    if (
-        match.group(1) == '.'
-        and _ABBREV_END_RE.search(text[last_end : match.end(1)]) is not None
+    if match.group(1) == '.' and _ABBREV_END_RE.search(
+        text[last_end : match.end(1)]
     ):
       continue
     spans.append((last_end, match.end()))
@@ -111,9 +125,7 @@ def _is_emoji_codepoint(char: str) -> bool:
 
 
 def _is_emoji_zwj(line: str, index: int) -> bool:
-  """Returns True when a zero-width joiner sits between emoji codepoints."""
-  left = index - 1
-  right = index + 1
+  left, right = index - 1, index + 1
   while left >= 0 and line[left] == '\ufe0f':
     left -= 1
   while right < len(line) and line[right] == '\ufe0f':
@@ -127,9 +139,7 @@ def _is_emoji_zwj(line: str, index: int) -> bool:
 
 
 def _check_block_sentence_crowding(
-    doc: models.MaskedDocument,
-    block: Sequence[int],
-    max_per_sentence: int,
+    doc: models.MaskedDocument, block: Sequence[int], max_per_sentence: int
 ) -> list[models.Finding]:
   """Flags sentences inside one paragraph block with too many code spans."""
   positioned_spans: list[tuple[int, models.CodeSpan]] = []
@@ -150,13 +160,14 @@ def _check_block_sentence_crowding(
         span for pos, span in positioned_spans if sent_start <= pos < sent_end
     ]
     if len(in_sentence) >= max_per_sentence:
+      first = in_sentence[0]
       findings.append(
-          _structural_finding(
+          _finding(
               doc,
-              in_sentence[0].line,
-              in_sentence[0].col,
+              first.line,
+              first.col,
               'backtick-density',
-              in_sentence[0].content,
+              first.content,
               f'Sentence contains {len(in_sentence)} inline code spans '
               f'(threshold >= {max_per_sentence}).',
               'Summarize in plain prose or move tokens to a table.',
@@ -167,8 +178,7 @@ def _check_block_sentence_crowding(
 
 
 def check_backtick_density(
-    doc: models.MaskedDocument,
-    cfg: models.BacktickDensityConfig,
+    doc: models.MaskedDocument, cfg: models.BacktickDensityConfig
 ) -> tuple[models.Finding, ...]:
   """Checks body-prose inline backtick density and per-sentence crowding."""
   findings: list[models.Finding] = []
@@ -179,7 +189,7 @@ def check_backtick_density(
   for line_index, zone in enumerate(doc.zones):
     disabled = doc.suppressions[line_index].disabled_rules
     if (
-        bool(zone & _DENSITY_SKIP)
+        (zone & _DENSITY_SKIP)
         or '*' in disabled
         or 'backtick-density' in disabled
     ):
@@ -202,7 +212,7 @@ def check_backtick_density(
         limit = f'warn >{cfg.warn_per_100w:.1f}'
         fix = 'Replace routine backticked names with plain prose roles.'
       findings.append(
-          _structural_finding(
+          _finding(
               doc,
               body_spans[0].line,
               body_spans[0].col,
@@ -215,10 +225,9 @@ def check_backtick_density(
           )
       )
 
-  paragraphs = mask_blocks.iter_prose_paragraphs(
+  for block in mask_blocks.iter_prose_paragraphs(
       doc, skip_zones=_DENSITY_SKIP, eligible_lines=eligible_lines
-  )
-  for block in paragraphs:
+  ):
     findings.extend(
         _check_block_sentence_crowding(doc, block, cfg.max_per_sentence)
     )
@@ -229,46 +238,32 @@ def check_unicode_em_dashes(
     doc: models.MaskedDocument,
 ) -> tuple[models.Finding, ...]:
   """Flags Unicode em-dashes (U+2014) in masked prose."""
-  if '\u2014' not in doc.prose_text:
-    return ()
-  findings: list[models.Finding] = []
-  for match in _UNICODE_EM_DASH_RE.finditer(doc.prose_text):
-    line_number, column = doc.offset_to_line_col(match.start())
-    findings.append(
-        _structural_finding(
-            doc,
-            line_number,
-            column,
-            'em-dash',
-            match.group(0),
-            'Unicode em-dash (U+2014) is disallowed in prose.',
-            'Use commas, parentheses, or a spaced ASCII " --- ".',
-        )
-    )
-  return tuple(findings)
+  return tuple(
+      _scan_prose_regex(
+          doc,
+          _UNICODE_EM_DASH_RE,
+          'em-dash',
+          'Unicode em-dash (U+2014) is disallowed in prose.',
+          'Use commas, parentheses, or a spaced ASCII " --- ".',
+          needle='\u2014',
+      )
+  )
 
 
 def check_unspaced_ascii_em_dashes(
     doc: models.MaskedDocument,
 ) -> tuple[models.Finding, ...]:
   """Flags unspaced or half-spaced ASCII `---` em-dashes in masked prose."""
-  if '---' not in doc.prose_text:
-    return ()
-  findings: list[models.Finding] = []
-  for match in _UNSPACED_ASCII_EM_DASH_RE.finditer(doc.prose_text):
-    line_number, column = doc.offset_to_line_col(match.start())
-    findings.append(
-        _structural_finding(
-            doc,
-            line_number,
-            column,
-            'em-dash',
-            match.group(0),
-            'ASCII em-dash "---" must have spaces on both sides.',
-            'Add spaces around "---" or rephrase with punctuation.',
-        )
-    )
-  return tuple(findings)
+  return tuple(
+      _scan_prose_regex(
+          doc,
+          _UNSPACED_ASCII_EM_DASH_RE,
+          'em-dash',
+          'ASCII em-dash "---" must have spaces on both sides.',
+          'Add spaces around "---" or rephrase with punctuation.',
+          needle='---',
+      )
+  )
 
 
 def check_invisible_unicode(
@@ -279,7 +274,7 @@ def check_invisible_unicode(
   has_bom = doc.source_text.startswith('\ufeff')
   if has_bom:
     findings.append(
-        _structural_finding(
+        _finding(
             doc,
             1,
             1,
@@ -301,7 +296,7 @@ def check_invisible_unicode(
       continue
     codepoint_hex = f'U+{ord(char):04X}'
     findings.append(
-        _structural_finding(
+        _finding(
             doc,
             line_number,
             column,
@@ -318,36 +313,23 @@ def check_markdown_typography(
     doc: models.MaskedDocument,
 ) -> tuple[models.Finding, ...]:
   """Flags curly quotes, raw LaTeX commands/math, and decorative emojis."""
-  findings: list[models.Finding] = []
-  for match in _CURLY_QUOTE_RE.finditer(doc.prose_text):
-    line_number, column = doc.offset_to_line_col(match.start())
-    findings.append(
-        _structural_finding(
-            doc,
-            line_number,
-            column,
-            'typography',
-            match.group(0),
-            'Curly quotation mark found in prose.',
-            'Replace with a straight ASCII quote.',
-        )
-    )
-
-  if '\\' in doc.prose_text:
-    for match in _LATEX_CMD_RE.finditer(doc.prose_text):
-      line_number, column = doc.offset_to_line_col(match.start())
-      token = match.group(0)
-      findings.append(
-          _structural_finding(
-              doc,
-              line_number,
-              column,
-              'typography',
-              token,
-              f'Raw LaTeX command "{token}" found in prose.',
-              'Write the math symbol or phrase in plain prose.',
-          )
+  findings = _scan_prose_regex(
+      doc,
+      _CURLY_QUOTE_RE,
+      'typography',
+      'Curly quotation mark found in prose.',
+      'Replace with a straight ASCII quote.',
+  )
+  findings.extend(
+      _scan_prose_regex(
+          doc,
+          _LATEX_CMD_RE,
+          'typography',
+          'Raw LaTeX command "{token}" found in prose.',
+          'Write the math symbol or phrase in plain prose.',
+          needle='\\',
       )
+  )
 
   block_math_indices: list[int] = []
   has_dollars = '$$' in doc.prose_text
@@ -358,7 +340,7 @@ def check_markdown_typography(
       else:
         for match in _INLINE_DISPLAY_MATH_RE.finditer(line):
           findings.append(
-              _structural_finding(
+              _finding(
                   doc,
                   line_index + 1,
                   match.start() + 1,
@@ -372,10 +354,9 @@ def check_markdown_typography(
         doc.zones[line_index]
         & (models.LineZone.TABLE | models.CODE_OR_FRONTMATTER)
     ):
-      emoji_match = _LEAD_EMOJI_RE.match(line)
-      if emoji_match is not None:
+      if emoji_match := _LEAD_EMOJI_RE.match(line):
         findings.append(
-            _structural_finding(
+            _finding(
                 doc,
                 line_index + 1,
                 emoji_match.start(1) + 1,
@@ -390,7 +371,7 @@ def check_markdown_typography(
   for pair_index in range(0, len(block_math_indices) - 1, 2):
     math_line_index = block_math_indices[pair_index]
     findings.append(
-        _structural_finding(
+        _finding(
             doc,
             math_line_index + 1,
             doc.prose_lines[math_line_index].find('$$') + 1,
@@ -411,10 +392,8 @@ def _evaluate_bold_colon_list(
   """Evaluates one unordered list block for bold-colon wall violations."""
   if not items:
     return None
-  max_run = 0
-  current_run = 0
-  max_start = -1
-  run_start = -1
+  max_run = current_run = 0
+  max_start = run_start = -1
   bold_line_indices: list[int] = []
   for line_index, is_bold in items:
     if is_bold:
@@ -423,14 +402,13 @@ def _evaluate_bold_colon_list(
         run_start = line_index
       current_run += 1
       if current_run > max_run:
-        max_run = current_run
-        max_start = run_start
+        max_run, max_start = current_run, run_start
     else:
       current_run = 0
 
   total_items = len(items)
   if max_run >= cfg.error_consecutive:
-    return _structural_finding(
+    return _finding(
         doc,
         max_start + 1,
         1,
@@ -445,7 +423,7 @@ def _evaluate_bold_colon_list(
       and (len(bold_line_indices) / total_items) > cfg.warn_ratio
   ):
     first_bold = bold_line_indices[0]
-    return _structural_finding(
+    return _finding(
         doc,
         first_bold + 1,
         1,
@@ -460,16 +438,15 @@ def _evaluate_bold_colon_list(
 
 
 def _evaluate_whole_paragraph_bold(
-    doc: models.MaskedDocument,
-    paragraph: Sequence[int],
+    doc: models.MaskedDocument, paragraph: Sequence[int]
 ) -> models.Finding | None:
   """Flags a plain prose paragraph wrapped entirely in bold formatting."""
-  if not paragraph:
-    return None
-  if mask_blocks.starts_block(doc.uncommented_lines[paragraph[0]]):
+  if not paragraph or mask_blocks.starts_block(
+      doc.uncommented_lines[paragraph[0]]
+  ):
     return None
   last_index = paragraph[-1]
-  if last_index + 1 < len(doc.zones) and bool(
+  if last_index + 1 < len(doc.zones) and (
       doc.zones[last_index + 1] & models.LineZone.SETEXT_UNDERLINE
   ):
     return None
@@ -483,7 +460,7 @@ def _evaluate_whole_paragraph_bold(
         and marker not in joined[2:-2]
         and len(mask_blocks.WORD_RE.findall(joined[2:-2])) >= 3
     ):
-      return _structural_finding(
+      return _finding(
           doc,
           paragraph[0] + 1,
           1,
@@ -497,63 +474,47 @@ def _evaluate_whole_paragraph_bold(
 
 
 def check_bold_colon_wall(
-    doc: models.MaskedDocument,
-    cfg: models.BoldColonWallConfig,
+    doc: models.MaskedDocument, cfg: models.BoldColonWallConfig
 ) -> tuple[models.Finding, ...]:
   """Flags unordered `- **Label:**` walls and whole-paragraph bolding."""
   findings: list[models.Finding] = []
   line_count = len(doc.source_lines)
   current_list: list[tuple[int, bool]] = []
+  stop_blank_zones = models.LineZone.TOP_METADATA | models.LineZone.FENCE
 
   for line_index, line in enumerate(doc.uncommented_lines):
-    if doc.zones[line_index] & _WALL_SKIP:
-      finding = _evaluate_bold_colon_list(doc, current_list, cfg)
-      if finding is not None:
-        findings.append(finding)
-      current_list = []
-    elif mask_blocks.UNORDERED_ITEM_RE.match(line) is not None:
-      current_list.append(
-          (line_index, _BOLD_COLON_ITEM_RE.match(line) is not None)
-      )
-    elif not line.strip():
-      lookahead = mask_blocks.next_nonblank_index(
-          doc.uncommented_lines, line_index + 1
-      )
-      continues_list = (
-          lookahead < line_count
-          and not (
-              doc.zones[lookahead]
-              & (models.LineZone.TOP_METADATA | models.LineZone.FENCE)
-          )
-          and mask_blocks.UNORDERED_ITEM_RE.match(
-              doc.uncommented_lines[lookahead]
-          )
-          is not None
-      )
-      if not continues_list:
-        finding = _evaluate_bold_colon_list(doc, current_list, cfg)
-        if finding is not None:
-          findings.append(finding)
-        current_list = []
-    elif not (current_list and line.startswith((' ', '\t'))):
-      finding = _evaluate_bold_colon_list(doc, current_list, cfg)
-      if finding is not None:
+    if not (doc.zones[line_index] & _WALL_SKIP):
+      if mask_blocks.UNORDERED_ITEM_RE.match(line):
+        current_list.append((line_index, bool(_BOLD_COLON_ITEM_RE.match(line))))
+        continue
+      if not line.strip():
+        lookahead = mask_blocks.next_nonblank_index(
+            doc.uncommented_lines, line_index + 1
+        )
+        if (
+            lookahead < line_count
+            and not (doc.zones[lookahead] & stop_blank_zones)
+            and mask_blocks.UNORDERED_ITEM_RE.match(
+                doc.uncommented_lines[lookahead]
+            )
+        ):
+          continue
+      elif current_list and line.startswith((' ', '\t')):
+        continue
+    if current_list:
+      if finding := _evaluate_bold_colon_list(doc, current_list, cfg):
         findings.append(finding)
       current_list = []
 
-  trailing_finding = _evaluate_bold_colon_list(doc, current_list, cfg)
-  if trailing_finding is not None:
-    findings.append(trailing_finding)
+  if trailing := _evaluate_bold_colon_list(doc, current_list, cfg):
+    findings.append(trailing)
 
-  if not cfg.warn_whole_paragraph:
-    return tuple(findings)
-
-  for paragraph in mask_blocks.iter_prose_paragraphs(
-      doc, skip_zones=_WALL_SKIP
-  ):
-    para_finding = _evaluate_whole_paragraph_bold(doc, paragraph)
-    if para_finding is not None:
-      findings.append(para_finding)
+  if cfg.warn_whole_paragraph:
+    for paragraph in mask_blocks.iter_prose_paragraphs(
+        doc, skip_zones=_WALL_SKIP
+    ):
+      if para_finding := _evaluate_whole_paragraph_bold(doc, paragraph):
+        findings.append(para_finding)
   return tuple(findings)
 
 
@@ -572,10 +533,9 @@ def _extract_footnotes(doc: models.MaskedDocument) -> _FootnoteIndex:
   for line_index, zone in enumerate(doc.zones):
     if zone & models.CODE_OR_FRONTMATTER:
       continue
-    def_match = mask_blocks.FOOTNOTE_DEF_RE.match(
+    if def_match := mask_blocks.FOOTNOTE_DEF_RE.match(
         doc.uncommented_lines[line_index]
-    )
-    if def_match is not None:
+    ):
       definitions.setdefault(def_match.group(1), []).append(
           (line_index + 1, def_match.start(1) - 1)
       )
@@ -585,28 +545,35 @@ def _extract_footnotes(doc: models.MaskedDocument) -> _FootnoteIndex:
       all_references.setdefault(footnote_id, []).append(position)
       if not (zone & models.LineZone.FOOTNOTE):
         body_references.setdefault(footnote_id, []).append(position)
-  return _FootnoteIndex(
-      definitions=definitions,
-      body_references=body_references,
-      all_references=all_references,
-  )
+  return _FootnoteIndex(definitions, body_references, all_references)
 
 
-def _footnote_findings(
+def _emit_footnote_findings(
     doc: models.MaskedDocument,
-    footnote_id: str,
-    positions: Sequence[tuple[int, int]],
+    entries: Iterable[tuple[str, Sequence[tuple[int, int]]]],
     suffix: str,
-    message: str,
-    fix: str,
+    message_tmpl: str,
+    fix_tmpl: str,
 ) -> list[models.Finding]:
-  token = f'[^{footnote_id}]{suffix}'
-  return [
-      _structural_finding(
-          doc, line_number, column, 'footnote-integrity', token, message, fix
+  """Builds `'footnote-integrity'` findings for each `(id, positions)` item."""
+  findings: list[models.Finding] = []
+  for footnote_id, positions in entries:
+    token = f'[^{footnote_id}]{suffix}'
+    message = message_tmpl.format(id=footnote_id)
+    fix = fix_tmpl.format(id=footnote_id)
+    for line_number, column in positions:
+      findings.append(
+          _finding(
+              doc,
+              line_number,
+              column,
+              'footnote-integrity',
+              token,
+              message,
+              fix,
+          )
       )
-      for line_number, column in positions
-  ]
+  return findings
 
 
 def check_banned_footnotes(
@@ -614,32 +581,24 @@ def check_banned_footnotes(
 ) -> tuple[models.Finding, ...]:
   """Flags all Markdown footnote references and definitions on a surface."""
   index = _extract_footnotes(doc)
-  findings: list[models.Finding] = []
-  for footnote_id, positions in index.all_references.items():
-    findings.extend(
-        _footnote_findings(
-            doc,
-            footnote_id,
-            positions,
-            '',
-            f'Markdown footnote reference "[^{footnote_id}]" is not supported '
-            'on this surface.',
-            'Inline the note directly or move details into a section.',
-        )
-    )
-  for footnote_id, positions in index.definitions.items():
-    findings.extend(
-        _footnote_findings(
-            doc,
-            footnote_id,
-            positions,
-            ':',
-            f'Markdown footnote definition "[^{footnote_id}]:" is disallowed '
-            'on this surface.',
-            'Remove the footnote definition and inline the context.',
-        )
-    )
-  return tuple(findings)
+  return tuple(
+      _emit_footnote_findings(
+          doc,
+          index.all_references.items(),
+          '',
+          'Markdown footnote reference "[^{id}]" is not supported on this '
+          'surface.',
+          'Inline the note directly or move details into a section.',
+      )
+      + _emit_footnote_findings(
+          doc,
+          index.definitions.items(),
+          ':',
+          'Markdown footnote definition "[^{id}]:" is disallowed on this '
+          'surface.',
+          'Remove the footnote definition and inline the context.',
+      )
+  )
 
 
 def check_footnote_references(
@@ -647,79 +606,77 @@ def check_footnote_references(
 ) -> tuple[models.Finding, ...]:
   """Validates footnote uniqueness, definitions, and orphan references."""
   index = _extract_footnotes(doc)
-  findings: list[models.Finding] = []
-  for footnote_id, positions in index.body_references.items():
-    findings.extend(
-        _footnote_findings(
-            doc,
-            footnote_id,
-            positions[1:],
-            '',
-            f'Duplicate footnote reference "[^{footnote_id}]" in body.',
-            'Use a unique footnote ID or cite the point once.',
-        )
-    )
-  for footnote_id, positions in index.definitions.items():
-    findings.extend(
-        _footnote_findings(
-            doc,
-            footnote_id,
-            positions[1:],
-            ':',
-            f'Duplicate footnote definition "[^{footnote_id}]:".',
-            'Remove or merge the duplicate footnote definition.',
-        )
-    )
-  for footnote_id, positions in index.all_references.items():
-    if footnote_id not in index.definitions:
-      findings.extend(
-          _footnote_findings(
-              doc,
-              footnote_id,
-              positions,
-              '',
-              f'Footnote reference "[^{footnote_id}]" has no definition.',
-              f'Add a "[^{footnote_id}]:" definition or remove the reference.',
-          )
+  dup_refs = (
+      (footnote_id, positions[1:])
+      for footnote_id, positions in index.body_references.items()
+  )
+  dup_defs = (
+      (footnote_id, positions[1:])
+      for footnote_id, positions in index.definitions.items()
+  )
+  missing = (
+      (footnote_id, positions)
+      for footnote_id, positions in index.all_references.items()
+      if footnote_id not in index.definitions
+  )
+  orphans = (
+      (footnote_id, positions[:1])
+      for footnote_id, positions in index.definitions.items()
+      if footnote_id not in index.all_references
+  )
+  return tuple(
+      _emit_footnote_findings(
+          doc,
+          dup_refs,
+          '',
+          'Duplicate footnote reference "[^{id}]" in body.',
+          'Use a unique footnote ID or cite the point once.',
       )
-  for footnote_id, positions in index.definitions.items():
-    if footnote_id not in index.all_references:
-      findings.extend(
-          _footnote_findings(
-              doc,
-              footnote_id,
-              positions[:1],
-              ':',
-              f'Orphaned footnote definition "[^{footnote_id}]:" is never '
-              'cited.',
-              f'Reference "[^{footnote_id}]" in the document or delete it.',
-          )
+      + _emit_footnote_findings(
+          doc,
+          dup_defs,
+          ':',
+          'Duplicate footnote definition "[^{id}]:".',
+          'Remove or merge the duplicate footnote definition.',
       )
-  return tuple(findings)
+      + _emit_footnote_findings(
+          doc,
+          missing,
+          '',
+          'Footnote reference "[^{id}]" has no definition.',
+          'Add a "[^{id}]:" definition or remove the reference.',
+      )
+      + _emit_footnote_findings(
+          doc,
+          orphans,
+          ':',
+          'Orphaned footnote definition "[^{id}]:" is never cited.',
+          'Reference "[^{id}]" in the document or delete it.',
+      )
+  )
 
 
 def _check_summary_plain_text(
-    doc: models.MaskedDocument,
-    line_number: int,
-    column: int,
-    summary_text: str,
+    doc: models.MaskedDocument, line_index: int, uncommented: str
 ) -> models.Finding | None:
-  if _SUMMARY_FORBIDDEN_RE.search(summary_text) is None:
+  summary_match = _INLINE_SUMMARY_RE.search(uncommented)
+  if not summary_match or not _SUMMARY_FORBIDDEN_RE.search(
+      summary_match.group(1)
+  ):
     return None
-  return _structural_finding(
+  return _finding(
       doc,
-      line_number,
-      column,
+      line_index + 1,
+      summary_match.start(1) + 1,
       'details-layer',
-      summary_text[:40],
+      summary_match.group(1)[:40],
       '<summary> must be plain text without Markdown, HTML, or entities.',
       'Use plain words inside <summary>...</summary>.',
   )
 
 
 def check_details_layer(
-    doc: models.MaskedDocument,
-    cfg: models.DetailsLayerConfig,
+    doc: models.MaskedDocument, cfg: models.DetailsLayerConfig
 ) -> tuple[models.Finding, ...]:
   """Checks `<details>` spacing, `<summary>` plain text, and above-fold cap."""
   findings: list[models.Finding] = []
@@ -729,9 +686,9 @@ def check_details_layer(
     if doc.zones[line_index] & models.CODE_OR_FRONTMATTER:
       continue
     uncommented = doc.uncommented_lines[line_index]
-    if _DETAILS_INLINE_SUMMARY_RE.search(prose_line) is not None:
+    if _DETAILS_INLINE_SUMMARY_RE.search(prose_line):
       findings.append(
-          _structural_finding(
+          _finding(
               doc,
               line_index + 1,
               1,
@@ -742,36 +699,24 @@ def check_details_layer(
               'Put <details> and <summary> on their own lines with blanks.',
           )
       )
-      summary_match = _INLINE_SUMMARY_RE.search(uncommented)
-      if summary_match is not None:
-        summary_finding = _check_summary_plain_text(
-            doc,
-            line_index + 1,
-            summary_match.start(1) + 1,
-            summary_match.group(1),
-        )
-        if summary_finding is not None:
-          findings.append(summary_finding)
+      if summary_finding := _check_summary_plain_text(
+          doc, line_index, uncommented
+      ):
+        findings.append(summary_finding)
       continue
 
     stripped_prose = prose_line.strip()
     tag = ''
-    if mask_blocks.DETAILS_OPEN_RE.fullmatch(stripped_prose) is not None:
+    if mask_blocks.DETAILS_OPEN_RE.fullmatch(stripped_prose):
       tag = '<details>'
-    elif mask_blocks.DETAILS_CLOSE_RE.fullmatch(stripped_prose) is not None:
+    elif mask_blocks.DETAILS_CLOSE_RE.fullmatch(stripped_prose):
       tag = '</details>'
-    elif _INLINE_SUMMARY_RE.fullmatch(stripped_prose) is not None:
+    elif _INLINE_SUMMARY_RE.fullmatch(stripped_prose):
       tag = '<summary>'
-      summary_match = _INLINE_SUMMARY_RE.search(uncommented)
-      if summary_match is not None:
-        summary_finding = _check_summary_plain_text(
-            doc,
-            line_index + 1,
-            summary_match.start(1) + 1,
-            summary_match.group(1),
-        )
-        if summary_finding is not None:
-          findings.append(summary_finding)
+      if summary_finding := _check_summary_plain_text(
+          doc, line_index, uncommented
+      ):
+        findings.append(summary_finding)
 
     if tag:
       for side, neighbor_index in (
@@ -783,7 +728,7 @@ def check_details_layer(
             and doc.uncommented_lines[neighbor_index].strip()
         ):
           findings.append(
-              _structural_finding(
+              _finding(
                   doc,
                   line_index + 1,
                   1,
@@ -802,14 +747,14 @@ def check_details_layer(
     for line_index in paragraph:
       para_spans.extend(doc.spans_by_line.get(line_index, ()))
     if len(para_spans) > max_backticks:
-      excess_span = para_spans[max_backticks]
+      excess = para_spans[max_backticks]
       findings.append(
-          _structural_finding(
+          _finding(
               doc,
-              excess_span.line,
-              excess_span.col,
+              excess.line,
+              excess.col,
               'details-layer',
-              excess_span.content,
+              excess.content,
               f'Paragraph above <details> has {len(para_spans)} inline code '
               f'spans (max {max_backticks}).',
               'Use plain prose above <details> and move symbols inside.',

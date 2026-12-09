@@ -22,9 +22,7 @@ _TRAILING_URL_PUNCT = '.,?!:;*_~\'"\u201d\u2019'
 
 
 def _split_table_row(
-    line: str,
-    *,
-    allow_colon: bool = False,
+    line: str, *, allow_colon: bool = False
 ) -> list[tuple[str, int, int]] | None:
   """Splits a GFM pipe, pipe-less-edge, or colon-continuation table row."""
   left_indent = len(line) - len(line.lstrip())
@@ -32,16 +30,16 @@ def _split_table_row(
   if not content:
     return None
   if allow_colon and content.startswith(':') and content.endswith(':'):
-    delim = ':'
-    bounded = True
+    delim, bounded = ':', True
   elif '|' in content:
     delim = '|'
     bounded = content.startswith('|') and content.endswith('|')
   else:
     return None
 
-  col_offset = left_indent + (1 if content.startswith(delim) else 0)
-  inner = content[1 if content.startswith(delim) else 0 :]
+  has_lead = content.startswith(delim)
+  col_offset = left_indent + (1 if has_lead else 0)
+  inner = content[1 if has_lead else 0 :]
   if inner.endswith(delim):
     inner = inner[:-1]
   if not inner:
@@ -63,8 +61,7 @@ def _split_table_row(
 
 
 def _mask_table_dash_cells(
-    prose_line: str,
-    cells: Sequence[tuple[str, int, int]],
+    prose_line: str, cells: Sequence[tuple[str, int, int]]
 ) -> str:
   """Masks literal `'---'` placeholder cells inside a table row to spaces."""
   dash_spans = [
@@ -89,22 +86,20 @@ def _mask_setext_and_horizontal_rules(
   for line_index, line in enumerate(uncommented_lines):
     if zones[line_index] & models.CODE_OR_FRONTMATTER:
       continue
-    if _SETEXT_RE.match(line) is not None and line_index > 0:
+    if _SETEXT_RE.match(line) and line_index > 0:
       prev_line = uncommented_lines[line_index - 1]
       is_setext_title = (
           bool(prev_line.strip())
           and not (zones[line_index - 1] & models.NON_PROSE)
-          and not prev_line.lstrip().startswith('>')
           and '|' not in prev_line
-          and mask_blocks.ATX_HEADING_RE.match(prev_line) is None
-          and mask_blocks.LIST_ANY_ITEM_RE.match(prev_line) is None
-          and mask_blocks.HTML_BLOCK_TAG_RE.match(prev_line) is None
+          and not mask_blocks.starts_block(prev_line)
+          and not mask_blocks.HTML_BLOCK_TAG_RE.match(prev_line)
       )
       if is_setext_title:
         zones[line_index] |= models.LineZone.SETEXT_UNDERLINE
         prose_lines[line_index] = ' ' * len(line)
         continue
-    if _HR_RE.match(line) is not None:
+    if _HR_RE.match(line):
       zones[line_index] |= models.LineZone.HORIZONTAL_RULE
       prose_lines[line_index] = ' ' * len(line)
 
@@ -123,7 +118,7 @@ def _mask_and_mark_tables(
       continue
     sep_cells = _split_table_row(uncommented_lines[line_index])
     if sep_cells is None or not all(
-        _TABLE_SEP_CELL_RE.match(cell[0]) is not None for cell in sep_cells
+        _TABLE_SEP_CELL_RE.match(cell[0]) for cell in sep_cells
     ):
       line_index += 1
       continue
@@ -143,10 +138,10 @@ def _mask_and_mark_tables(
     while row_index < line_count:
       candidate = uncommented_lines[row_index]
       if (
-          bool(zones[row_index] & models.NON_PROSE)
+          (zones[row_index] & models.NON_PROSE)
           or not candidate.strip()
-          or mask_blocks.ATX_HEADING_RE.match(candidate) is not None
-          or mask_blocks.HTML_BLOCK_TAG_RE.match(candidate) is not None
+          or mask_blocks.ATX_HEADING_RE.match(candidate)
+          or mask_blocks.HTML_BLOCK_TAG_RE.match(candidate)
       ):
         break
       row_cells = _split_table_row(candidate, allow_colon=True)
@@ -161,7 +156,6 @@ def _mask_and_mark_tables(
 
 
 def _scan_unescaped_to(line: str, start: int, target: str) -> int:
-  """Scans forward from `start` until an unescaped `target` char or EOL."""
   pos = start
   line_len = len(line)
   while pos < line_len and line[pos] != target:
@@ -210,11 +204,8 @@ def _parse_link_dest(line: str, start: int) -> tuple[int, int, int] | None:
 
 
 def _in_sorted_ranges(
-    index: int,
-    range_starts: Sequence[int],
-    ranges: Sequence[tuple[int, int]],
+    index: int, range_starts: Sequence[int], ranges: Sequence[tuple[int, int]]
 ) -> bool:
-  """Returns True if `index` falls inside any half-open sorted range."""
   if not ranges:
     return False
   slot = bisect.bisect_right(range_starts, index) - 1
@@ -245,29 +236,24 @@ def _find_matching_open_bracket(
 
 
 def _extract_reference_link_def(
-    line_text: str,
-    line_number: int,
+    line_text: str, line_number: int
 ) -> models.LinkDestination | None:
   """Parses a Markdown reference link definition line if present."""
   if ']:' not in line_text or not line_text.lstrip().startswith('['):
     return None
   ref_match = mask_blocks.LINK_DEF_RE.match(line_text)
-  if ref_match is None:
+  if not ref_match:
     return None
   raw_dest = ref_match.group(2)
   is_angle = raw_dest.startswith('<')
+  url = raw_dest[1:-1] if is_angle else raw_dest
   return models.LinkDestination(
-      url=raw_dest[1:-1] if is_angle else raw_dest,
-      line=line_number,
-      col=ref_match.start(2) + (2 if is_angle else 1),
-      is_markdown_link=False,
+      url, line_number, ref_match.start(2) + (2 if is_angle else 1)
   )
 
 
 def _extract_inline_code_spans(
-    line_text: str,
-    prose_chars: list[str],
-    line_number: int,
+    line_text: str, prose_chars: list[str], line_number: int
 ) -> tuple[list[tuple[int, int]], list[models.CodeSpan]]:
   """Extracts and masks unescaped inline backtick spans on one line."""
   code_ranges: list[tuple[int, int]] = []
@@ -285,9 +271,7 @@ def _extract_inline_code_spans(
       code_ranges.append((pos, next_pos))
       spans.append(
           models.CodeSpan(
-              line=line_number,
-              col=pos + 1,
-              content=line_text[inner_start:inner_end],
+              line_number, pos + 1, line_text[inner_start:inner_end]
           )
       )
       prose_chars[pos:next_pos] = [' '] * (next_pos - pos)
@@ -302,9 +286,9 @@ def _mask_inline_links(
     line_number: int,
 ) -> list[models.LinkDestination]:
   """Masks inline `[text](url)` destinations on one line."""
-  dests: list[models.LinkDestination] = []
   if '](' not in line_text:
-    return dests
+    return []
+  dests: list[models.LinkDestination] = []
   code_starts = [start for start, _ in code_ranges]
   pos = 0
   limit = len(line_text) - 1
@@ -313,25 +297,18 @@ def _mask_inline_links(
         line_text[pos : pos + 2] == ']('
         and not _in_sorted_ranges(pos, code_starts, code_ranges)
         and not mask_blocks.is_escaped(line_text, pos)
+        and _find_matching_open_bracket(
+            line_text, pos, code_starts, code_ranges
+        )
+        is not None
     ):
-      open_bracket = _find_matching_open_bracket(
-          line_text, pos, code_starts, code_ranges
-      )
-      parsed = (
-          _parse_link_dest(line_text, pos + 2)
-          if open_bracket is not None
-          else None
-      )
+      parsed = _parse_link_dest(line_text, pos + 2)
       if parsed is not None:
         url_start, url_end, close_paren = parsed
-        url_text = line_text[url_start:url_end].strip()
-        if url_text:
+        if url_text := line_text[url_start:url_end].strip():
           dests.append(
               models.LinkDestination(
-                  url=url_text,
-                  line=line_number,
-                  col=url_start + 1,
-                  is_markdown_link=True,
+                  url_text, line_number, url_start + 1, is_markdown_link=True
               )
           )
         prose_chars[pos + 1 : close_paren + 1] = [' '] * (close_paren - pos)
@@ -342,9 +319,7 @@ def _mask_inline_links(
 
 
 def _mask_angle_and_bare_urls(
-    line_text: str,
-    prose_chars: list[str],
-    line_number: int,
+    line_text: str, prose_chars: list[str], line_number: int
 ) -> list[models.LinkDestination]:
   """Masks `<https://...>` angle autolinks and bare URLs on one line."""
   if 'http://' not in line_text and 'https://' not in line_text:
@@ -356,15 +331,12 @@ def _mask_angle_and_bare_urls(
     matched_angle = False
     for angle_match in _ANGLE_AUTOLINK_RE.finditer(prose_text):
       matched_angle = True
+      start_idx, end_idx = angle_match.start(), angle_match.end()
       dests.append(
           models.LinkDestination(
-              url=angle_match.group(0)[1:-1],
-              line=line_number,
-              col=angle_match.start() + 2,
-              is_markdown_link=False,
+              angle_match.group(0)[1:-1], line_number, start_idx + 2
           )
       )
-      start_idx, end_idx = angle_match.start(), angle_match.end()
       prose_chars[start_idx:end_idx] = [' '] * (end_idx - start_idx)
     if matched_angle:
       prose_text = ''.join(prose_chars)
@@ -383,14 +355,7 @@ def _mask_angle_and_bare_urls(
       continue
     start_idx = url_match.start()
     end_idx = start_idx + len(url)
-    dests.append(
-        models.LinkDestination(
-            url=url,
-            line=line_number,
-            col=start_idx + 1,
-            is_markdown_link=False,
-        )
-    )
+    dests.append(models.LinkDestination(url, line_number, start_idx + 1))
     prose_chars[start_idx:end_idx] = [' '] * (end_idx - start_idx)
   return dests
 
@@ -398,29 +363,18 @@ def _mask_angle_and_bare_urls(
 def mask_inline_structures(
     block: models.BlockMaskedDocument,
 ) -> models.InlineMaskedDocument:
-  """Runs Stage 3 inline masking (HR/setext, tables, ref defs, backticks, URLs).
-
-  Preserves exact per-line character lengths so character offsets remain
-  aligned across `source_lines`, `uncommented_lines`, and `prose_lines`.
-
-  Args:
-    block: Stage 2 block-masked document.
-
-  Returns:
-    Stage 3 `InlineMaskedDocument`.
-  """
+  """Runs Stage 3 inline masking while preserving per-line character lengths."""
   uncommented_lines = block.uncommented_lines
   prose_lines = list(uncommented_lines)
   zones = list(block.zones)
-
   _mask_setext_and_horizontal_rules(uncommented_lines, prose_lines, zones)
   _mask_and_mark_tables(uncommented_lines, prose_lines, zones)
 
   code_spans: list[models.CodeSpan] = []
   link_dests: list[models.LinkDestination] = []
   for line_index, line_text in enumerate(uncommented_lines):
-    if bool(zones[line_index] & models.NON_PROSE) or (
-        bool(zones[line_index] & models.LineZone.TABLE)
+    if (zones[line_index] & models.NON_PROSE) or (
+        (zones[line_index] & models.LineZone.TABLE)
         and not prose_lines[line_index].strip()
     ):
       continue
@@ -428,8 +382,7 @@ def mask_inline_structures(
     line_number = line_index + 1
     # Check reference link definitions before inline backticks so titles like
     # `[foo]: https://example.com "See `HTTP 403`"` do not emit phantom spans.
-    ref_link = _extract_reference_link_def(line_text, line_number)
-    if ref_link is not None:
+    if ref_link := _extract_reference_link_def(line_text, line_number):
       link_dests.append(ref_link)
       prose_lines[line_index] = ' ' * len(line_text)
       continue
@@ -478,8 +431,7 @@ def _index_spans_by_line(
 
 
 def mask_markdown(
-    source_text: str,
-    filename: str = '<stdin>',
+    source_text: str, filename: str = '<stdin>'
 ) -> models.MaskedDocument:
   """Parses and masks a Markdown document into length-preserving views.
 
@@ -519,25 +471,16 @@ def mask_markdown(
 
 
 def mask_org(
-    source_text: str,
-    filename: str = '<stdin>',
+    source_text: str, filename: str = '<stdin>'
 ) -> models.MaskedDocument:
-  """Parses and masks an Org-mode document (masks SRC/EXAMPLE blocks only).
-
-  Args:
-    source_text: Raw Org-mode document text.
-    filename: Logical filename or `'<stdin>'`.
-
-  Returns:
-    Immutable `MaskedDocument` with SRC/EXAMPLE blocks masked to spaces.
-  """
+  """Parses and masks an Org-mode document (masks SRC/EXAMPLE blocks only)."""
   source = mask_blocks.build_source_document(source_text, filename)
   masked_lines: list[str] = []
   zones: list[models.LineZone] = []
   in_block = False
   for line in source.source_lines:
     block_match = _ORG_BLOCK_RE.match(line)
-    kind = block_match.group(1).upper() if block_match is not None else ''
+    kind = block_match.group(1).upper() if block_match else ''
     if not in_block and kind == 'BEGIN':
       in_block = True
       is_fence = True
