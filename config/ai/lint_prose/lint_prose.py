@@ -1,4 +1,4 @@
-#!/usr/bin/env -S python3 -S -B
+#!/usr/bin/env python3
 """Composable personal prose linter with structural, safety, and Vale checks.
 
 Pure Python standard library module that runs directly as a CLI, imports
@@ -19,7 +19,15 @@ from typing import Any, Literal, NamedTuple
 SCHEMA_VERSION = '1'
 SUPPORTED_PROFILES: frozenset[str] = frozenset({'human-doc', 'cl-desc', 'bug'})
 DEFAULT_VALE_TIMEOUT_S = 5.0
-_BASE_DIR = os.path.dirname(os.path.realpath(__file__))
+def _resolve_base_dir() -> str:
+  """Returns the directory containing `profiles.json`, supporting symlinks."""
+  local_dir = os.path.dirname(os.path.abspath(__file__))
+  if os.path.isfile(os.path.join(local_dir, 'profiles.json')):
+    return local_dir
+  return os.path.dirname(os.path.realpath(__file__))
+
+
+_BASE_DIR = _resolve_base_dir()
 _OVERLAY_ENV_VAR = 'LINT_PROSE_OVERLAY_DIR'
 _VALE_ENV_STRIP: frozenset[str] = frozenset(
     {'VALE_CONFIG_PATH', 'VALE_STYLES_PATH'}
@@ -879,6 +887,7 @@ def _split_sentence_spans(text: str) -> list[tuple[int, int]]:
 
 
 def _is_emoji_zwj(line: str, idx: int) -> bool:
+  """Returns True when a zero-width joiner sits between emoji codepoints."""
   def is_emoji(ch: str) -> bool:
     cp = ord(ch)
     return (
@@ -927,12 +936,13 @@ def _check_backtick_density(
     if rate > warn_rate:
       is_err = rate > error_rate
       limit = f'max {error_rate:.1f}' if is_err else f'warn >{warn_rate:.1f}'
-      fix = (
-          'Refer to concepts by plain role names and move symbol lists to a '
-          'table, footnote, or appendix.'
-          if is_err
-          else 'Replace routine backticked names with plain prose roles.'
-      )
+      if is_err:
+        fix = (
+            'Refer to concepts by plain role names and move symbol lists to a '
+            'table, footnote, or appendix.'
+        )
+      else:
+        fix = 'Replace routine backticked names with plain prose roles.'
       out.add(
           body_spans[0].line, body_spans[0].col, 'backtick-density',
           f'{rate:.2f}/100w',
@@ -1365,21 +1375,22 @@ def _check_details_layer(
 def _collect_cl_list(
     config: Mapping[str, Any], profile_cfg: Mapping[str, Any], key: str
 ) -> tuple[str, ...]:
+  """Collects deduplicated string values for a CL-hygiene list setting."""
   cl_cfg = profile_cfg.get('cl_hygiene', {})
   sources = (
       config.get(key, ()),
       profile_cfg.get(key, ()),
       cl_cfg.get(key, ()) if isinstance(cl_cfg, Mapping) else (),
   )
-  return tuple(
-      dict.fromkeys(
-          str(item)
-          for src in sources
-          if isinstance(src, Sequence) and not isinstance(src, str)
-          for item in src
-          if str(item)
-      )
-  )
+  seen: dict[str, None] = {}
+  for src in sources:
+    if not isinstance(src, Sequence) or isinstance(src, str):
+      continue
+    for item in src:
+      text = str(item)
+      if text:
+        seen[text] = None
+  return tuple(seen)
 
 
 def _cl_footer_sets(
@@ -1529,6 +1540,7 @@ def _check_cl_hygiene(
 
 
 def _build_scoped_text(doc: _MaskedDoc, scope: str) -> str:
+  """Builds line-aligned text masked to the requested pattern scope."""
   if scope == 'raw':
     return '\n'.join(doc.raw_lines)
   lines = (
@@ -1909,6 +1921,7 @@ def _prepare_config(
 def _lint_one(
     text: str, filename: str, ctx: _RunConfig
 ) -> tuple[list[Finding], list[str], dict[str, str]]:
+  """Runs structural checks and optional Vale checks on a single document."""
   is_org = filename.lower().endswith('.org')
   doc = _mask_org(text) if is_org else _mask_markdown(text)
   backends = ['structural']
@@ -1931,6 +1944,7 @@ def _make_result(
     ctx: _RunConfig, findings: Sequence[Finding],
     backends: Sequence[str], skipped: Mapping[str, str],
 ) -> LintResult:
+  """Sorts findings and builds an immutable `LintResult`."""
   sorted_f = tuple(
       sorted(
           findings,
