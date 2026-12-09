@@ -72,6 +72,9 @@ if [ "${profile:-personal}" != "work" ]; then
   safe_link "${DOTFILES_DIR}/config/ai/rules" "$HOME/.gemini/config/rules"
   safe_link "${DOTFILES_DIR}/gemini/GEMINI.md" "$HOME/.gemini/GEMINI.md"
 
+  mkdir -p "$HOME/.local/bin"
+  safe_link "${DOTFILES_DIR}/config/ai/lint_prose/lint_prose.py" "$HOME/.local/bin/lint_prose"
+
   mkdir -p "$HOME/.gemini/skills"
   for skill_dir in "${DOTFILES_DIR}/config/ai/skills"/*/; do
     [ -d "$skill_dir" ] || continue
