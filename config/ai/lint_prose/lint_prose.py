@@ -1630,7 +1630,7 @@ def _check_shortlink_collisions(
   pattern = re.compile(
       r'(?<![/\w.])(?:'
       + '|'.join(cleaned)
-      + r')/(?:[A-Za-z0-9._-]+/[A-Za-z0-9._/-]*|'
+      + r')/(?:[A-Za-z0-9._-]+/(?:[A-Za-z0-9._/-]*[A-Za-z0-9_/-])?|'
       r'[A-Za-z0-9._-]+\.[A-Za-z0-9]+)'
   )
   for idx, line in enumerate(doc.prose_lines):
