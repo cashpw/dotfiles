@@ -81,6 +81,7 @@ echo "=== 6. Secret-hook test suite ==="
 bash "$DOTFILES_DIR/scripts/tests/check_secrets_test.sh"
 
 echo "=== 7. Python test suite ==="
+PYTHONPATH="$DOTFILES_DIR/config/ai" python3 -B -m unittest lint_prose.core_test
 python3 -B -m unittest discover -s "$DOTFILES_DIR/scripts/tests" -p '*_test.py'
 
 echo "All checks passed."
