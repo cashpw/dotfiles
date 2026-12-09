@@ -19,6 +19,8 @@ from typing import Any, Literal, NamedTuple
 SCHEMA_VERSION = '1'
 SUPPORTED_PROFILES: frozenset[str] = frozenset({'human-doc', 'cl-desc', 'bug'})
 DEFAULT_VALE_TIMEOUT_S = 5.0
+
+
 def _resolve_base_dir() -> str:
   """Returns the directory containing `profiles.json`, supporting symlinks."""
   local_dir = os.path.dirname(os.path.abspath(__file__))
