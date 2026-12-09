@@ -1,0 +1,10 @@
+extends: existence
+message: "Cite a concrete source instead of vague attribution '%s'."
+level: warning
+ignorecase: true
+tokens:
+  - '(?:industry )?experts (?:argue|say|suggest|note|believe)'
+  - 'industry experts(?! (?:argue|say|suggest|note|believe)\b)'
+  - 'observers (?:have )?not(?:e|ed)'
+  - 'some critics (?:suggest|argue|claim)'
+  - 'it is widely (?:recognized|believed|accepted)'

@@ -19,6 +19,7 @@ BASH_SCRIPTS=(
   "$DOTFILES_DIR/scripts/tests/check_secrets_test.sh"
   "$DOTFILES_DIR/scripts/blog-export"
   "$DOTFILES_DIR/scripts/config/setup_env.sh"
+  "$DOTFILES_DIR/scripts/config/install_vale.sh"
   "$DOTFILES_DIR/scripts/config/install_voxtype.sh"
   "$DOTFILES_DIR/scripts/disk/disk-usage-alert.sh"
   "$DOTFILES_DIR/scripts/mail/sync_cashbweaver_gmail_email.sh"

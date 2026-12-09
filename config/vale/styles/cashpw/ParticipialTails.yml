@@ -1,0 +1,7 @@
+extends: existence
+message: "Cut or rewrite superficial participial tail '%s'."
+level: warning
+ignorecase: true
+nonword: true
+tokens:
+  - ', (?:thereby |thus )?(?:highlighting|underscoring|showcasing|symbolizing|emphasizing|fostering|paving the way|testifying to|reflecting (?:a )?broader)\b'

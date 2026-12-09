@@ -1,0 +1,6 @@
+extends: existence
+message: "Use a direct verb instead of nominalization '%s'."
+level: warning
+ignorecase: true
+tokens:
+  - '(?:perform(?:s|ed|ing)?|conduct(?:s|ed|ing)?|carr(?:y|ies|ied|ying) out|undertak(?:e|es|ing)|undertook|undertaken) (?:a|an|the) [a-z]+(?:tion|sion|ment|ance|ence|ysis)'

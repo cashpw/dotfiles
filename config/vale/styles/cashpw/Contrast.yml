@@ -1,0 +1,11 @@
+extends: existence
+message: "Rewrite negative-contrast reframe '%s' directly."
+level: warning
+scope: sentence
+ignorecase: true
+tokens:
+  - 'it(?:''s| is) not (?:just|merely|simply|about) [^.;!?]{1,60}[;,] it(?:''s| is)'
+  - 'not just an? \w+[^.;!?]{0,40}[;,] (?:it(?:''s| is)|but) an?'
+  - 'less about [^.;!?]{1,50} and more about'
+  - '(?:this|that) isn''t (?:just |merely )?[^.;!?]{1,50}[;,] (?:(?:this|that) is|it(?:''s| is))'
+  - 'not (?:just|merely) [^.;!?]{1,40}[;,] it(?:''s| is)'

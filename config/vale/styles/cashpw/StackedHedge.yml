@@ -1,0 +1,14 @@
+extends: existence
+message: "Cut stacked hedge '%s'; keep one modal or state the bound directly."
+level: warning
+ignorecase: true
+tokens:
+  - could potentially
+  - could possibly
+  - may possibly
+  - may potentially
+  - might possibly
+  - might potentially
+  - might conceivably
+  - might arguably
+  - would potentially

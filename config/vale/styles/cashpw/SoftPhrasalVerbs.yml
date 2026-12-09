@@ -1,0 +1,13 @@
+extends: substitution
+message: "Use '%s' instead of '%s'."
+level: warning
+ignorecase: true
+swap:
+  'spin(?:s|ning)? up|spun up': start|create
+  'reach(?:es|ed|ing)? out': contact|ask
+  'div(?:e|es|ed|ing) into|dove into': examine|inspect
+  'kick(?:s|ed|ing)? off': start|begin
+  'circl(?:e|es|ed|ing) back': follow up|return
+  'touch(?:es|ed|ing)? base': check in|meet
+  'boil(?:s|ed|ing)? the ocean': scope down
+  'punt(?:s|ed|ing)?': defer|postpone

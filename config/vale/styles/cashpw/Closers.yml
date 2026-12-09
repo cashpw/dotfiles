@@ -1,0 +1,10 @@
+extends: existence
+message: "Cut dramatic closer '%s'."
+level: warning
+ignorecase: true
+nonword: true
+tokens:
+  - '\bFull stop\.'
+  - '\bThat distinction matters\.'
+  - '\bThat(?:''s| is) the real win\.'
+  - '\bHere(?:''s| is) the catch:'

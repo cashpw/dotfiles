@@ -1,0 +1,53 @@
+extends: substitution
+message: "Consider '%s' instead of '%s'."
+level: warning
+ignorecase: true
+swap:
+  '(?<!high-|low-)leverag(?:e|es|ed|ing)': use
+  'utiliz(?:e|es|ed|ing)': use
+  'streamlin(?:e|es|ed|ing)': simplify
+  'robust': reliable|resilient
+  'seamless(?:ly)?': smooth|without extra steps
+  'delv(?:e|es|ed|ing)(?: into)?': inspect|examine
+  'foster(?:s|ed)?': build|encourage
+  '(?<!, )(?<!, thereby )(?<!, thus )fostering': building|encouraging
+  'holistic(?:ally)?': complete|end-to-end
+  'spearhead(?:s|ed|ing)?': lead
+  'empower(?:s|ed|ing)?': let|enable
+  'synerg(?:y|ies|ize|istic)': combined effect
+  'groundbreaking': new
+  'game[- ]chang(?:er|ing)': major shift
+  'cutting[- ]edge': modern|new
+  'paradigm shift': major change
+  '(?:evolving|shifting|regulatory|broader|competitive) landscape': current state
+  'harness(?:es|ed|ing)? the power of': use
+  '(?<!serves as a )(?<!serve as a )(?<!served as a )beacon of': example of
+  'a (?:crucial|pivotal|vital) role': a specific role
+  '(?:lasting|enduring) legacy': long-term effect
+  'reflects? (?:a )?broader': points to
+  '(?:rich )?tapestry of': mix of
+  'rich tapestry': mix
+  '(?<!serves as a )(?<!serve as a )(?<!served as a )testament to': evidence of
+  'underscores? the importance of': shows
+  'unlock(?:s|ed|ing)? the (?:power|potential|value) of': enable|use
+  'navigate the complexities of': handle
+  'in order to': to
+  'due to the fact that': because
+  'in the event that': if
+  'for the purpose of': to|for
+  'at this point in time': now
+  'with (?:regard|respect) to': about|for
+  'in terms of': for|in
+  'at the end of the day': ultimately
+  'clear and unambiguous': clear
+  'each and every': every
+  'first and foremost': first
+  'full and complete': complete
+  'basic fundamentals': fundamentals
+  'future plans': plans
+  'past history': history
+  'end result': result
+  'it is important to note that': cutting this phrase
+  'it should be noted that': cutting this phrase
+  'it is worth noting that': cutting this phrase
+  'needless to say': cutting this phrase

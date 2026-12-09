@@ -1166,6 +1166,31 @@
       }
     },
     {
+      "id": "vale",
+      "binary": [
+        "vale"
+      ],
+      "description": "`vale` is a syntax-aware prose linter configured with custom YAML style rules.",
+      "doc": [
+        "# vale",
+        "",
+        "`vale` is a syntax-aware prose linter configured with custom YAML style rules.",
+        "",
+        "## Installation",
+        "",
+        "*   **Dotfiles Installation Script**:",
+        "    Run the repo script to install the pinned Linux release binary to `~/.local/bin/vale`:",
+        "    ```bash",
+        "    bash scripts/config/install_vale.sh",
+        "    ```"
+      ],
+      "packages": {},
+      "preferred_sources": [
+        "custom"
+      ],
+      "custom_install": "bash scripts/config/install_vale.sh"
+    },
+    {
       "id": "vlc",
       "binary": [
         "vlc"

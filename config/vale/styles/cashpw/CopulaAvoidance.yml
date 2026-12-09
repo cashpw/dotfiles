@@ -1,0 +1,9 @@
+extends: existence
+message: "Use a plain verb ('is', 'has', 'acts as') instead of '%s'."
+level: warning
+ignorecase: true
+tokens:
+  - 'serves? as an? (?:testament|reminder|catalyst|cornerstone|beacon|bridge|hub)'
+  - 'stands? as an?'
+  - 'boasts? an?'
+  - 'constitutes? an? (?:major|key|pivotal|significant)'
