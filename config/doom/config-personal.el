@@ -820,7 +820,9 @@ Reference: https://emacs.stackexchange.com/a/24658/37010"
     :n "D" #'toggle-debug-on-error)
    :desc "Diff Highlights"
    :n "D" #'diff-hl-mode
-   :n "k" #'clm/toggle-command-log-buffer)))
+   :n "k" #'clm/toggle-command-log-buffer
+   :desc "Tufte mode"
+   :n "t" #'org-tufte-mode)))
 
 (map!
  ;; Keep in alphabetical order.
@@ -3717,6 +3719,10 @@ The hierarchy is represented by '>'. For example, the input
   :config
   ;; (set-face-attribute 'org-modern-horizontal-rule nil :strike-through "gray70")
   (global-org-modern-mode))
+
+(use-package! org-tufte-mode
+  :load-path (lambda () (file-name-concat cashpw/path--proj-dir "org-tufte-mode"))
+  :commands (org-tufte-mode org-tufte-refresh))
 
 (after! org
   (defun cashpw/org--enable-insert-in-note-buffer ()
