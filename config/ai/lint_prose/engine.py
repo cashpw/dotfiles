@@ -156,6 +156,7 @@ def _run_structural(
     safety_only: bool,
     cl_footer_spans: models.ClFooterSpans | None = None,
     require_footers: bool = True,
+    glossary_terms: Sequence[str] = (),
 ) -> tuple[models.Finding, ...]:
   """Runs structural, pattern, and CL checks on a masked document."""
   pattern_rules = (
@@ -238,6 +239,21 @@ def _run_structural(
     findings.extend(
         rules_structure.check_details_layer(doc, profile_config.details_layer)
     )
+  if profile_config.acronyms.enabled:
+    from . import rules_acronyms  # pylint: disable=g-import-not-at-top
+
+    known_acronyms = compiled_config.known_acronyms
+    if glossary_terms:
+      known_acronyms = known_acronyms | config_loader.extract_known_acronyms(
+          glossary_terms
+      )
+    findings.extend(
+        rules_acronyms.check_unexpanded_acronyms(
+            doc,
+            profile_config.acronyms,
+            known_acronyms=known_acronyms,
+        )
+    )
   if cl_cfg.enabled:
     # Deferred so non-CL profiles skip importing CL hygiene rules.
     from . import rules_cl  # pylint: disable=g-import-not-at-top
@@ -260,6 +276,7 @@ def lint_document(
     profile: str = 'human-doc',
     safety_only: bool = False,
     require_footers: bool = True,
+    glossary_terms: Sequence[str] = (),
 ) -> tuple[models.Finding, ...]:
   """Runs pure in-process structural and safety checks on a masked document.
 
@@ -272,6 +289,7 @@ def lint_document(
       `require_footers=False`).
     require_footers: When False, skips required final footer tag checks on
       `'cl-desc'`, including when `safety_only=True`.
+    glossary_terms: Optional extra glossary terms honored by acronym checks.
 
   Returns:
     Tuple of non-suppressed structural findings.
@@ -283,6 +301,7 @@ def lint_document(
       profile=validated_profile,
       safety_only=safety_only,
       require_footers=require_footers,
+      glossary_terms=glossary_terms,
   )
 
 
@@ -381,6 +400,7 @@ def _resolve_lint_config(
     config: models.CompiledConfig | None,
     overlay_dir: str | None,
     needs_vale: bool,
+    safety_only: bool = False,
 ) -> tuple[models.CompiledConfig, str, str | None]:
   """Resolves active `CompiledConfig`, base directory, and overlay directory."""
   if config is not None:
@@ -393,7 +413,7 @@ def _resolve_lint_config(
     if needs_vale and not base_dir:
       base_dir = config_loader.resolve_base_dir()
     return (config, base_dir, config.overlay_dir)
-  compiled = config_loader.load_config(overlay_dir)
+  compiled = config_loader.load_config(overlay_dir, load_vocab=not safety_only)
   return (compiled, compiled.base_dir, compiled.overlay_dir)
 
 
@@ -485,17 +505,23 @@ def _lint_sources(
   parsed_disabled = config_loader.parse_disabled_rules(disabled_rules)
   disabled_lower = frozenset(rule.lower() for rule in parsed_disabled)
   needs_vale = use_vale and not safety_only
-  load_user_glossary = needs_vale and use_user_glossary
+  compiled, base_dir, resolved_overlay = _resolve_lint_config(
+      config=config,
+      overlay_dir=overlay_dir,
+      needs_vale=needs_vale,
+      safety_only=safety_only,
+  )
+  profile_config = compiled.profiles[validated_profile]
+  needs_glossary = needs_vale or (
+      not safety_only and profile_config.acronyms.enabled
+  )
+  load_user_glossary = needs_glossary and use_user_glossary
   if glossary or load_user_glossary:
     glossary_terms = config_loader.load_glossary_terms(
         glossary, use_user_glossary=load_user_glossary
     )
   else:
     glossary_terms = ()
-  compiled, base_dir, resolved_overlay = _resolve_lint_config(
-      config=config, overlay_dir=overlay_dir, needs_vale=needs_vale
-  )
-  profile_config = compiled.profiles[validated_profile]
   prepared_docs: list[
       tuple[models.MaskedDocument, models.ClFooterSpans | None]
   ] = []
@@ -522,6 +548,7 @@ def _lint_sources(
             safety_only=safety_only,
             cl_footer_spans=cl_spans,
             require_footers=require_footers,
+            glossary_terms=glossary_terms,
         )
     )
     prepared_docs.append((doc, cl_spans))
@@ -622,9 +649,10 @@ def lint_text(
     style_as_info: When True, downgrades advisory voice and style findings to
       `'info'` while keeping safety, leak, and broken-rendering syntax errors at
       `'error'`.
-    use_user_glossary: When True with `use_vale=True` and `safety_only=False`,
-      auto-loads `~/.config/lint_prose/glossary.txt` (or
-      `LINT_PROSE_GLOSSARY_PATH`) if present.
+    use_user_glossary: When True with `safety_only=False` and either
+      `use_vale=True` or acronym checks enabled for the profile, auto-loads
+      `~/.config/lint_prose/glossary.txt` (or `LINT_PROSE_GLOSSARY_PATH`) if
+      present.
 
   Returns:
     Aggregated immutable `LintResult`.
@@ -707,9 +735,10 @@ def lint_files(
     style_as_info: When True, downgrades advisory voice and style findings to
       `'info'` while keeping safety, leak, and broken-rendering syntax errors at
       `'error'`.
-    use_user_glossary: When True with `use_vale=True` and `safety_only=False`,
-      auto-loads `~/.config/lint_prose/glossary.txt` (or
-      `LINT_PROSE_GLOSSARY_PATH`) if present.
+    use_user_glossary: When True with `safety_only=False` and either
+      `use_vale=True` or acronym checks enabled for the profile, auto-loads
+      `~/.config/lint_prose/glossary.txt` (or `LINT_PROSE_GLOSSARY_PATH`) if
+      present.
 
   Returns:
     Aggregated immutable `LintResult` across all inputs.

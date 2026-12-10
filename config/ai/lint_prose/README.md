@@ -28,7 +28,8 @@ and records the skipped backend in JSON metadata.
 | `mask_inline.py` | Inline Markdown masker (code spans, links, tables, URLs), email and commit pre-maskers, and shared masking helpers. |
 | `mask_org.py` | Length-preserving Org-mode masker (drawers, blocks, `:noexport:`, tables, links, citations, and verbatim spans). |
 | `rules_patterns.py` | Configurable safety, channel-fence, dismissive-triage, shortlink-collision, and backticked-prose checks. |
-| `rules_structure.py` | Structural prose checks (code-span density, typography, bold-colon walls, footnotes, and details layering). |
+| `rules_structure.py` | Structural prose checks (code-span density, typography, bold-colon walls, footnotes, details layering, and document stats). |
+| `rules_acronyms.py` | Unexpanded acronym and reverse-definition (`ACR (Full Name)`) checks honoring known acronyms, overlay vocabularies, and glossaries. |
 | `rules_cl.py` | Commit and changelist hygiene (subject length, banned section headers, and footer tag placement). |
 | `vale.py` | Ephemeral `.vale.ini` staging, `--no-global` subprocess execution, and JSON output parsing. |
 | `engine.py` | Syntax resolution, rule composition root, Vale input blanking, and text or JSON formatters. |

@@ -389,6 +389,24 @@ class ClHygieneConfig:
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
+class AcronymsConfig:
+  """Settings for unexpanded-acronym and reverse-definition checks.
+
+  Attributes:
+    enabled: Whether acronym expansion checks run on this profile.
+    min_count: Minimum occurrences required before flagging an unexpanded
+      acronym (default 1 flags single-use unexpanded acronyms too, reported once
+      at the first occurrence).
+    skip_details: Whether to skip `<details>` fold interiors when checking
+      acronyms (enabled on `bug`).
+  """
+
+  enabled: bool = False
+  min_count: int = 1
+  skip_details: bool = False
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
 class ProfileConfig:
   """Compiled per-profile structural and Vale rule configuration."""
 
@@ -397,6 +415,7 @@ class ProfileConfig:
   footnote_integrity: FootnoteIntegrityConfig = FootnoteIntegrityConfig()
   details_layer: DetailsLayerConfig = DetailsLayerConfig()
   cl_hygiene: ClHygieneConfig = ClHygieneConfig()
+  acronyms: AcronymsConfig = AcronymsConfig()
   vale_disabled_rules: tuple[str, ...] = ()
 
 
@@ -472,6 +491,8 @@ class CompiledConfig:
       or empty string for in-memory parsed configs.
     overlay_dir: Resolved overlay directory path when loaded from disk, or None
       when no overlay directory is active.
+    known_acronyms: Uppercase acronyms accepted without expansion from base
+      config, overlay config, and overlay Vale `accept.txt` vocabularies.
   """
 
   version: str
@@ -482,3 +503,4 @@ class CompiledConfig:
   shortlink_collisions: ShortlinkCollisionConfig | None
   base_dir: str = ''
   overlay_dir: str | None = None
+  known_acronyms: frozenset[str] = frozenset()

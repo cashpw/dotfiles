@@ -516,6 +516,43 @@ class HostValeCanaryTest(unittest.TestCase):
     self.assertTrue(any(f.rule == 'cashpw.Slop' for f in soft.findings))
     self.assertTrue(all(f.severity == 'info' for f in soft.findings))
 
+  def test_vale_pos_harness_verb_and_passive_voice_precision(self):
+    clean_doc = (
+        'Run the test harness before upload.\n'
+        'The fuzz harness caught two crashes.\n'
+        'The feature is enabled by default.\n'
+        'This flag is required for rollout.\n'
+        'The cache is configured per cell.\n'
+    )
+    clean_res = lint_prose.lint_text(
+        clean_doc, use_vale=True, use_user_glossary=False
+    )
+    self.assertIn('vale', clean_res.backends)
+    self.assertEqual(clean_res.findings, (), msg=str(clean_res.findings))
+
+    noisy_doc = (
+        'We harness new caches to scale.\n'
+        'By harnessing the power of caching, latency drops.\n'
+        'The service was deployed by the team.\n'
+        'Requests were routed to a fallback.\n'
+        'Compute LAP once without defining it.\n'
+    )
+    noisy_res = lint_prose.lint_text(
+        noisy_doc, use_vale=True, use_user_glossary=False
+    )
+    self.assertIn('vale', noisy_res.backends)
+    rules_by_line = {}
+    for finding in noisy_res.findings:
+      rules_by_line.setdefault(finding.line, []).append(
+          (finding.rule, finding.severity)
+      )
+    self.assertEqual(rules_by_line[1], [('cashpw.HarnessVerb', 'warning')])
+    self.assertEqual(rules_by_line[2], [('cashpw.HarnessVerb', 'warning')])
+    self.assertEqual(rules_by_line[3], [('cashpw.PassiveVoice', 'info')])
+    self.assertEqual(rules_by_line[4], [('cashpw.PassiveVoice', 'info')])
+    # Python owns acronyms; cashpw.Acronyms stays disabled in Vale to avoid dupes.
+    self.assertEqual(rules_by_line[5], [('unexpanded-acronym', 'warning')])
+
 
 if __name__ == '__main__':
   unittest.main()

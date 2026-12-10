@@ -434,6 +434,7 @@ def _parse_profile_config(
   footnote = _as_mapping(profile_data.get('footnote_integrity'))
   details = _as_mapping(profile_data.get('details_layer'))
   cl_data = _as_mapping(profile_data.get('cl_hygiene'))
+  acronyms = _as_mapping(profile_data.get('acronyms'))
   banned_headers = frozenset(
       stripped
       for item in _as_sequence(cl_data.get('banned_headers'))
@@ -474,6 +475,11 @@ def _parse_profile_config(
           required_final_footer_tags=_collect_cl_strings(
               merged, profile_data, cl_data, 'required_final_footer_tags'
           ),
+      ),
+      acronyms=models.AcronymsConfig(
+          enabled=_get_bool(acronyms, 'enabled', False),
+          min_count=max(1, _get_int(acronyms, 'min_count', 1)),
+          skip_details=_get_bool(acronyms, 'skip_details', False),
       ),
       vale_disabled_rules=_dedupe_strings(
           _as_sequence(profile_data.get('vale_disabled_rules'))
@@ -633,12 +639,78 @@ def _parse_shortlink_config(
   )
 
 
+def extract_known_acronyms(
+    raw_entries: Iterable[object],
+) -> frozenset[str]:
+  """Extracts uppercase ASCII acronym stems from config or vocabulary lines."""
+  acronyms: set[str] = set()
+  for item in raw_entries:
+    token = str(item).strip()
+    if not token:
+      continue
+    stem = token[:-1] if len(token) > 3 and token.endswith('s') else token
+    if len(stem) >= 3 and stem.isupper() and stem.isascii() and stem.isalpha():
+      acronyms.add(stem)
+  return frozenset(acronyms)
+
+
+def discover_overlay_vocab_dirs(
+    overlay_dir: str | None,
+) -> tuple[tuple[str, str], ...]:
+  """Discovers active overlay Vale vocabulary `(name, real_dir)` pairs.
+
+  Checks `<overlay_dir>/vale_styles/{vocab,Vocab}` in order. Direct
+  `accept.txt` or `reject.txt` files register under `'work'`, followed by
+  sorted subdirectories by entry name. Duplicate names keep the first match so
+  Python acronym loading and Vale vocabulary staging agree.
+
+  Args:
+    overlay_dir: Resolved overlay directory path, or None.
+
+  Returns:
+    Tuple of `(vocab_name, real_directory_path)` pairs in priority order.
+  """
+  if overlay_dir is None:
+    return ()
+  seen: set[str] = set()
+  discovered: list[tuple[str, str]] = []
+  for dirname in ('vocab', 'Vocab'):
+    root = os.path.join(overlay_dir, 'vale_styles', dirname)
+    if not os.path.isdir(root):
+      continue
+    has_direct = os.path.isfile(os.path.join(root, 'accept.txt')) or (
+        os.path.isfile(os.path.join(root, 'reject.txt'))
+    )
+    if has_direct and 'work' not in seen:
+      seen.add('work')
+      discovered.append(('work', os.path.realpath(root)))
+    for entry in sorted(os.listdir(root)):
+      sub_dir = os.path.join(root, entry)
+      if entry not in seen and os.path.isdir(sub_dir):
+        seen.add(entry)
+        discovered.append((entry, os.path.realpath(sub_dir)))
+  return tuple(discovered)
+
+
+def _find_overlay_vocab_accept_files(
+    overlay_dir: str | None,
+) -> tuple[str, ...]:
+  """Returns active overlay `accept.txt` paths matching Vale vocab priority."""
+  found: list[str] = []
+  for _, vocab_dir in discover_overlay_vocab_dirs(overlay_dir):
+    accept_path = os.path.join(vocab_dir, 'accept.txt')
+    if os.path.isfile(accept_path):
+      found.append(accept_path)
+  return tuple(found)
+
+
 def parse_config(
     base_data: models.JsonObject,
     overlay_data: models.JsonObject | None = None,
     *,
     base_dir: str = '',
     overlay_dir: str | None = None,
+    extra_known_acronyms: Iterable[str] = (),
 ) -> models.CompiledConfig:
   """Parses, validates, and compiles base and optional overlay JSON mappings.
 
@@ -648,6 +720,8 @@ def parse_config(
       overlay is applied.
     base_dir: Optional base directory path metadata to attach.
     overlay_dir: Optional overlay directory path metadata, or None.
+    extra_known_acronyms: Optional extra known acronym tokens (such as those
+      read from overlay Vale `accept.txt` vocabularies).
 
   Returns:
     An immutable `CompiledConfig` with validated scopes and precompiled regexes.
@@ -671,6 +745,9 @@ def parse_config(
       )
       for profile_name in _PROFILE_NAMES.values()
   }
+  known_acronyms = extract_known_acronyms(
+      (*_as_sequence(merged.get('known_acronyms')), *extra_known_acronyms)
+  )
   return models.CompiledConfig(
       version=str(merged.get('version', models.SCHEMA_VERSION)),
       profiles=types.MappingProxyType(profiles),
@@ -692,6 +769,7 @@ def parse_config(
       shortlink_collisions=_parse_shortlink_config(merged),
       base_dir=base_dir,
       overlay_dir=overlay_dir,
+      known_acronyms=known_acronyms,
   )
 
 
@@ -720,6 +798,7 @@ def _load_compiled_config_cached(
     resolved_overlay: str | None,
     profiles_stamp: _FileStamp,
     overlay_stamp: _FileStamp,
+    vocab_stamps: tuple[tuple[str, _FileStamp], ...],
 ) -> models.CompiledConfig:
   """Loads and compiles base + overlay JSON keyed by file stat stamps."""
   del profiles_stamp  # Used as cache-invalidation key.
@@ -729,17 +808,26 @@ def _load_compiled_config_cached(
       if resolved_overlay is not None and overlay_stamp is not None
       else None
   )
+  extra_acronyms: list[str] = []
+  for vocab_path, stamp in vocab_stamps:
+    if stamp is None:
+      continue
+    with open(vocab_path, encoding='utf-8') as vocab_file:
+      extra_acronyms.extend(parse_glossary_lines(vocab_file.read()))
   return parse_config(
       _load_json_dict(profiles_path),
       overlay_data,
       base_dir=resolved_base,
       overlay_dir=resolved_overlay,
+      extra_known_acronyms=extra_acronyms,
   )
 
 
 def load_config(
     overlay_dir: str | None = None,
     base_dir: str | None = None,
+    *,
+    load_vocab: bool = True,
 ) -> models.CompiledConfig:
   """Loads `profiles.json` and merges optional `<overlay_dir>/overlay.json`.
 
@@ -749,6 +837,9 @@ def load_config(
       `~/.config/lint_prose/overlay`.
     base_dir: Directory containing `profiles.json`, or None to resolve relative
       to this package.
+    load_vocab: When True, scans and reads active overlay Vale `accept.txt`
+      files into `known_acronyms`. Set False on `safety_only` paths so safety
+      guards do not fail open on corrupt or missing vocabulary files.
 
   Returns:
     Compiled, immutable `CompiledConfig` cached by file modification timestamps.
@@ -767,9 +858,14 @@ def load_config(
       else None
   )
   overlay_stamp = _stat_stamp(overlay_path) if overlay_path else None
+  vocab_paths = (
+      _find_overlay_vocab_accept_files(resolved_overlay) if load_vocab else ()
+  )
+  vocab_stamps = tuple((path, _stat_stamp(path)) for path in vocab_paths)
   return _load_compiled_config_cached(
       resolved_base,
       resolved_overlay,
       _stat_stamp(profiles_path),
       overlay_stamp,
+      vocab_stamps,
   )

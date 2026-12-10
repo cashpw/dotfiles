@@ -1,0 +1,8 @@
+extends: sequence
+message: "Consider active voice instead of '%[1]s %[2]s'."
+level: suggestion
+ignorecase: true
+tokens:
+  - pattern: is|are|was|were|be|been|being
+  - tag: VBN
+    pattern: '(?!(?:aligned|allowed|associated|attached|authenticated|authorized|based|blocked|bounded|broken|cached|closed|collapsed|compressed|configured|connected|coupled|covered|defined|deprecated|disabled|enabled|encrypted|excluded|expanded|expected|exposed|fixed|focused|frozen|grounded|hidden|included|indexed|installed|intended|isolated|known|limited|linked|loaded|located|locked|masked|mounted|muted|needed|nested|ordered|owned|pinned|preferred|protected|recommended|related|replicated|required|scoped|sharded|shared|sorted|stored|supported|tied|tracked|used)$).+'

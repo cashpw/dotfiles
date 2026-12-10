@@ -17,6 +17,7 @@ from . import mask_blocks
 from . import mask_inline
 from . import mask_org
 from . import models
+from . import rules_acronyms
 from . import rules_cl
 from . import rules_patterns
 from . import vale
@@ -390,7 +391,13 @@ class ConfigParsingTest(unittest.TestCase):
     cl_hygiene = compiled.profiles['cl-desc'].cl_hygiene
     self.assertEqual(
         compiled.profiles['bug'].vale_disabled_rules,
-        ('cashpw.EmDash', 'cashpw.Slop'),
+        ('cashpw.EmDash', 'cashpw.Acronyms', 'cashpw.Slop'),
+    )
+    self.assertIn(
+        'cashpw.Acronyms', compiled.profiles['human-doc'].vale_disabled_rules
+    )
+    self.assertIn(
+        'cashpw.Acronyms', compiled.profiles['cl-desc'].vale_disabled_rules
     )
     self.assertEqual(cl_hygiene.footer_ignore_prefixes, ('TRAILER:',))
     self.assertEqual(cl_hygiene.required_final_footer_tags, ('TAG=ok',))
@@ -2871,9 +2878,12 @@ class CliErgonomicsAndStyleAsInfoTest(unittest.TestCase):
             FileNotFoundError, 'Glossary file not found'
         ):
           config.resolve_user_glossary_path(None)
-        # Python-only and safety-only paths skip host glossary auto-loading.
+        # Profiles without acronyms and safety-only paths skip host glossary.
         no_vale_res = lint_prose.lint_text(
-            'Clean line.\n', overlay_dir=tmp_dir, use_vale=False
+            'Update config\n\nBody.\n',
+            profile='cl-desc',
+            overlay_dir=tmp_dir,
+            use_vale=False,
         )
         self.assertTrue(no_vale_res.ok)
         safety_res = lint_prose.lint_text(
@@ -3229,6 +3239,304 @@ class CliErgonomicsAndStyleAsInfoTest(unittest.TestCase):
             with mock.patch.object(sys, 'stderr', err_buf):
               rc = lint_prose.main([*extra_args, *base_args])
           self.assertEqual(rc, want_rc, msg=f'stderr={err_buf.getvalue()!r}')
+
+
+class AcronymsRulesTest(unittest.TestCase):
+
+  def _personal_lint(self, text: str, **kwargs):
+    with tempfile.TemporaryDirectory() as empty_dir:
+      return lint_prose.lint_text(
+          text,
+          overlay_dir=empty_dir,
+          use_vale=False,
+          use_user_glossary=False,
+          **kwargs,
+      )
+
+  def test_single_use_and_long_acronyms_flagged_without_upper_cap(self):
+    doc = 'We compute LAP and OPENAPI on every route.\n'
+    result = self._personal_lint(doc)
+    matches = [
+        finding.match
+        for finding in result.findings
+        if finding.rule == 'unexpanded-acronym'
+    ]
+    self.assertEqual(matches, ['LAP', 'OPENAPI'])
+    self.assertEqual(
+        [finding.severity for finding in result.findings],
+        ['warning', 'warning'],
+    )
+    self.assertTrue(result.ok)
+
+  def test_forward_definition_order_and_late_definition(self):
+    defined = (
+        'We compute Lane Aware Polyline (LAP) once. '
+        'The Missed Turn Rate (MTR) stays low. '
+        'Later steps reuse LAP, LAPs, and MTR cleanly.\n'
+    )
+    self.assertEqual(self._personal_lint(defined).findings, ())
+
+    wrapped_forward = (
+        'Compute Lane Aware\nPolyline (LAP) and Missed Turn Rate\n(MTR). '
+        'Reuse LAP and MTR later.\n'
+    )
+    self.assertEqual(self._personal_lint(wrapped_forward).findings, ())
+
+    late = (
+        'Line one uses LAP early.\n\n'
+        'Line three defines Lane Aware Polyline (LAP).\n'
+    )
+    result = self._personal_lint(late)
+    self.assertEqual(len(result.findings), 1)
+    finding = result.findings[0]
+    self.assertEqual(finding.rule, 'unexpanded-acronym')
+    self.assertEqual(finding.line, 1)
+    self.assertEqual(finding.match, 'LAP')
+    self.assertIn('before its first expansion on line 3', finding.message)
+
+    # Non-expansion parentheticals and spaceless calls do not define acronyms.
+    for snippet, want_match in (
+        ('Use the Foo (BAR) here and BAR later.\n', 'BAR'),
+        ('Check the new route (LAP) and reuse LAP.\n', 'LAP'),
+        ('See foo(LAP) before LAP.\n', 'LAP'),
+        ('Line one words\n\n(LAP) later.\n', 'LAP'),
+    ):
+      with self.subTest(snippet=snippet):
+        res = self._personal_lint(snippet)
+        self.assertEqual([f.match for f in res.findings], [want_match])
+
+  def test_reverse_definition_flagged_with_rewrite_guidance(self):
+    doc = (
+        'We compute LAP (Lane Aware Polyline) on every route. '
+        'Downstream steps reuse LAP without repeating the name.\n'
+    )
+    result = self._personal_lint(doc)
+    self.assertEqual(len(result.findings), 1)
+    finding = result.findings[0]
+    self.assertEqual(finding.rule, 'unexpanded-acronym')
+    self.assertEqual(finding.match, 'LAP (Lane Aware Polyline)')
+    self.assertIn(
+        'please rewrite to "Lane Aware Polyline (LAP)"', finding.message
+    )
+    self.assertEqual(
+        finding.fix, 'Please rewrite to "Lane Aware Polyline (LAP)".'
+    )
+
+    # Compound, internal-letter, X-prefix, and plural reverse definitions.
+    for snippet, want_rewrite in (
+        ('XSS (Cross-Site Scripting)', 'Cross-Site Scripting (XSS)'),
+        ('JSF (JavaScript Framework)', 'JavaScript Framework (JSF)'),
+        (
+            'HTTP (HyperText Transfer Protocol)',
+            'HyperText Transfer Protocol (HTTP)',
+        ),
+        ('DBBS (DataBase Backup Service)', 'DataBase Backup Service (DBBS)'),
+        ('LAPs (Lane Aware Polylines)', 'Lane Aware Polylines (LAPs)'),
+        ('LAP (Lane Aware\nPolyline)', 'Lane Aware Polyline (LAP)'),
+        (
+            'API (Application Programming\nInterface)',
+            'Application Programming Interface (API)',
+        ),
+    ):
+      with self.subTest(snippet=snippet):
+        res = self._personal_lint(f'Check {snippet} cleanly.\n')
+        self.assertEqual(len(res.findings), 1)
+        self.assertIn(
+            f'please rewrite to "{want_rewrite}"', res.findings[0].message
+        )
+
+    # Blank line breaks a reverse parenthetical so it does not cross blocks.
+    split_reverse = 'Check LAP (Lane Aware\n\nPolyline) later.\n'
+    split_res = self._personal_lint(split_reverse)
+    self.assertEqual([finding.match for finding in split_res.findings], ['LAP'])
+    self.assertNotIn('reverse order', split_res.findings[0].message)
+
+    # Direct check_unexpanded_acronyms returns findings in document order.
+    order_doc = lint_prose.mask_markdown(
+        'Line one uses ZZZ bare.\n\n'
+        'Line three has LAP (Lane Aware Polyline).\n'
+    )
+    direct = rules_acronyms.check_unexpanded_acronyms(
+        order_doc,
+        models.AcronymsConfig(enabled=True, min_count=1),
+        known_acronyms=frozenset(),
+    )
+    self.assertEqual(
+        [(finding.line, finding.match) for finding in direct],
+        [(1, 'ZZZ'), (3, 'LAP (Lane Aware Polyline)')],
+    )
+
+  def test_non_expansion_parentheticals_are_not_reverse_definitions(self):
+    known_doc = (
+        'Use API (v2), HTTP (port 80), CPU (measured idle), '
+        'SLO (tracks Service Level Objective), and '
+        'URL (returns unique resource links) safely.\n'
+    )
+    self.assertEqual(self._personal_lint(known_doc).findings, ())
+
+    # Includes digit-free lead-word phrases, unanchored verbs, and rejects.
+    unknown_doc = (
+        'Check LAP (see section 2), MTR (optional), NSD (not seen directly), '
+        'UBR (used by routing), ABC (abacus tool), APPL (Application log), '
+        'ANLR (Application ready), ABBZ (Ab Zzz), and '
+        'QRS (tracks Query Routing Service) now.\n'
+    )
+    result = self._personal_lint(unknown_doc)
+    self.assertEqual(
+        [finding.match for finding in result.findings],
+        ['LAP', 'MTR', 'NSD', 'UBR', 'ABC', 'APPL', 'ANLR', 'ABBZ', 'QRS'],
+    )
+    for finding in result.findings:
+      self.assertNotIn('reverse order', finding.message)
+
+  def test_known_acronyms_snake_case_code_spans_and_glossary(self):
+    doc = (
+        'WARNING: API, SLOs, HTTP, MAX_RETRY_COUNT, README.org, CUSTOM.txtpb, '
+        'README, and `UNKN` stay quiet.\n'
+    )
+    self.assertEqual(self._personal_lint(doc).findings, ())
+
+    # Bracketed editorial tags are blanked while prose after `:` stays linted.
+    editorial = (
+        'Baseline is [NEEDS HUMAN INPUT: measure latency] and '
+        '[UNVERIFIED: check via metrics] plus [STRUCTURAL GAP: add cap].\n'
+    )
+    self.assertEqual(self._personal_lint(editorial).findings, ())
+    editorial_with_acr = 'Check [NEEDS HUMAN INPUT: measure LAP latency].\n'
+    self.assertEqual(
+        [
+            (finding.match, finding.col)
+            for finding in self._personal_lint(editorial_with_acr).findings
+        ],
+        [('LAP', editorial_with_acr.index('LAP') + 1)],
+    )
+
+    sentence_end = 'We compute LAP. Next sentence stays clean.\n'
+    sentence_res = self._personal_lint(sentence_end)
+    self.assertEqual(
+        [finding.match for finding in sentence_res.findings],
+        ['LAP'],
+    )
+
+    glossary_doc = 'Compute LAP and MTR metrics cleanly.\n'
+    self.assertEqual(
+        self._personal_lint(glossary_doc, glossary=('LAP,MTR',)).findings,
+        (),
+    )
+
+    # Long hyphenated strings without `(ACR)` do not backtrack exponentially.
+    hyphenated = (
+        'Check foo' + '--a' * 40 + ' and bar' + '-b' * 40 + '.\n'
+    )
+    self.assertEqual(self._personal_lint(hyphenated).findings, ())
+
+  def test_overlay_vocab_accept_txt_and_min_count_override(self):
+    with tempfile.TemporaryDirectory() as overlay_dir:
+      vocab_dir = os.path.join(overlay_dir, 'vale_styles', 'vocab')
+      os.makedirs(vocab_dir)
+      accept_path = os.path.join(vocab_dir, 'accept.txt')
+      with open(accept_path, 'w', encoding='utf-8') as vocab_file:
+        vocab_file.write('ACME\nCustomTool\n')
+      nested_dir = os.path.join(overlay_dir, 'vale_styles', 'Vocab', 'extra')
+      os.makedirs(nested_dir)
+      with open(
+          os.path.join(nested_dir, 'accept.txt'), 'w', encoding='utf-8'
+      ) as nested_file:
+        nested_file.write('NESTED\n')
+      with open(
+          os.path.join(overlay_dir, 'overlay.json'), 'w', encoding='utf-8'
+      ) as ovr_file:
+        json.dump(
+            {'profiles': {'human-doc': {'acronyms': {'min_count': 3}}}},
+            ovr_file,
+        )
+
+      doc = (
+          'ACME and NESTED work. Two uses of FOO and FOO stay quiet. '
+          'BAR BAR BAR.\n'
+      )
+      result = lint_prose.lint_text(
+          doc,
+          overlay_dir=overlay_dir,
+          use_vale=False,
+          use_user_glossary=False,
+      )
+      self.assertEqual([finding.match for finding in result.findings], ['BAR'])
+      self.assertIn('used 3 times', result.findings[0].message)
+
+      # Updating accept.txt invalidates the compiled config cache.
+      with open(accept_path, 'w', encoding='utf-8') as vocab_file:
+        vocab_file.write('ACME\nBAR\n')
+      refreshed = lint_prose.lint_text(
+          doc,
+          overlay_dir=overlay_dir,
+          use_vale=False,
+          use_user_glossary=False,
+      )
+      self.assertEqual(refreshed.findings, ())
+
+      # Corrupt accept.txt does not fail open safety_only checks.
+      with open(accept_path, 'wb') as corrupt_file:
+        corrupt_file.write(b'\xff\xfe\x00')
+      safety_res = lint_prose.lint_text(
+          'Leak oaicite:77.\n',
+          overlay_dir=overlay_dir,
+          safety_only=True,
+          use_vale=False,
+          use_user_glossary=False,
+      )
+      self.assertFalse(safety_res.ok)
+      self.assertEqual(
+          [finding.rule for finding in safety_res.findings],
+          ['ai-citation-leak'],
+      )
+
+  def test_bug_skips_details_and_cl_desc_disables_acronyms(self):
+    bug_doc = (
+        'Plain prose above fold.\n\n'
+        '<details>\n\n'
+        '<summary>Details</summary>\n\n'
+        'Internal LAP and MTR tokens inside fold.\n\n'
+        '</details>\n'
+    )
+    self.assertEqual(self._personal_lint(bug_doc, profile='bug').findings, ())
+
+    # On human-doc, <details> stays checked while For agents is skipped and
+    # definitions inside For agents do not satisfy later body uses.
+    human_zones = (
+        '## For agents\n\n'
+        'Internal Lane Aware Polyline (LAP) and ZZZ stay quiet.\n\n'
+        '## Body\n\n'
+        'Uses LAP bare here.\n\n'
+        '<details>\n\n'
+        '<summary>Details</summary>\n\n'
+        'Uses MTR inside fold.\n\n'
+        '</details>\n'
+    )
+    human_res = self._personal_lint(human_zones, profile='human-doc')
+    self.assertEqual(
+        [finding.match for finding in human_res.findings], ['LAP', 'MTR']
+    )
+
+    bug_above_res = self._personal_lint('Uses LAP above fold.\n', profile='bug')
+    self.assertEqual(
+        [finding.match for finding in bug_above_res.findings],
+        ['LAP'],
+    )
+
+    cl_doc = 'Update LAP routing\n\nUses LAP directly.\n'
+    self.assertEqual(
+        self._personal_lint(cl_doc, profile='cl-desc').findings, ()
+    )
+
+    soft = self._personal_lint(
+        'Uses LAP once.\n', style_as_info=True, strict=True
+    )
+    self.assertTrue(soft.ok)
+    self.assertEqual(
+        [(finding.rule, finding.severity) for finding in soft.findings],
+        [('unexpanded-acronym', 'info')],
+    )
 
 
 if __name__ == '__main__':

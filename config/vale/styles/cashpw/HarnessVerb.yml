@@ -1,0 +1,7 @@
+extends: sequence
+message: "Use a direct verb (such as 'use') instead of '%[1]s'."
+level: warning
+ignorecase: true
+tokens:
+  - tag: VB|VBD|VBG|VBN|VBP|VBZ
+    pattern: harness(?:es|ed|ing)?

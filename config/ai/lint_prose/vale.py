@@ -11,6 +11,7 @@ import subprocess
 import tempfile
 import types
 
+from . import config as config_loader
 from . import models
 
 # Paired with `--no-global` so host `~/.vale.ini` or exported env vars cannot
@@ -185,16 +186,10 @@ def _link_vocab_dirs(
 ) -> tuple[str, ...]:
   """Symlinks available Vale vocabularies and returns active vocab names."""
   linked_names: list[str] = []
-  if overlay_dir is not None:
-    for dirname in ('vocab', 'Vocab'):
-      candidate = os.path.join(overlay_dir, 'vale_styles', dirname)
-      if not os.path.isdir(candidate):
-        continue
-      if os.path.isfile(
-          os.path.join(candidate, 'accept.txt')
-      ) or os.path.isfile(os.path.join(candidate, 'reject.txt')):
-        _link_vocab_entry(dest_root, 'work', candidate, linked_names)
-      _link_vocab_subdirs(dest_root, candidate, linked_names)
+  for vocab_name, vocab_dir in config_loader.discover_overlay_vocab_dirs(
+      overlay_dir
+  ):
+    _link_vocab_entry(dest_root, vocab_name, vocab_dir, linked_names)
 
   base_vocab = os.path.join(
       os.path.dirname(base_styles_dir), 'config', 'vocabularies'

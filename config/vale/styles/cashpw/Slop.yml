@@ -20,7 +20,6 @@ swap:
   'cutting[- ]edge': modern|new
   'paradigm shift': major change
   '(?:evolving|shifting|regulatory|broader|competitive) landscape': current state
-  'harness(?:es|ed|ing)? the power of': use
   '(?<!serves as a )(?<!serve as a )(?<!served as a )beacon of': example of
   'a (?:crucial|pivotal|vital) role': a specific role
   '(?:lasting|enduring) legacy': long-term effect
