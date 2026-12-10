@@ -33,15 +33,18 @@ email compose buffers, and Emacs Everywhere popups:
   and isolated personal Vale styles alongside Harper without competing for
   Eglot's single language-server slot
 
-The Harper personal dictionary stays local and untracked outside dotfiles so
-machine-local vocabulary never leaks into the public repository.
+The Harper personal dictionary and `lint_prose` personal glossary stay local and
+untracked outside dotfiles so machine-local vocabulary never leaks into the
+public repository.
 
 | Binding or path | Role |
 | :--- | :--- |
 | `z=` | Open interactive Harper code actions (`refactor`) at point in normal state. |
-| `zg` / `C-u zg` / `C-u C-u zg` | Add the flagged word at point to Harper's user, workspace, or file dictionary. |
+| `zg` / `C-u zg` / `C-u C-u zg` | Add the flagged word at point to Harper's user, workspace, or file dictionary (plain `zg` falls back to the `lint_prose` glossary when Harper has no action and `lint_prose` flagged an unexpanded acronym). |
+| `zG` / `C-u zG` | Add the term or acronym at point (or active visual selection; `C-u` prompts to edit) to `lint_prose`'s personal glossary and refresh Flymake. |
 | `]s` / `[s` | Jump to the next or previous Flymake prose diagnostic in motion state. |
 | `~/.config/harper-ls/dictionary.txt` | Local untracked Harper user dictionary (intentionally absent from dotfiles). |
+| `~/.config/lint_prose/glossary.txt` | Local untracked `lint_prose` glossary (override via `LINT_PROSE_GLOSSARY_PATH` or `cashpw-prose-glossary-file`). |
 | `scripts/config/install_harper.sh` | Pinned SHA-256 installer placing `harper-ls` in `~/.local/bin/harper-ls`. |
 | `scripts/config/install_vale.sh` | Pinned SHA-256 installer placing `vale` in `~/.local/bin/vale`. |
 

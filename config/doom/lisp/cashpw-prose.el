@@ -15,15 +15,17 @@
 ;;    `cashpw-prose-harper-mode') for offline English grammar and spelling,
 ;;    reversible buffer-local `flyspell-mode' handoff, CAPF cleanup,
 ;;    `flymake-diagnostic-functions' preservation, and Evil `z=' / `zg' /
-;;    `]s' / `[s' parity.
+;;    `zG' / `]s' / `[s' parity.
 ;; 2. `lint_prose' over a native asynchronous Flymake backend
-;;    (`cashpw-prose-flymake') covering Org, Markdown/GFM, plain text,
-;;    Git/JJ/changelist commit buffers, email compose buffers, and
-;;    `emacs-everywhere' popups.
+;;    (`cashpw-prose-flymake' + `cashpw-prose-lint-mode') covering Org,
+;;    Markdown/GFM, plain text, Git/JJ/changelist commit buffers, email
+;;    compose buffers, and `emacs-everywhere' popups, with `zG' (`C-u zG'
+;;    to edit) and `zg' fallback adding approved acronyms/terms to
+;;    `lint_prose''s machine-local glossary.
 ;;
-;; Keep the Harper user dictionary local and untracked (Harper's default
-;; `~/.config/harper-ls/dictionary.txt') so machine-local terms never land
-;; in public dotfiles.
+;; Keep the Harper user dictionary (`~/.config/harper-ls/dictionary.txt') and
+;; `lint_prose' user glossary (`~/.config/lint_prose/glossary.txt') local and
+;; untracked so machine-local terms never land in public dotfiles.
 
 ;;; Code:
 
@@ -85,6 +87,13 @@ triggering background linting."
   "Python executable used with `-S -B' when `lint_prose' is a `.py' script.
 Set to nil to invoke `cashpw-prose-lint-prose-program' directly via shebang."
   :type '(choice (const :tag "Invoke directly" nil) string)
+  :group 'cashpw-prose)
+
+(defcustom cashpw-prose-glossary-file nil
+  "Optional path overriding `lint_prose''s personal glossary file.
+When nil, uses `LINT_PROSE_GLOSSARY_PATH' if non-empty, otherwise
+`~/.config/lint_prose/glossary.txt'."
+  :type '(choice (const :tag "Auto-discover (env or default)" nil) file)
   :group 'cashpw-prose)
 
 (defcustom cashpw-prose-harper-program "harper-ls"
@@ -581,11 +590,161 @@ objects (nested `:command' plist)."
     (user-error "Interactive Harper corrections require `refactor' support"))
   (call-interactively #'refactor))
 
+(defun cashpw-prose--glossary-path ()
+  "Resolve the target `lint_prose' personal glossary file path.
+Checks `cashpw-prose-glossary-file', then non-empty `LINT_PROSE_GLOSSARY_PATH',
+then `~/.config/lint_prose/glossary.txt'.  Signals `user-error' if the path is
+an existing directory."
+  (let* ((env-path (let ((raw (getenv "LINT_PROSE_GLOSSARY_PATH")))
+                     (when (stringp raw)
+                       (let ((trimmed (string-trim raw)))
+                         (unless (string-empty-p trimmed)
+                           trimmed)))))
+         (raw-path (cond
+                    ((and (stringp cashpw-prose-glossary-file)
+                          (not (string-empty-p
+                                (string-trim cashpw-prose-glossary-file))))
+                     (string-trim cashpw-prose-glossary-file))
+                    (env-path env-path)
+                    (t "~/.config/lint_prose/glossary.txt")))
+         (expanded (expand-file-name raw-path)))
+    (when (file-directory-p expanded)
+      (user-error "Glossary path is a directory: %s" expanded))
+    expanded))
+
+(defun cashpw-prose--normalize-glossary-term (term)
+  "Validate and trim glossary TERM, signaling `user-error' if empty or multiline."
+  (unless (stringp term)
+    (user-error "No glossary term at point"))
+  (let ((trimmed (string-trim term)))
+    (when (string-empty-p trimmed)
+      (user-error "Glossary term must not be empty"))
+    (when (string-match-p "[\r\n]" trimmed)
+      (user-error "Glossary term must be a single line"))
+    trimmed))
+
+(defun cashpw-prose--normalize-extracted-term (term)
+  "Normalize auto-extracted TERM, stripping plural `s' from uppercase acronyms."
+  (let ((trimmed (string-trim term))
+        (case-fold-search nil))
+    (if (string-match-p "\\`[A-Z]\\{3,\\}s\\'" trimmed)
+        (substring trimmed 0 -1)
+      trimmed)))
+
+(defun cashpw-prose--unexpanded-acronym-diag-at-point ()
+  "Return the `cashpw-prose-flymake' unexpanded-acronym diagnostic at point.
+Skips reverse-definition findings (`ACR (Full Name)'), which should be
+rewritten rather than silenced via the glossary."
+  (when (and (fboundp 'flymake-diagnostics)
+             (fboundp 'flymake-diagnostic-backend)
+             (fboundp 'flymake-diagnostic-text))
+    (cl-find-if
+     (lambda (diag)
+       (and (eq (flymake-diagnostic-backend diag) 'cashpw-prose-flymake)
+            (let ((raw (flymake-diagnostic-text diag)))
+              (when (stringp raw)
+                (let ((text (string-trim raw)))
+                  (and (string-prefix-p "[unexpanded-acronym] " text)
+                       (not (string-match-p "expanded in reverse order" text))))))))
+     (flymake-diagnostics (point) (point)))))
+
+(defun cashpw-prose--glossary-term-at-point ()
+  "Return a candidate glossary term from region, acronym diagnostic, or word."
+  (cond
+   ((use-region-p)
+    (let ((text (string-trim
+                 (buffer-substring-no-properties
+                  (region-beginning) (region-end)))))
+      (unless (string-empty-p text)
+        text)))
+   (t
+    (let ((diag (cashpw-prose--unexpanded-acronym-diag-at-point)))
+      (or (when diag
+            (let ((span (string-trim
+                         (buffer-substring-no-properties
+                          (flymake-diagnostic-beg diag)
+                          (flymake-diagnostic-end diag)))))
+              (when (and (not (string-empty-p span))
+                         (not (string-match-p "[ \t\r\n()]" span)))
+                (cashpw-prose--normalize-extracted-term span))))
+          (when-let* ((bounds (bounds-of-thing-at-point 'word)))
+            (let ((word (buffer-substring-no-properties
+                         (car bounds) (cdr bounds))))
+              (unless (string-empty-p word)
+                (cashpw-prose--normalize-extracted-term word)))))))))
+
+(defun cashpw-prose--read-glossary-terms (path)
+  "Return list of existing non-comment glossary terms from PATH."
+  (when (file-exists-p path)
+    (with-temp-buffer
+      (insert-file-contents path)
+      (cl-loop for line in (split-string (buffer-string) "\n")
+               for trimmed = (string-trim line)
+               unless (or (string-empty-p trimmed)
+                          (string-prefix-p "#" trimmed))
+               collect trimmed))))
+
+(defun cashpw-prose--append-glossary-term (term path)
+  "Append TERM to glossary file PATH if not already present.
+Returns `added' when written, or `exists' when TERM is already recorded."
+  (let ((existing (cashpw-prose--read-glossary-terms path)))
+    (if (member term existing)
+        'exists
+      (let* ((dir (file-name-directory path))
+             (attrs (and (file-exists-p path) (file-attributes path)))
+             (needs-leading-nl
+              (and attrs
+                   (> (file-attribute-size attrs) 0)
+                   (with-temp-buffer
+                     (insert-file-contents path)
+                     (not (eq (char-before (point-max)) ?\n)))))
+             (coding-system-for-write 'utf-8-unix))
+        (when dir
+          (make-directory dir t))
+        (write-region (concat (if needs-leading-nl "\n" "") term "\n")
+                      nil path 'append 'silent)
+        'added))))
+
+(defun cashpw-prose--refresh-lint-prose-flymake ()
+  "Re-run Flymake in the current buffer when `cashpw-prose-flymake' is active."
+  (when (and (bound-and-true-p flymake-mode)
+             (fboundp 'flymake-start)
+             (memq #'cashpw-prose-flymake flymake-diagnostic-functions))
+    (flymake-start)))
+
+;;;###autoload
+(defun cashpw-prose-add-glossary-term (&optional arg term)
+  "Add the term or acronym at point to `lint_prose''s personal glossary.
+Uses the active region, the highlighted `[unexpanded-acronym]' diagnostic, or
+the word at point (normalizing plural uppercase acronyms like `LAPs' to `LAP').
+With prefix ARG (`C-u') or when nothing is at point, prompts in the minibuffer.
+When called non-interactively, TERM overrides extraction from point.  Appends
+to `cashpw-prose-glossary-file', `LINT_PROSE_GLOSSARY_PATH', or
+`~/.config/lint_prose/glossary.txt' and refreshes Flymake."
+  (interactive "P")
+  (let* ((candidate (or term (cashpw-prose--glossary-term-at-point)))
+         (chosen (if (and (null term) (or arg (null candidate)))
+                     (read-string "Add lint_prose glossary term: " candidate)
+                   candidate))
+         (normalized (cashpw-prose--normalize-glossary-term chosen))
+         (path (cashpw-prose--glossary-path))
+         (status (cashpw-prose--append-glossary-term normalized path))
+         (short-path (abbreviate-file-name path)))
+    (when (use-region-p)
+      (deactivate-mark))
+    (cashpw-prose--refresh-lint-prose-flymake)
+    (if (eq status 'added)
+        (message "Added \"%s\" to lint_prose glossary (%s)" normalized short-path)
+      (message "\"%s\" is already in lint_prose glossary (%s)" normalized short-path))
+    normalized))
+
 ;;;###autoload
 (defun cashpw-prose-harper-add-word (&optional arg)
   "Add the flagged word at point to a Harper dictionary in one keystroke.
-With no prefix ARG, runs `HarperAddToUserDict'.  With `C-u', runs
-`HarperAddToWSDict'.  With `C-u C-u', runs `HarperAddToFileDict'."
+With no prefix ARG, runs `HarperAddToUserDict'; if Harper has no action at
+point and `lint_prose' flagged an unexpanded acronym at point, falls back to
+`cashpw-prose-add-glossary-term'.  With `C-u', runs `HarperAddToWSDict'.
+With `C-u C-u', runs `HarperAddToFileDict'."
   (interactive "P")
   (require 'refactor nil t)
   (unless (and (fboundp 'refactor) (fboundp 'refactor-backend-execute))
@@ -599,29 +758,53 @@ With no prefix ARG, runs `HarperAddToUserDict'.  With `C-u', runs
                (match (cl-find target-cmd actions
                                :key #'cashpw-prose--action-command
                                :test #'equal)))
-    (unless match
-      (user-error "No Harper %s action at point" target-cmd))
-    (refactor-backend-execute (cashpw-prose--action-slot match 'backend) match)
-    (message "%s" (or (cashpw-prose--action-slot match 'title) target-cmd))
-    match))
+    (cond
+     (match
+      (refactor-backend-execute (cashpw-prose--action-slot match 'backend) match)
+      (message "%s" (or (cashpw-prose--action-slot match 'title) target-cmd))
+      match)
+     ((and (null arg) (cashpw-prose--unexpanded-acronym-diag-at-point))
+      (cashpw-prose-add-glossary-term nil))
+     (t
+      (user-error "No Harper %s action at point" target-cmd)))))
+
+(defvar cashpw-prose-lint-mode-map (make-sparse-keymap)
+  "Keymap active in prose buffers checked by `cashpw-prose-flymake'.")
 
 (defvar cashpw-prose-harper-mode-map (make-sparse-keymap)
   "Keymap active in buffers managed by `harper-ls'.")
 
 (with-eval-after-load 'evil
+  (evil-define-key* '(normal visual) cashpw-prose-lint-mode-map
+    (kbd "zG") #'cashpw-prose-add-glossary-term)
+  (evil-define-key* 'motion cashpw-prose-lint-mode-map
+    (kbd "]s") #'flymake-goto-next-error
+    (kbd "[s") #'flymake-goto-prev-error)
   (evil-define-key* 'normal cashpw-prose-harper-mode-map
     (kbd "z=") #'cashpw-prose-harper-correct-at-point
     (kbd "zg") #'cashpw-prose-harper-add-word)
+  (evil-define-key* '(normal visual) cashpw-prose-harper-mode-map
+    (kbd "zG") #'cashpw-prose-add-glossary-term)
   (evil-define-key* 'motion cashpw-prose-harper-mode-map
     (kbd "]s") #'flymake-goto-next-error
     (kbd "[s") #'flymake-goto-prev-error))
+
+;;;###autoload
+(define-minor-mode cashpw-prose-lint-mode
+  "Buffer-local minor mode active while `cashpw-prose-flymake' is enabled.
+Provides Evil `zG' (`cashpw-prose-add-glossary-term') and `]s' / `[s' Flymake
+diagnostic navigation even when `harper-ls' is not attached."
+  :lighter nil
+  :keymap cashpw-prose-lint-mode-map
+  (when (fboundp 'evil-normalize-keymaps)
+    (evil-normalize-keymaps)))
 
 ;;;###autoload
 (define-minor-mode cashpw-prose-harper-mode
   "Buffer-local minor mode active while `harper-ls' manages the buffer.
 Handles reversible `flyspell-mode' handoff, drops Eglot CAPF, restores
 `cashpw-prose-flymake' after Eglot resets `flymake-diagnostic-functions',
-and enables Evil spell-key parity (`z=', `zg', `]s', `[s')."
+and enables Evil spell-key parity (`z=', `zg', `zG', `]s', `[s')."
   :lighter nil
   :keymap cashpw-prose-harper-mode-map
   (if cashpw-prose-harper-mode
@@ -878,6 +1061,7 @@ non-prose buffers, non-displayed buffers, phone hosts, or missing binaries."
              (cashpw-prose-buffer-p))
     (when (cashpw-prose--resolve-lint-prose)
       (add-hook 'flymake-diagnostic-functions #'cashpw-prose-flymake nil t)
+      (cashpw-prose-lint-mode 1)
       (unless (bound-and-true-p flymake-mode)
         (flymake-mode 1)))
     (when (and buffer-file-name

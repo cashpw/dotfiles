@@ -482,6 +482,122 @@
           (cashpw-prose-harper-correct-at-point)
           (should called)))))))
 
+(ert-deftest cashpw-prose-test-glossary-path-append-and-normalization ()
+  "Verify glossary path resolution, idempotent appends, validation, and plural stems."
+  (cashpw-prose-test--with-temp-dir dir
+    (let* ((env-glossary (expand-file-name "env/custom.txt" dir))
+           (override-glossary (expand-file-name "override.txt" dir))
+           (process-environment
+            (cons (concat "LINT_PROSE_GLOSSARY_PATH=" env-glossary)
+                  (cl-remove-if (lambda (s)
+                                  (string-prefix-p "LINT_PROSE_GLOSSARY_PATH=" s))
+                                process-environment))))
+      ;; Custom defcustom overrides env var; env var overrides default.
+      (let ((cashpw-prose-glossary-file override-glossary))
+        (should (equal (cashpw-prose--glossary-path) override-glossary)))
+      (let ((cashpw-prose-glossary-file nil))
+        (should (equal (cashpw-prose--glossary-path) env-glossary)))
+      ;; Existing directory path signals `user-error'.
+      (let ((cashpw-prose-glossary-file dir))
+        (should-error (cashpw-prose--glossary-path) :type 'user-error))
+      ;; Creates missing parent directories and writes cleanly.
+      (should (eq (cashpw-prose--append-glossary-term "LAP" env-glossary) 'added))
+      (should (equal (with-temp-buffer
+                       (insert-file-contents env-glossary)
+                       (buffer-string))
+                     "LAP\n"))
+      ;; Re-adding existing term is a no-op returning `exists'.
+      (should (eq (cashpw-prose--append-glossary-term "LAP" env-glossary) 'exists))
+      ;; Existing file without trailing newline and with comments appends cleanly.
+      (with-temp-file override-glossary
+        (insert "# Header comment\nMTR"))
+      (should (eq (cashpw-prose--append-glossary-term "MTR" override-glossary) 'exists))
+      (should (eq (cashpw-prose--append-glossary-term "QRS" override-glossary) 'added))
+      (should (equal (with-temp-buffer
+                       (insert-file-contents override-glossary)
+                       (buffer-string))
+                     "# Header comment\nMTR\nQRS\n"))
+      ;; Plural uppercase acronyms normalize to singular; ordinary words stay intact.
+      (should (equal (cashpw-prose--normalize-extracted-term "LAPs") "LAP"))
+      (should (equal (cashpw-prose--normalize-extracted-term "OPENAPIs") "OPENAPI"))
+      (should (equal (cashpw-prose--normalize-extracted-term "Classes") "Classes"))
+      (should (equal (cashpw-prose--normalize-extracted-term "ABs") "ABs"))
+      ;; Empty or multiline terms signal `user-error'.
+      (should-error (cashpw-prose--normalize-glossary-term "   ") :type 'user-error)
+      (should-error (cashpw-prose--normalize-glossary-term "LAP\nMTR") :type 'user-error))))
+
+(ert-deftest cashpw-prose-test-add-glossary-term-and-zg-fallback ()
+  "Verify `zG' (`C-u zG', region, refresh) and `zg' fallback on unexpanded acronyms."
+  (cashpw-prose-test--with-servers ((harper cashpw-prose-harper-server))
+    (cashpw-prose-test--with-temp-dir dir
+      (let* ((glossary (expand-file-name "glossary.txt" dir))
+             (cashpw-prose-glossary-file glossary)
+             (refresh-count 0))
+        (cashpw-prose-test--with-buffer "glossary.org"
+          (org-mode)
+          (insert "Use LAPs, C++, and MTR (Missed Turn Rate) cleanly.\n")
+          (let ((flymake-mode t)
+                (flymake-diagnostic-functions (list #'cashpw-prose-flymake)))
+            (cl-letf (((symbol-function 'flymake-start)
+                       (lambda (&rest _) (cl-incf refresh-count))))
+              ;; Word at point normalizes `LAPs' -> `LAP' and refreshes Flymake.
+              (goto-char (point-min))
+              (search-forward "LA")
+              (should (equal (cashpw-prose-add-glossary-term nil) "LAP"))
+              (should (= refresh-count 1))
+              ;; Active region saves literal non-word phrase `C++'.
+              (goto-char (point-min))
+              (search-forward "C++")
+              (set-mark (match-beginning 0))
+              (goto-char (match-end 0))
+              (let ((transient-mark-mode t))
+                (activate-mark)
+                (should (equal (cashpw-prose-add-glossary-term nil) "C++"))
+                (should-not (use-region-p)))
+              ;; `C-u zG' prompts with candidate and writes edited value.
+              (goto-char (point-min))
+              (search-forward "LA")
+              (cl-letf (((symbol-function 'read-string)
+                         (lambda (_prompt initial &rest _)
+                           (should (equal initial "LAP"))
+                           "AcmeRouter")))
+                (should (equal (cashpw-prose-add-glossary-term '(4)) "AcmeRouter")))
+              ;; `zg' falls back to glossary when Harper has no action and
+              ;; `cashpw-prose-flymake' flagged an unexpanded acronym.
+              (goto-char (point-min))
+              (search-forward "MTR")
+              (let* ((mtr-beg (match-beginning 0))
+                     (mtr-end (match-end 0))
+                     (unexp-diag (flymake-make-diagnostic
+                                  (current-buffer) mtr-beg mtr-end :warning
+                                  "[unexpanded-acronym] Unexpanded acronym \"MTR\"."))
+                     (rev-diag (flymake-make-diagnostic
+                                (current-buffer) mtr-beg mtr-end :warning
+                                "[unexpanded-acronym] Acronym \"MTR\" is expanded in reverse order.")))
+                (goto-char mtr-beg)
+                (cl-letf (((symbol-function 'eglot-current-server) (lambda () harper))
+                          ((symbol-function 'refactor) (lambda (&rest _) nil))
+                          ((symbol-function 'refactor-backend-execute) #'ignore)
+                          ((symbol-function 'flymake-diagnostic-backend)
+                           (lambda (_d) 'cashpw-prose-flymake))
+                          ((symbol-function 'flymake-diagnostics)
+                           (lambda (&rest _) (list unexp-diag))))
+                  ;; `C-u zg' (explicit Harper WSDict) does NOT fall back to glossary.
+                  (should-error (cashpw-prose-harper-add-word '(4)) :type 'user-error)
+                  ;; Plain `zg' falls back and adds `MTR'.
+                  (should (equal (cashpw-prose-harper-add-word nil) "MTR")))
+                ;; Reverse-order diagnostic does NOT trigger `zg' glossary fallback.
+                (cl-letf (((symbol-function 'eglot-current-server) (lambda () harper))
+                          ((symbol-function 'refactor) (lambda (&rest _) nil))
+                          ((symbol-function 'refactor-backend-execute) #'ignore)
+                          ((symbol-function 'flymake-diagnostic-backend)
+                           (lambda (_d) 'cashpw-prose-flymake))
+                          ((symbol-function 'flymake-diagnostics)
+                           (lambda (&rest _) (list rev-diag))))
+                  (should-error (cashpw-prose-harper-add-word nil) :type 'user-error)))
+              (should (equal (cashpw-prose--read-glossary-terms glossary)
+                             '("LAP" "C++" "AcmeRouter" "MTR"))))))))))
+
 (defun cashpw-prose-test--make-lsp-diag (code beg end &optional message)
   "Build an LSP Diagnostic plist for CODE spanning buffer positions BEG..END."
   (let* ((pos-fn (lambda (pt)
@@ -913,7 +1029,19 @@
               ((symbol-function 'cashpw-prose--resolve-lint-prose) (lambda () nil)))
       (cashpw-prose-setup)
       (should-not (memq #'cashpw-prose--enable-buffer org-mode-hook))
-      (should-not (cl-some #'cashpw-prose--eglot-program-entry-p eglot-server-programs)))))
+      (should-not (cl-some #'cashpw-prose--eglot-program-entry-p eglot-server-programs))))
+  ;; Enabling a prose buffer with `lint_prose' activates `cashpw-prose-lint-mode'.
+  (cashpw-prose-test--with-buffer "enable-lint.org"
+    (org-mode)
+    (let ((flymake-mode t))
+      (cl-letf (((symbol-function 'cashpw/machine-p) (lambda (&rest _) nil))
+                ((symbol-function 'cashpw-prose--resolve-lint-prose)
+                 (lambda () "/bin/lint_prose"))
+                ((symbol-function 'cashpw-prose--resolve-harper)
+                 (lambda () nil)))
+        (cashpw-prose--enable-buffer)
+        (should cashpw-prose-lint-mode)
+        (should (memq #'cashpw-prose-flymake flymake-diagnostic-functions))))))
 
 (provide 'cashpw-prose-test)
 ;;; cashpw-prose-test.el ends here

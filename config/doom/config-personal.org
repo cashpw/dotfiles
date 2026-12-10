@@ -1987,7 +1987,7 @@ Live syntax and prose checking configuration.
 
 **** Prose linting (=cashpw-prose=)
 
-Pairs =harper-ls= over Eglot (offline English grammar and spelling) with an asynchronous =lint_prose= Flymake backend in =lisp/cashpw-prose.el=. When =harper-ls= attaches to a prose buffer, =cashpw-prose-harper-mode= disables =flyspell-mode= buffer-locally (restoring it on detach), keeps =cashpw-prose-flymake= active alongside Eglot diagnostics, and binds Evil =z==, =zg= (=C-u= workspace dict, =C-u C-u= file dict), =]s=, and =[s= to Harper actions and Flymake navigation.
+Pairs =harper-ls= over Eglot (offline English grammar and spelling) with an asynchronous =lint_prose= Flymake backend in =lisp/cashpw-prose.el=. When =lint_prose= attaches to a prose buffer, =cashpw-prose-lint-mode= binds Evil =zG= (=C-u zG= to prompt/edit, plus visual selection) to append approved acronyms or terms to =~/.config/lint_prose/glossary.txt= and refresh Flymake alongside =]s=/=[s= navigation. When =harper-ls= attaches, =cashpw-prose-harper-mode= disables =flyspell-mode= buffer-locally (restoring it on detach), keeps =cashpw-prose-flymake= active alongside Eglot diagnostics, and binds Evil =z==, =zg= (=C-u= workspace dict, =C-u C-u= file dict; falls back to the =lint_prose= glossary on unexpanded acronyms when Harper has no action), =zG=, =]s=, and =[s=.
 
 #+begin_src emacs-lisp :tangle config-personal.el :results none
 (use-package! cashpw-prose
@@ -2029,11 +2029,21 @@ Pairs =harper-ls= over Eglot (offline English grammar and spelling) with an asyn
               (org-mode)
               (evil-local-mode 1)
               (evil-normal-state)
+              (cashpw-prose-lint-mode 1)
+              (should (eq (key-binding (kbd "zG"))
+                          #'cashpw-prose-add-glossary-term))
+              (should (eq (key-binding (kbd "]s"))
+                          #'flymake-goto-next-error))
+              (should (eq (key-binding (kbd "[s"))
+                          #'flymake-goto-prev-error))
+              (cashpw-prose-lint-mode -1)
               (cashpw-prose-harper-mode 1)
               (should (eq (key-binding (kbd "z="))
                           #'cashpw-prose-harper-correct-at-point))
               (should (eq (key-binding (kbd "zg"))
                           #'cashpw-prose-harper-add-word))
+              (should (eq (key-binding (kbd "zG"))
+                          #'cashpw-prose-add-glossary-term))
               (should (eq (key-binding (kbd "]s"))
                           #'flymake-goto-next-error))
               (should (eq (key-binding (kbd "[s"))
