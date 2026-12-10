@@ -1451,3 +1451,29 @@ Defines the struct lazily at runtime so `tests.el' loads cleanly under
                                 "/tmp/example-project")))))
     (should (equal (cashpw/get-flattened-known-project-paths)
                    '("~/proj/notes/" "/tmp/example-project/")))))
+
+(ert-deftest cashpw/projectile-refresh-known-paths-metadata-test ()
+  "Verify refresh skips metadata by default and saves once interactively."
+  (let ((cashpw/project-path-fns (list (lambda () '("/tmp/example-project"))))
+        (projectile-known-projects nil)
+        (save-count 0)
+        (refresh-count 0))
+    (require 'cashpw-projectile-titles)
+    (let ((cashpw-projectile-titles-refresh-functions
+           (list (lambda (done)
+                   (setq refresh-count (1+ refresh-count))
+                   (funcall done)))))
+      (cl-letf (((symbol-function 'projectile-save-known-projects)
+                 (lambda () (setq save-count (1+ save-count)))))
+        ;; Non-interactive default skips disk save in batch and skips metadata.
+        (let ((noninteractive t))
+          (cashpw/projectile-refresh-known-paths)
+          (should (equal projectile-known-projects '("/tmp/example-project/")))
+          (should (= save-count 0))
+          (should (= refresh-count 0)))
+        ;; Interactive (refresh-metadata t) runs providers once and callback
+        ;; re-syncs without recursing.
+        (let ((noninteractive nil))
+          (cashpw/projectile-refresh-known-paths t)
+          (should (= refresh-count 1))
+          (should (= save-count 2)))))))

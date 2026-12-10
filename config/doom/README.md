@@ -12,7 +12,7 @@ testing commands.
 | :--- | :--- |
 | [config.org](config.org) | Base loader tangling `init.el`, `config.el`, and `packages.el`, plus optional `~/.config/doom-local/` overlay loading. |
 | [config-personal.org](config-personal.org) | Top-level personal literate config (`~/.config/doom` -> `~/proj/dotfiles/config/doom`) including all `config-personal-*.org` modules and tangling `config-personal.el`, `init-personal.el`, `packages-personal.el`, and `tests.el`. |
-| [lisp/README.md](lisp/README.md) | Custom standalone Elisp libraries (`cashpw-agent-notes.el`, `cashpw-blog.el`, `cashpw-prose.el`, `cashpw-time.el`, `cashpw-weather.el`) and Emacs Regression Testing (ERT) suites. |
+| [lisp/README.md](lisp/README.md) | Custom standalone Elisp libraries (`cashpw-agent-notes.el`, `cashpw-blog.el`, `cashpw-projectile-titles.el`, `cashpw-prose.el`, `cashpw-time.el`, `cashpw-weather.el`) and Emacs Regression Testing (ERT) suites. |
 | [docs/publishing.md](docs/publishing.md) | End-to-end `cashpw.com` blog authoring, export, preview, and deploy runbook. |
 | [docs/debugging.md](docs/debugging.md) | Headless daemon verification, Org Agenda buffer safety, and `use-package!` troubleshooting. |
 | [AGENTS.md](AGENTS.md) | Agent invariants, tangle/sync/test commands, and cross-repo transclusion anchor guard. |

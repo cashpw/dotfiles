@@ -3709,7 +3709,6 @@ The hierarchy is represented by '>'. For example, the input
   (global-org-modern-mode))
 
 (use-package! org-tufte-mode
-  :load-path (lambda () (file-name-concat cashpw/path--proj-dir "org-tufte-mode"))
   :commands (org-tufte-mode org-tufte-refresh))
 
 (after! org
@@ -10693,6 +10692,18 @@ Exclude project names listed in PROJECTS-TO-EXCLUDE."
 ;;  'cashpw/project-paths
 ;;  cashpw/gdrive-notes-dir-path)
 
+(use-package! cashpw-projectile-titles
+  :load-path (lambda () (expand-file-name "lisp" doom-user-dir))
+  :commands (cashpw-projectile-titles-load-cache
+             cashpw-projectile-titles-save-cache
+             cashpw-projectile-titles-register-marginalia
+             cashpw-projectile-titles-register-orderless
+             cashpw-projectile-titles-refresh
+             cashpw-projectile-titles-annotate
+             cashpw-projectile-titles-get
+             cashpw-projectile-titles-set
+             cashpw-projectile-titles-update))
+
 (defun cashpw/get-flattened-known-project-paths ()
   "Return a deduplicated list of canonical known project paths."
   (let* ((nested-paths
@@ -10707,11 +10718,37 @@ Exclude project names listed in PROJECTS-TO-EXCLUDE."
            #'string=)))
     paths))
 
-(defun cashpw/projectile-refresh-known-paths ()
-  "Refresh the paths which projectile knows about."
-  (interactive)
-  (projectile-clear-known-projects)
-  (setq projectile-known-projects (cashpw/get-flattened-known-project-paths)))
+(defun cashpw/projectile-refresh-known-paths (&optional refresh-metadata)
+  "Refresh the paths which projectile knows about.
+When called interactively without a prefix argument (or when REFRESH-METADATA
+is non-nil), also invoke `cashpw-projectile-titles-refresh-functions' to refresh
+project titles and re-sync known paths on completion.  With prefix argument
+`C-u', refresh local paths only."
+  (interactive (list (not current-prefix-arg)))
+  (setq projectile-known-projects (cashpw/get-flattened-known-project-paths))
+  (when (and (not noninteractive)
+             (fboundp 'projectile-save-known-projects))
+    (projectile-save-known-projects))
+  (when refresh-metadata
+    (require 'cashpw-projectile-titles)
+    (cashpw-projectile-titles-refresh
+     (lambda ()
+       (cashpw/projectile-refresh-known-paths nil)))))
+
+(after! projectile
+  (require 'cashpw-projectile-titles)
+  (unless noninteractive
+    (cashpw-projectile-titles-load-cache)))
+
+;; Keep `projectile' outermost so our registration runs after
+;; `projectile--marginalia-setup' regardless of package load order.
+(after! (projectile marginalia)
+  (require 'cashpw-projectile-titles)
+  (cashpw-projectile-titles-register-marginalia))
+
+(after! orderless
+  (require 'cashpw-projectile-titles)
+  (cashpw-projectile-titles-register-orderless))
 
 (unless (cashpw/machine-p 'local-overlay)
   (after! projectile (cashpw/projectile-refresh-known-paths)))

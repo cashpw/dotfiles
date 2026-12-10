@@ -237,6 +237,10 @@
 
 (package! org-modern)
 
+(package! org-tufte-mode
+  :recipe (:host github
+           :repo "cashpw/org-tufte-mode"))
+
 (package! zotra)
 
 (package! org-roam-contacts

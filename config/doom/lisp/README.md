@@ -9,6 +9,7 @@ configuration.
 | :--- | :--- | :--- |
 | [cashpw-agent-notes.el](cashpw-agent-notes.el) | [cashpw-agent-notes-test.el](cashpw-agent-notes-test.el) | List-safe `# @agent:` comment insertion, `[agent-added]` fence unwrapping, block-aware marker scanner/jumper, `gptel-rewrite` prose style hook, and comment-only marker font-lock. |
 | [cashpw-blog.el](cashpw-blog.el) | [cashpw-blog-test.el](cashpw-blog-test.el) | Direct Org note scanner, derived `'cashpw-hugo` backend, fail-closed staging verifier, interactive `SPC m m b` commands, and batch CLI exporter for `cashpw.com`. |
+| [cashpw-projectile-titles.el](cashpw-projectile-titles.el) | [cashpw-projectile-titles-test.el](cashpw-projectile-titles-test.el) | Generic Projectile project title cache, static overrides, Marginalia `'projectile-project` annotator, and explicit-refresh hook. |
 | [cashpw-prose.el](cashpw-prose.el) | [cashpw-prose-test.el](cashpw-prose-test.el) | Dual-backend prose linting pairing `harper-ls` (Eglot) with async `lint_prose` (Flymake), reversible buffer-local `flyspell-mode` handoff, Evil `z=`/`zg`/`]s`/`[s` keybindings, and untracked `~/.config/harper-ls/dictionary.txt`. |
 | [cashpw-time.el](cashpw-time.el) | [cashpw-time-test.el](cashpw-time-test.el) | Date and time constants, ISO week conversions, weekday scheduling helpers, and temporal predicates. |
 | [cashpw-weather.el](cashpw-weather.el) | [cashpw-weather-test.el](cashpw-weather-test.el) | Weather forecast client and temperature-threshold crossing helpers for home automation tasks. |
@@ -33,7 +34,7 @@ untracked.
 
 ## Running batch test suites
 
-Run all five Emacs Regression Testing (ERT) suites headlessly in batch mode:
+Run all six Emacs Regression Testing (ERT) suites headlessly in batch mode:
 
 ```bash
 B="$(ls -d ~/.config/emacs/.local/straight/build-*/ | tail -n 1)" && emacs --batch -Q \
@@ -42,7 +43,7 @@ B="$(ls -d ~/.config/emacs/.local/straight/build-*/ | tail -n 1)" && emacs --bat
   -L "${B}compat" -L "${B}citeproc" -L "${B}parsebib" -L "${B}queue" \
   -L "${B}string-inflection" -L "${B}request" \
   -L "${B}jsonrpc" -L "${B}eglot" -L "${B}refactor" -L "${B}flymake" \
-  -l cashpw-agent-notes-test -l cashpw-blog-test \
+  -l cashpw-agent-notes-test -l cashpw-blog-test -l cashpw-projectile-titles-test \
   -l cashpw-prose-test -l cashpw-time-test -l cashpw-weather-test \
   -f ert-run-tests-batch-and-exit
 ```

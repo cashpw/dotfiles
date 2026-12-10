@@ -808,13 +808,24 @@ A replacement for [[id:993ce95a-3771-4831-983a-d526b06fe00c][org's +pretty flag]
 
 ** =org-tufte-mode=
 
-Tufte-style Org layout with right-margin sidenotes and =:class fullwidth= support (loaded from local =~/proj/org-tufte-mode= while iterating).
+#+begin_quote
+Tufte-style reading and writing layout for Org mode in Emacs.
+
+/[[github:cashpw/org-tufte-mode][cashpw/org-tufte-mode]]/
+#+end_quote
+
+*** Package
+
+#+begin_src emacs-lisp :tangle packages-personal.el
+(package! org-tufte-mode
+  :recipe (:host github
+           :repo "cashpw/org-tufte-mode"))
+#+end_src
 
 *** Config
 
 #+begin_src emacs-lisp :tangle config-personal.el :results none
 (use-package! org-tufte-mode
-  :load-path (lambda () (file-name-concat cashpw/path--proj-dir "org-tufte-mode"))
   :commands (org-tufte-mode org-tufte-refresh))
 #+end_src
 
