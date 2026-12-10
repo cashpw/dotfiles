@@ -656,8 +656,13 @@ For example, if N is 4, return \"four\"."
    :n "." (cmd! (cashpw/select-from-todays-todos-and-go-to)))
   (:prefix
    ("j" . "jujutsu")
+   :desc "Annotate" :n "a" #'majutsu-annotate-addition
+   :desc "Bookmarks" :n "b" #'majutsu-bookmark
+   :desc "Diff" :n "d" #'majutsu-diff
    :desc "Open altered file" :n "f" #'cashpw/jj-open-altered-file
-   :desc "majutsu" :n "j" #'majutsu)
+   :desc "majutsu" :n "j" #'majutsu
+   :desc "Op log" :n "o" #'majutsu-op-log
+   :desc "Dispatch" :n "?" #'majutsu-dispatch)
   (:prefix
    ("l")
    ;; Note: "j" is intentionally left unbound here for optional local overlays.
@@ -2804,7 +2809,64 @@ If UNREAD-ONLY is non-nil, only show unread entries."
 (use-package! gnuplot
   :commands (gnuplot-mode gnuplot-make-buffer))
 
-;; (use-package! majutsu)
+(use-package! majutsu
+  :commands (majutsu
+             majutsu-log
+             majutsu-dispatch
+             majutsu-diff
+             majutsu-bookmark
+             majutsu-op-log
+             majutsu-evolog
+             majutsu-annotate-addition)
+  :custom
+  (majutsu-diff-refine-hunk t))
+
+(after! majutsu-diff
+  (require 'majutsu))
+
+(after! majutsu-annotate
+  (require 'majutsu))
+
+(defvar majutsu-jjdescription-comment-prefix)
+
+(after! server
+  (require 'majutsu-jjdescription))
+
+(defun cashpw/jjdescription-description-empty-p ()
+  "Return non-nil when the current JJ description buffer has no user text.
+Ignores blank or whitespace-only lines, lines starting with
+`majutsu-jjdescription-comment-prefix' (default \"JJ:\"), and everything from
+the `ignore-rest' directive onward."
+  (save-excursion
+    (save-restriction
+      (widen)
+      (goto-char (point-min))
+      (let* ((prefix (or (bound-and-true-p majutsu-jjdescription-comment-prefix)
+                         "JJ:"))
+             (comment-re (concat "^" (regexp-quote prefix)))
+             (ignore-rest-re (concat "^" (regexp-quote prefix)
+                                     "[ \t]*ignore-rest\\b"))
+             (empty t))
+        (while (and empty (not (eobp)) (not (looking-at-p ignore-rest-re)))
+          (unless (or (looking-at-p "^[ \t\r]*$")
+                      (looking-at-p comment-re))
+            (setq empty nil))
+          (forward-line 1))
+        empty))))
+
+(defun cashpw/jjdescription-maybe-insert-state ()
+  "Enter Evil insert state for empty JJ descriptions; keep Normal for amending."
+  (when (and (fboundp 'evil-insert-state)
+             (cashpw/jjdescription-description-empty-p))
+    (evil-insert-state)))
+
+(after! majutsu-jjdescription
+  ;; Restore Majutsu's default `bug-reference-mode' when pre-load hooks (such
+  ;; as `cashpw-prose-setup') bind `majutsu-jjdescription-setup-hook' before
+  ;; its `defcustom' evaluates.
+  (add-hook 'majutsu-jjdescription-setup-hook #'bug-reference-mode)
+  (add-hook 'majutsu-jjdescription-setup-hook
+            #'cashpw/jjdescription-maybe-insert-state))
 
 (defun cashpw/jj-root ()
   "Return the root directory of the current jj repository, or nil if not in a jj repo."

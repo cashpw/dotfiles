@@ -258,6 +258,66 @@ Defines the struct lazily at runtime so `tests.el' loads cleanly under
       (setq-default gptel-backend orig-backend
                     gptel-model orig-model))))
 
+(ert-deftest cashpw/jjdescription-description-empty-p-test ()
+  "Verify JJ description emptiness checks comments, whitespace, prefixes, and ignore-rest."
+  (with-temp-buffer
+    (insert "JJ: Change ID: abcdef12\nJJ: This commit contains the following changes:\nJJ:     M foo.el\n")
+    (should (cashpw/jjdescription-description-empty-p)))
+  (with-temp-buffer
+    (insert "   \n\t\nJJ: comment\n  \n")
+    (should (cashpw/jjdescription-description-empty-p)))
+  (with-temp-buffer
+    (insert "Add feature\n\nJJ: comment\n")
+    (should-not (cashpw/jjdescription-description-empty-p)))
+  (with-temp-buffer
+    (insert "\nJJ: comment\nJJ: ignore-rest\ndiff --git a/foo.el b/foo.el\n+bar\n")
+    (should (cashpw/jjdescription-description-empty-p)))
+  (with-temp-buffer
+    (insert "Summary before diff\nJJ: ignore-rest\ndiff --git a/foo.el b/foo.el\n")
+    (should-not (cashpw/jjdescription-description-empty-p)))
+  (let ((majutsu-jjdescription-comment-prefix "#"))
+    (with-temp-buffer
+      (insert "\n# custom comment\n")
+      (should (cashpw/jjdescription-description-empty-p)))
+    (with-temp-buffer
+      (insert "JJ: treated as content under custom prefix\n")
+      (should-not (cashpw/jjdescription-description-empty-p)))))
+
+(ert-deftest cashpw/jjdescription-maybe-insert-state-test ()
+  "Verify Evil insert state activates only for empty JJ descriptions."
+  (let ((insert-calls 0))
+    (cl-letf (((symbol-function 'evil-insert-state)
+               (lambda (&rest _) (setq insert-calls (1+ insert-calls)))))
+      (with-temp-buffer
+        (insert "\nJJ: comment\n")
+        (cashpw/jjdescription-maybe-insert-state)
+        (should (= insert-calls 1)))
+      (with-temp-buffer
+        (insert "Existing description\n\nJJ: comment\n")
+        (cashpw/jjdescription-maybe-insert-state)
+        (should (= insert-calls 1))))))
+
+(ert-deftest cashpw/majutsu-wired-test ()
+  "Verify `SPC j' bindings, `majutsu-diff-refine-hunk', and description hook."
+  (dolist (spec '(("j j" . majutsu)
+                  ("j f" . cashpw/jj-open-altered-file)
+                  ("j d" . majutsu-diff)
+                  ("j b" . majutsu-bookmark)
+                  ("j o" . majutsu-op-log)
+                  ("j a" . majutsu-annotate-addition)
+                  ("j ?" . majutsu-dispatch)))
+    (let ((cmd (lookup-key doom-leader-map (kbd (car spec)))))
+      (should (eq cmd (cdr spec)))
+      (should (commandp cmd))))
+  (when (featurep 'server)
+    (should (featurep 'majutsu-jjdescription)))
+  (require 'majutsu)
+  (should (eq majutsu-diff-refine-hunk t))
+  (should (memq #'cashpw/jjdescription-maybe-insert-state
+                majutsu-jjdescription-setup-hook))
+  (should (memq #'bug-reference-mode
+                majutsu-jjdescription-setup-hook)))
+
 (ert-deftest cashpw/prose-setup-wired-test ()
   "Verify `cashpw-prose' wires `.jjdescription', hooks, Eglot, and Evil keys."
   (require 'cashpw-prose)

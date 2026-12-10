@@ -14,8 +14,135 @@
 
 * Config
 
+=majutsu= provides Magit-style log, diff, bookmark, operation-log, and annotate workflows for Jujutsu. Native Evil, Embark, and Org integrations auto-load from =majutsu.el= via =with-eval-after-load= once =majutsu= loads, so they need no manual wiring here. Keep =majutsu= deferred via =:commands= and enable current-hunk word diffs (=majutsu-diff-refine-hunk= =t=) so large diffs stay fast. Because =majutsu-diff= and =majutsu-annotate= autoload directly without requiring =majutsu=, pull in =majutsu= after either loads so Evil, Embark, and Org integrations activate even when =SPC j d= or =SPC j a= is the first command run.
+
 #+begin_src emacs-lisp :tangle config-personal.el :results none
-;; (use-package! majutsu)
+(use-package! majutsu
+  :commands (majutsu
+             majutsu-log
+             majutsu-dispatch
+             majutsu-diff
+             majutsu-bookmark
+             majutsu-op-log
+             majutsu-evolog
+             majutsu-annotate-addition)
+  :custom
+  (majutsu-diff-refine-hunk t))
+
+(after! majutsu-diff
+  (require 'majutsu))
+
+(after! majutsu-annotate
+  (require 'majutsu))
+#+end_src
+
+** Description buffers
+
+Load =majutsu-jjdescription= once the Emacs server starts so terminal =jj describe= and =jj commit= sessions opened via =emacsclient= activate =majutsu-jjdescription-mode=, =with-editor=, =cashpw-prose=, and local overlay =SPC m j= bindings even before =majutsu= has been invoked. Start empty descriptions in Evil insert state while leaving existing descriptions in Normal state for amending.
+
+#+begin_src emacs-lisp :tangle config-personal.el :results none
+(defvar majutsu-jjdescription-comment-prefix)
+
+(after! server
+  (require 'majutsu-jjdescription))
+
+(defun cashpw/jjdescription-description-empty-p ()
+  "Return non-nil when the current JJ description buffer has no user text.
+Ignores blank or whitespace-only lines, lines starting with
+`majutsu-jjdescription-comment-prefix' (default \"JJ:\"), and everything from
+the `ignore-rest' directive onward."
+  (save-excursion
+    (save-restriction
+      (widen)
+      (goto-char (point-min))
+      (let* ((prefix (or (bound-and-true-p majutsu-jjdescription-comment-prefix)
+                         "JJ:"))
+             (comment-re (concat "^" (regexp-quote prefix)))
+             (ignore-rest-re (concat "^" (regexp-quote prefix)
+                                     "[ \t]*ignore-rest\\b"))
+             (empty t))
+        (while (and empty (not (eobp)) (not (looking-at-p ignore-rest-re)))
+          (unless (or (looking-at-p "^[ \t\r]*$")
+                      (looking-at-p comment-re))
+            (setq empty nil))
+          (forward-line 1))
+        empty))))
+
+(defun cashpw/jjdescription-maybe-insert-state ()
+  "Enter Evil insert state for empty JJ descriptions; keep Normal for amending."
+  (when (and (fboundp 'evil-insert-state)
+             (cashpw/jjdescription-description-empty-p))
+    (evil-insert-state)))
+
+(after! majutsu-jjdescription
+  ;; Restore Majutsu's default `bug-reference-mode' when pre-load hooks (such
+  ;; as `cashpw-prose-setup') bind `majutsu-jjdescription-setup-hook' before
+  ;; its `defcustom' evaluates.
+  (add-hook 'majutsu-jjdescription-setup-hook #'bug-reference-mode)
+  (add-hook 'majutsu-jjdescription-setup-hook
+            #'cashpw/jjdescription-maybe-insert-state))
+#+end_src
+
+#+begin_src emacs-lisp :tangle tests.el :results none
+(ert-deftest cashpw/jjdescription-description-empty-p-test ()
+  "Verify JJ description emptiness checks comments, whitespace, prefixes, and ignore-rest."
+  (with-temp-buffer
+    (insert "JJ: Change ID: abcdef12\nJJ: This commit contains the following changes:\nJJ:     M foo.el\n")
+    (should (cashpw/jjdescription-description-empty-p)))
+  (with-temp-buffer
+    (insert "   \n\t\nJJ: comment\n  \n")
+    (should (cashpw/jjdescription-description-empty-p)))
+  (with-temp-buffer
+    (insert "Add feature\n\nJJ: comment\n")
+    (should-not (cashpw/jjdescription-description-empty-p)))
+  (with-temp-buffer
+    (insert "\nJJ: comment\nJJ: ignore-rest\ndiff --git a/foo.el b/foo.el\n+bar\n")
+    (should (cashpw/jjdescription-description-empty-p)))
+  (with-temp-buffer
+    (insert "Summary before diff\nJJ: ignore-rest\ndiff --git a/foo.el b/foo.el\n")
+    (should-not (cashpw/jjdescription-description-empty-p)))
+  (let ((majutsu-jjdescription-comment-prefix "#"))
+    (with-temp-buffer
+      (insert "\n# custom comment\n")
+      (should (cashpw/jjdescription-description-empty-p)))
+    (with-temp-buffer
+      (insert "JJ: treated as content under custom prefix\n")
+      (should-not (cashpw/jjdescription-description-empty-p)))))
+
+(ert-deftest cashpw/jjdescription-maybe-insert-state-test ()
+  "Verify Evil insert state activates only for empty JJ descriptions."
+  (let ((insert-calls 0))
+    (cl-letf (((symbol-function 'evil-insert-state)
+               (lambda (&rest _) (setq insert-calls (1+ insert-calls)))))
+      (with-temp-buffer
+        (insert "\nJJ: comment\n")
+        (cashpw/jjdescription-maybe-insert-state)
+        (should (= insert-calls 1)))
+      (with-temp-buffer
+        (insert "Existing description\n\nJJ: comment\n")
+        (cashpw/jjdescription-maybe-insert-state)
+        (should (= insert-calls 1))))))
+
+(ert-deftest cashpw/majutsu-wired-test ()
+  "Verify `SPC j' bindings, `majutsu-diff-refine-hunk', and description hook."
+  (dolist (spec '(("j j" . majutsu)
+                  ("j f" . cashpw/jj-open-altered-file)
+                  ("j d" . majutsu-diff)
+                  ("j b" . majutsu-bookmark)
+                  ("j o" . majutsu-op-log)
+                  ("j a" . majutsu-annotate-addition)
+                  ("j ?" . majutsu-dispatch)))
+    (let ((cmd (lookup-key doom-leader-map (kbd (car spec)))))
+      (should (eq cmd (cdr spec)))
+      (should (commandp cmd))))
+  (when (featurep 'server)
+    (should (featurep 'majutsu-jjdescription)))
+  (require 'majutsu)
+  (should (eq majutsu-diff-refine-hunk t))
+  (should (memq #'cashpw/jjdescription-maybe-insert-state
+                majutsu-jjdescription-setup-hook))
+  (should (memq #'bug-reference-mode
+                majutsu-jjdescription-setup-hook)))
 #+end_src
 
 ** Altered files

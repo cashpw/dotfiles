@@ -1239,8 +1239,13 @@ Doom Emacs provides =alert=.
    :n "." (cmd! (cashpw/select-from-todays-todos-and-go-to)))
   (:prefix
    ("j" . "jujutsu")
+   :desc "Annotate" :n "a" #'majutsu-annotate-addition
+   :desc "Bookmarks" :n "b" #'majutsu-bookmark
+   :desc "Diff" :n "d" #'majutsu-diff
    :desc "Open altered file" :n "f" #'cashpw/jj-open-altered-file
-   :desc "majutsu" :n "j" #'majutsu)
+   :desc "majutsu" :n "j" #'majutsu
+   :desc "Op log" :n "o" #'majutsu-op-log
+   :desc "Dispatch" :n "?" #'majutsu-dispatch)
   (:prefix
    ("l")
    ;; Note: "j" is intentionally left unbound here for optional local overlays.
