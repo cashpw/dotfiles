@@ -1,3 +1,27 @@
+(ert-deftest cashpw/centered-cursor-mode-wired-test ()
+  "Verify `SPC t C' resolves and toggles `centered-cursor-mode' cleanly."
+  (unless (and (fboundp 'cashpw/machine-p)
+               (cashpw/machine-p 'personal-phone))
+    (should (featurep 'mwheel))
+    (let ((cmd (lookup-key doom-leader-map (kbd "t C"))))
+      (should (eq cmd #'centered-cursor-mode))
+      (should (commandp cmd))
+      (let ((orig-buf (window-buffer (selected-window))))
+        (with-temp-buffer
+          (dotimes (i 40) (insert (format "line %d\n" i)))
+          (goto-char (point-min))
+          (unwind-protect
+              (progn
+                (set-window-buffer (selected-window) (current-buffer))
+                (call-interactively cmd)
+                (should centered-cursor-mode)
+                (call-interactively cmd)
+                (should-not centered-cursor-mode))
+            (when (bound-and-true-p centered-cursor-mode)
+              (centered-cursor-mode -1))
+            (when (buffer-live-p orig-buf)
+              (set-window-buffer (selected-window) orig-buf))))))))
+
 ;;; gptel UX Foundation Tests
 
 (ert-deftest cashpw/gptel-strip-rewrite-fences-prog-mode-test ()

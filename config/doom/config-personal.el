@@ -384,10 +384,15 @@ For example, if N is 4, return \"four\"."
     "curl --silent --location %s | grep '<title>' | sed 's/.*<title>\\(.*\\)<\\/title>.*/\\1/'"
     (shell-quote-argument url))))
 
-(unless
-    ;; Avoid 'void-variable mouse-wheel-up-event' error
-    (or (cashpw/machine-p 'local-overlay) (cashpw/machine-p 'personal-phone))
-  (use-package! centered-cursor-mode))
+(unless (cashpw/machine-p 'personal-phone)
+  (use-package! centered-cursor-mode
+    :commands (centered-cursor-mode global-centered-cursor-mode)
+    :init
+    ;; Upstream `centered-cursor-mode.el' calls `(require 'mouse-wheel-mode nil 'noerror)'
+    ;; instead of `(require 'mwheel nil 'noerror)', so on TTY/daemon sessions where
+    ;; `mouse-wheel-mode' is autoloaded as `t' before `mwheel' loads, building `ccm-map'
+    ;; raises `(void-variable mouse-wheel-up-event)'.
+    (require 'mwheel nil t)))
 
 (use-package! kkp
   :ensure t
@@ -803,6 +808,7 @@ For example, if N is 4, return \"four\"."
   (:prefix ("p") :n "u" #'cashpw/projectile-refresh-known-paths)
   (:prefix
    ("t")
+   :desc "Centered cursor"
    :n "C" #'centered-cursor-mode
    (:prefix
     ("d" . "Debug")
@@ -2927,7 +2933,8 @@ TODO")))))
   :config
   (defun cashpw/speed-type-mode-hook ()
     "Hooks for monkeytype-mode."
-    (centered-cursor-mode)
+    (when (fboundp 'centered-cursor-mode)
+      (centered-cursor-mode))
     (evil-escape-mode -1)
     (evil-insert -1))
   (add-hook 'speed-type-mode-hook #'cashpw/speed-type-mode-hook))

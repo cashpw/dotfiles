@@ -17,9 +17,7 @@
 
 (package! aggressive-indent)
 
-(unless
-    ;; Avoid 'void-variable mouse-wheel-up-event' error
-    (or (cashpw/machine-p 'local-overlay) (cashpw/machine-p 'personal-phone))
+(unless (cashpw/machine-p 'personal-phone)
   (package! centered-cursor-mode))
 
 (package! kkp)

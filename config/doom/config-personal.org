@@ -621,19 +621,48 @@ Keeps the cursor centered vertically on the screen during scrolling.
 **** Package
 
 #+begin_src emacs-lisp :tangle packages-personal.el
-(unless
-    ;; Avoid 'void-variable mouse-wheel-up-event' error
-    (or (cashpw/machine-p 'local-overlay) (cashpw/machine-p 'personal-phone))
+(unless (cashpw/machine-p 'personal-phone)
   (package! centered-cursor-mode))
 #+end_src
 
 **** Config
 
 #+begin_src emacs-lisp :tangle config-personal.el :results none
-(unless
-    ;; Avoid 'void-variable mouse-wheel-up-event' error
-    (or (cashpw/machine-p 'local-overlay) (cashpw/machine-p 'personal-phone))
-  (use-package! centered-cursor-mode))
+(unless (cashpw/machine-p 'personal-phone)
+  (use-package! centered-cursor-mode
+    :commands (centered-cursor-mode global-centered-cursor-mode)
+    :init
+    ;; Upstream `centered-cursor-mode.el' calls `(require 'mouse-wheel-mode nil 'noerror)'
+    ;; instead of `(require 'mwheel nil 'noerror)', so on TTY/daemon sessions where
+    ;; `mouse-wheel-mode' is autoloaded as `t' before `mwheel' loads, building `ccm-map'
+    ;; raises `(void-variable mouse-wheel-up-event)'.
+    (require 'mwheel nil t)))
+#+end_src
+
+#+begin_src emacs-lisp :tangle tests.el :results none
+(ert-deftest cashpw/centered-cursor-mode-wired-test ()
+  "Verify `SPC t C' resolves and toggles `centered-cursor-mode' cleanly."
+  (unless (and (fboundp 'cashpw/machine-p)
+               (cashpw/machine-p 'personal-phone))
+    (should (featurep 'mwheel))
+    (let ((cmd (lookup-key doom-leader-map (kbd "t C"))))
+      (should (eq cmd #'centered-cursor-mode))
+      (should (commandp cmd))
+      (let ((orig-buf (window-buffer (selected-window))))
+        (with-temp-buffer
+          (dotimes (i 40) (insert (format "line %d\n" i)))
+          (goto-char (point-min))
+          (unwind-protect
+              (progn
+                (set-window-buffer (selected-window) (current-buffer))
+                (call-interactively cmd)
+                (should centered-cursor-mode)
+                (call-interactively cmd)
+                (should-not centered-cursor-mode))
+            (when (bound-and-true-p centered-cursor-mode)
+              (centered-cursor-mode -1))
+            (when (buffer-live-p orig-buf)
+              (set-window-buffer (selected-window) orig-buf))))))))
 #+end_src
 
 *** =kkp=
@@ -1362,6 +1391,7 @@ Doom Emacs provides =alert=.
   (:prefix ("p") :n "u" #'cashpw/projectile-refresh-known-paths)
   (:prefix
    ("t")
+   :desc "Centered cursor"
    :n "C" #'centered-cursor-mode
    (:prefix
     ("d" . "Debug")
