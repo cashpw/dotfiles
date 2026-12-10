@@ -86,7 +86,9 @@ or drafting.
     `<appDataDir>/brain/<conversation-id>/scratch/<slug>-draft.md` in one pass
     following `design.md` and `writing/docs.md`, stripping prompt blockquotes
     and the touchpoint checklist block, and marking unverified items with
-    `[NEEDS HUMAN INPUT: ...]` or `[UNVERIFIED: ...]`.
+    `[NEEDS HUMAN INPUT: ...]` or `[UNVERIFIED: ...]`. Run
+    `lint_prose --profile=human-doc` on the scratch draft and fix deterministic
+    findings before dispatching the critic.
 6.  Dispatch one clean-session `Critic` subagent (`TypeName: "self"`,
     `Role: "Critic"`, `Model: "inherit"`) passing `scratch/<slug>-draft.md`,
     `scratch/<slug>-triage.md`, `design.md`, and `writing/docs.md` to verify

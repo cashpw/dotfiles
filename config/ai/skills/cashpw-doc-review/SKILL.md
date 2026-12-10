@@ -29,6 +29,12 @@ of inventing filler nits.
     -   `project-plan.md`, `retrospective.md`, or leadership approvers:
         `~/.config/ai/prompts/writing/non-technical.md`
     -   `ai-spec.md`: `~/.config/ai/prompts/writing/for-agents.md`
+
+    For human docs (skip on `ai-spec.md`), run
+    `lint_prose --profile=human-doc --style-as-info` (passing `--syntax=org` or
+    `--stdin-filename=<name>.org` when piping inline Org content over stdin) to
+    surface deterministic leaks, broken syntax, and advisory style notes
+    upfront.
 3.  Dispatch a separate subagent (`TypeName: "self"`, `Role: "Critic"`,
     `Model: "inherit"`) for each of the three review perspectives below,
     skipping third-party personas (`architect`, `reviewer`, `planner`) because

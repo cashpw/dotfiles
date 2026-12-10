@@ -31,8 +31,15 @@ for user approval before overwriting an existing file on disk.
     `~/.config/ai/prompts/writing/chat.md`).
 2.  Run content editing (following the Content editing section below) so the
     argument and structure settle before polishing sentences.
-3.  Run available formatters and mechanical checks (for example: `mdformat` or
-    Markdown linters).
+3.  Run `lint_prose --profile=<surface>` (for example: `human-doc`, `bug`, or
+    `cl-desc`, passing `--style-as-info` on human-authored drafts so advisory
+    voice and style findings stay `info` while safety and syntax findings stay
+    at `error` severity; falling back to
+    `python3 -S -B ~/.config/ai/lint_prose/lint_prose.py`) alongside available
+    formatters and mechanical checks (for example: `mdformat` or Markdown
+    linters), and fix deterministic findings before calling the cold copy
+    editor. Pass `-` to pipe prose snippets over standard input without writing
+    a temporary file.
 4.  Run copy editing in a fresh cold subagent (`TypeName: "self"`,
     `Model: "inherit"`), passing the draft, the Copy editing section below,
     `~/.config/ai/prompts/writing_style.md`, the matching audience guide, and
@@ -41,7 +48,7 @@ for user approval before overwriting an existing file on disk.
     `Model: "inherit"`), passing the copy-edited draft, the Simplification
     section below, `~/.config/ai/prompts/writing_style.md`, and the matching
     audience guide.
-6.  Re-run formatters and mechanical checks.
+6.  Re-run `lint_prose`, formatters, and mechanical checks after simplification.
 
 ### Stage guardrails
 

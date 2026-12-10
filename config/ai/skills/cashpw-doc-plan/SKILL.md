@@ -73,7 +73,9 @@ or drafting.
 5.  Batch-draft the full document to
     `<appDataDir>/brain/<conversation-id>/scratch/<slug>-draft.md` in one pass
     following the template and writing guides, marking unknown dates or
-    allocations with `[NEEDS HUMAN INPUT: ...]`.
+    allocations with `[NEEDS HUMAN INPUT: ...]`. Run
+    `lint_prose --profile=human-doc` on the scratch draft and fix deterministic
+    findings before dispatching the critic.
 6.  Dispatch one clean-session `Critic` subagent (`TypeName: "self"`,
     `Role: "Critic"`, `Model: "inherit"`) passing the draft, template, and
     writing guides to verify dependency claims against raw sources, check
