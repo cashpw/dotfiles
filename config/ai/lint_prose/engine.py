@@ -32,7 +32,6 @@ _COMMIT_BASENAMES: frozenset[str] = frozenset({
 })
 _VALE_BLANK_ZONES = (
     models.LineZone.FENCE
-    | models.LineZone.FRONTMATTER
     | models.LineZone.QUOTE
     | models.LineZone.NOEXPORT
 )
@@ -108,22 +107,27 @@ def prepare_vale_input(
 ) -> str:
   """Prepares text for Vale stdin, blanking selected zones and CL footers.
 
-  For `org`, `email`, and `commit` syntaxes, blanks lines marked with `FENCE`,
-  `FRONTMATTER`, `QUOTE`, or `NOEXPORT` (leaving `HORIZONTAL_RULE` and
-  `SETEXT_UNDERLINE` intact). When `cl_footer_spans` is provided, also blanks
-  ignored trailers, footer lines, `DETAILS` zones, and `KEY=value` lines.
+  Always blanks `FRONTMATTER` lines so YAML frontmatter never leaks into
+  Vale across any syntax. For `org`, `email`, and `commit` syntaxes, also
+  blanks lines marked with `FENCE`, `QUOTE`, or `NOEXPORT` (leaving
+  `HORIZONTAL_RULE` and `SETEXT_UNDERLINE` intact). When `cl_footer_spans` is
+  provided, also blanks ignored trailers, footer lines, `DETAILS` zones, and
+  `KEY=value` lines.
 
   Args:
     doc: Masked document to prepare for Vale.
     cl_footer_spans: Located CL trailer/footer spans, or None when not linting a
-      CL description. For Markdown with `cl_footer_spans=None`, returns
-      `doc.source_text` unchanged.
+      CL description. For Markdown without frontmatter and
+      `cl_footer_spans=None`, returns `doc.source_text` unchanged.
 
   Returns:
     Text buffer to pass on Vale stdin with 1-based line numbers preserved.
   """
   blank_non_prose = doc.syntax in ('org', 'email', 'commit')
-  if cl_footer_spans is None and not blank_non_prose:
+  has_frontmatter = any(
+      zone & models.LineZone.FRONTMATTER for zone in doc.zones
+  )
+  if cl_footer_spans is None and not blank_non_prose and not has_frontmatter:
     return doc.source_text
   excluded = (
       cl_footer_spans.ignored_indices | cl_footer_spans.footer_indices
@@ -134,7 +138,8 @@ def prepare_vale_input(
   for line_index, line in enumerate(doc.source_lines):
     zone = doc.zones[line_index]
     should_blank = (
-        (blank_non_prose and bool(zone & _VALE_BLANK_ZONES))
+        bool(zone & models.LineZone.FRONTMATTER)
+        or (blank_non_prose and bool(zone & _VALE_BLANK_ZONES))
         or line_index in excluded
         or (
             cl_footer_spans is not None

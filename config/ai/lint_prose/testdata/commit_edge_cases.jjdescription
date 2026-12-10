@@ -1,0 +1,13 @@
+Update cache eviction policy.
+
+What?
+
+Evict stale entries under memory pressure.
+
+JJ: This commit contains the following changes:
+JJ:     We leverage robust synergy — UNKN here.
+# ------------------------ >8 ------------------------
+diff --git a/cache.py b/cache.py
+--- a/cache.py
++++ b/cache.py
++We leverage robust synergy — UNKN here.

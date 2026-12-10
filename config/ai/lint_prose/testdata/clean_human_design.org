@@ -1,0 +1,35 @@
+#+title: Routing cache design
+#+author: Alex
+
+:PROPERTIES:
+:ID: 2026-12-10-clean
+:END:
+
+- Status: Draft
+- Code anchor: =CacheManager=, =ShardRouter=, =EvictionPolicy=
+
+* Overview
+
+The routing cache stores Missed Turn Rate (MTR) counters in memory so retries
+finish without disk reads. When the flag is enabled, the cap is required across
+every worker and the table is configured at startup. Run the test harness before
+changing key formats[fn:1].
+
+* Comparison
+
+| Policy | Entry point | Memory cap |
+|--------+-------------+------------|
+| LRU    | =SelectLru= | 256 MB     |
+| Clock  | =SelectClk= | 256 MB     |
+
+#+begin_src python
+# Masked code block — leverage robust synergy and UNKN stay ignored.
+def select_key(mtr_value):
+  return mtr_value
+#+end_src
+
+[fn:1] Verified over a 48-hour soak on staging hardware.
+
+* Scratch notes :noexport:
+
+We leverage robust synergy — UNKN inside noexport stays ignored.

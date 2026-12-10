@@ -1,5 +1,6 @@
 """Hermetic pure-stdlib unit tests for the `lint_prose` package."""
 
+from collections.abc import Mapping, Sequence
 import io
 import json
 import os
@@ -3537,6 +3538,156 @@ class AcronymsRulesTest(unittest.TestCase):
         [(finding.rule, finding.severity) for finding in soft.findings],
         [('unexpanded-acronym', 'info')],
     )
+
+
+def assert_corpus_expectations(
+    test_case: unittest.TestCase,
+    case_id: str,
+    findings: Sequence[models.Finding],
+    *,
+    must_flag: Sequence[Mapping[str, object]],
+    must_not_flag: Sequence[str],
+    must_not_flag_lines: Sequence[int],
+) -> None:
+  """Verifies recall and precision assertions from a corpus manifest."""
+  for req in must_flag:
+    rule = str(req['rule'])
+    match_sub = str(req.get('match_contains', ''))
+    req_line = req.get('line')
+    req_sev = req.get('severity')
+    matched = any(
+        finding.rule == rule
+        and (not match_sub or match_sub in finding.match)
+        and (req_line is None or finding.line == req_line)
+        and (req_sev is None or finding.severity == req_sev)
+        for finding in findings
+    )
+    test_case.assertTrue(
+        matched,
+        msg=f'{case_id}: missing expected finding {req!r}; got {findings!r}',
+    )
+
+  if '*' in must_not_flag:
+    test_case.assertFalse(
+        findings,
+        msg=f'{case_id}: expected zero findings, got {findings!r}',
+    )
+  else:
+    forbidden = set(must_not_flag)
+    for finding in findings:
+      test_case.assertNotIn(
+          finding.rule,
+          forbidden,
+          msg=f'{case_id}: unexpected forbidden rule {finding!r}',
+      )
+
+  forbidden_lines = set(must_not_flag_lines)
+  for finding in findings:
+    test_case.assertNotIn(
+        finding.line,
+        forbidden_lines,
+        msg=f'{case_id}: unexpected finding on masked line {finding!r}',
+    )
+
+
+class GoldenRegressionCorpusTest(unittest.TestCase):
+
+  def test_prepare_vale_input_blanks_markdown_yaml_frontmatter(self):
+    md_text = (
+        '---\n'
+        'title: Frontmatter leverage UNKN\n'
+        '---\n'
+        '\n'
+        'Body prose stays intact.\n'
+        '```text\n'
+        'fenced code\n'
+        '```\n'
+    )
+    doc = lint_prose.mask_markdown(md_text, filename='doc.md')
+    prepared = engine.prepare_vale_input(doc, cl_footer_spans=None)
+    lines = prepared.splitlines()
+    self.assertEqual(len(lines), len(doc.source_lines))
+    self.assertEqual(lines[:4], ['', '', '', ''])
+    self.assertEqual(lines[4], 'Body prose stays intact.')
+    self.assertEqual(lines[5:], ['```text', 'fenced code', '```'])
+
+  def test_generic_golden_corpus_structural_precision_and_recall(self):
+    testdata_dir = os.path.join(config.resolve_base_dir(), 'testdata')
+    manifest_path = os.path.join(testdata_dir, 'manifest.json')
+    with open(manifest_path, encoding='utf-8') as manifest_file:
+      manifest = json.load(manifest_file)
+    cases = manifest['cases']
+    self.assertTrue(cases)
+
+    with tempfile.TemporaryDirectory() as empty_dir:
+      for case in cases:
+        case_id = case['id']
+        with self.subTest(case=case_id):
+          fixture_path = os.path.join(testdata_dir, case['file'])
+          with open(fixture_path, encoding='utf-8') as fixture_file:
+            text = fixture_file.read()
+          raw_lines = text.splitlines()
+          for field in (
+              'structural_must_not_flag_lines',
+              'vale_must_not_flag_lines',
+          ):
+            for line_no in case.get(field, ()):
+              self.assertGreaterEqual(line_no, 1, msg=f'{case_id}:{field}')
+              self.assertLessEqual(
+                  line_no, len(raw_lines), msg=f'{case_id}:{field}'
+              )
+              self.assertTrue(
+                  raw_lines[line_no - 1].strip(),
+                  msg=(
+                      f'{case_id}:{field} points to blank line {line_no}'
+                  ),
+              )
+          for field in ('structural_must_flag', 'vale_must_flag'):
+            for req in case.get(field, ()):
+              self.assertTrue(
+                  str(req.get('rule', '')).strip(),
+                  msg=f'{case_id}:{field} missing rule in {req!r}',
+              )
+              if (line_no := req.get('line')) is not None:
+                self.assertGreaterEqual(line_no, 1, msg=f'{case_id}:{field}')
+                self.assertLessEqual(
+                    line_no, len(raw_lines), msg=f'{case_id}:{field}'
+                )
+                self.assertTrue(
+                    raw_lines[line_no - 1].strip(),
+                    msg=(
+                        f'{case_id}:{field} points to blank line {line_no}'
+                    ),
+                )
+
+          result = lint_prose.lint_text(
+              text,
+              filename=case['file'],
+              profile=case.get('profile', 'human-doc'),
+              syntax=case.get('syntax', 'auto'),
+              strict=bool(case.get('strict', False)),
+              style_as_info=bool(case.get('style_as_info', False)),
+              glossary=tuple(case.get('glossary', ())),
+              overlay_dir=empty_dir,
+              use_vale=False,
+              use_user_glossary=False,
+          )
+          if 'expect_ok_structural' in case:
+            self.assertEqual(
+                result.ok,
+                case['expect_ok_structural'],
+                msg=f'{case_id}: {result.findings!r}',
+            )
+          assert_corpus_expectations(
+              self,
+              case_id,
+              result.findings,
+              must_flag=case.get('structural_must_flag', []),
+              must_not_flag=case.get('structural_must_not_flag', []),
+              must_not_flag_lines=case.get(
+                  'structural_must_not_flag_lines', []
+              ),
+          )
 
 
 if __name__ == '__main__':

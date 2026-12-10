@@ -1,0 +1,149 @@
+{
+  "version": "1",
+  "cases": [
+    {
+      "id": "ai_slop_draft_md",
+      "file": "ai_slop_draft.md",
+      "profile": "human-doc",
+      "syntax": "auto",
+      "expect_ok_structural": false,
+      "expect_ok_vale": false,
+      "structural_must_flag": [
+        {"rule": "backtick-density"},
+        {"rule": "em-dash"},
+        {"rule": "backticked-prose", "match_contains": "15%"},
+        {"rule": "backticked-prose", "match_contains": "HTTP 503"},
+        {"rule": "unexpanded-acronym", "match_contains": "MTR"},
+        {"rule": "unexpanded-acronym", "match_contains": "LAP (Lane Aware Polyline)"},
+        {"rule": "bold-colon-wall"},
+        {"rule": "footnote-integrity", "match_contains": "[^1]"},
+        {"rule": "chatbot-residue", "match_contains": "I hope this helps"}
+      ],
+      "vale_must_flag": [
+        {"rule": "cashpw.Slop", "match_contains": "robust"},
+        {"rule": "cashpw.Slop", "match_contains": "leverage"},
+        {"rule": "cashpw.Slop", "match_contains": "utilize"},
+        {"rule": "cashpw.Contrast"},
+        {"rule": "cashpw.ParticipialTails"},
+        {"rule": "cashpw.StackedHedge"},
+        {"rule": "cashpw.SoftPhrasalVerbs", "match_contains": "spin up"},
+        {"rule": "cashpw.HarnessVerb", "match_contains": "harness"},
+        {"rule": "cashpw.Nominalizations", "match_contains": "perform an evaluation"},
+        {"rule": "cashpw.PassiveVoice", "match_contains": "are deleted"},
+        {"rule": "cashpw.PassiveVoice", "match_contains": "was deployed"},
+        {"rule": "cashpw.Closers", "match_contains": "That distinction matters."}
+      ],
+      "vale_must_not_flag": ["cashpw.Acronyms", "cashpw.EmDash"]
+    },
+    {
+      "id": "ai_slop_draft_org",
+      "file": "ai_slop_draft.org",
+      "profile": "human-doc",
+      "syntax": "auto",
+      "expect_ok_structural": false,
+      "expect_ok_vale": false,
+      "structural_must_flag": [
+        {"rule": "em-dash"},
+        {"rule": "unexpanded-acronym", "match_contains": "QOS"},
+        {"rule": "unexpanded-acronym", "match_contains": "RWL (Read-Write Lock)"},
+        {"rule": "bold-colon-wall"},
+        {"rule": "footnote-integrity", "match_contains": "[fn:1]"}
+      ],
+      "structural_must_not_flag_lines": [8, 14, 33],
+      "vale_must_flag": [
+        {"rule": "cashpw.Slop", "match_contains": "leverage"},
+        {"rule": "cashpw.Slop", "match_contains": "utilize"},
+        {"rule": "cashpw.HarnessVerb", "match_contains": "harness"},
+        {"rule": "cashpw.SoftPhrasalVerbs", "match_contains": "spin up"},
+        {"rule": "cashpw.PassiveVoice", "match_contains": "were routed"}
+      ],
+      "vale_must_not_flag_lines": [8, 14, 33]
+    },
+    {
+      "id": "clean_human_design_md",
+      "file": "clean_human_design.md",
+      "profile": "human-doc",
+      "syntax": "auto",
+      "expect_ok_structural": true,
+      "expect_ok_vale": true,
+      "structural_must_not_flag": ["*"],
+      "vale_must_not_flag": ["*"]
+    },
+    {
+      "id": "clean_human_design_org",
+      "file": "clean_human_design.org",
+      "profile": "human-doc",
+      "syntax": "auto",
+      "expect_ok_structural": true,
+      "expect_ok_vale": true,
+      "structural_must_not_flag": ["*"],
+      "vale_must_not_flag": ["*"]
+    },
+    {
+      "id": "edge_cases_masking_and_pos",
+      "file": "edge_cases_masking_and_pos.md",
+      "profile": "human-doc",
+      "syntax": "auto",
+      "expect_ok_structural": false,
+      "expect_ok_vale": false,
+      "structural_must_flag": [
+        {"rule": "unexpanded-acronym", "match_contains": "LAP (Lane Aware Polyline)"},
+        {"rule": "ai-citation-leak", "match_contains": "oaicite:"}
+      ],
+      "structural_must_not_flag": ["backtick-density", "em-dash"],
+      "structural_must_not_flag_lines": [2, 8, 9, 13, 14, 20, 26, 30, 37],
+      "vale_must_flag": [
+        {"rule": "cashpw.DanglingConjunction", "line": 16},
+        {"rule": "cashpw.HarnessVerb", "line": 26, "match_contains": "harness"},
+        {"rule": "cashpw.PassiveVoice", "line": 27, "match_contains": "are deleted"}
+      ],
+      "vale_must_not_flag": ["cashpw.Slop"],
+      "vale_must_not_flag_lines": [2, 8, 9, 20, 23, 30, 34, 37]
+    },
+    {
+      "id": "clean_human_with_glossary",
+      "file": "clean_human_with_glossary.md",
+      "profile": "human-doc",
+      "syntax": "auto",
+      "glossary": ["LAP,MTR,AcmeRouter"],
+      "expect_ok_structural": true,
+      "expect_ok_vale": true,
+      "structural_must_not_flag": ["*"],
+      "vale_must_not_flag": ["*"]
+    },
+    {
+      "id": "human_draft_style_as_info",
+      "file": "human_draft_style_as_info.md",
+      "profile": "human-doc",
+      "syntax": "auto",
+      "style_as_info": true,
+      "strict": true,
+      "expect_ok_structural": true,
+      "expect_ok_vale": true,
+      "structural_must_flag": [
+        {"rule": "typography", "severity": "info"},
+        {"rule": "em-dash", "severity": "info"},
+        {"rule": "backticked-prose", "severity": "info"},
+        {"rule": "unexpanded-acronym", "severity": "info", "match_contains": "LAP"}
+      ],
+      "vale_must_flag": [
+        {"rule": "cashpw.Slop", "severity": "info", "match_contains": "leverage"}
+      ]
+    },
+    {
+      "id": "commit_edge_cases",
+      "file": "commit_edge_cases.jjdescription",
+      "profile": "cl-desc",
+      "syntax": "auto",
+      "expect_ok_structural": false,
+      "expect_ok_vale": false,
+      "structural_must_flag": [
+        {"rule": "cl-hygiene", "line": 1, "match_contains": "."},
+        {"rule": "cl-hygiene", "line": 3, "match_contains": "What?"}
+      ],
+      "structural_must_not_flag": ["em-dash", "unexpanded-acronym"],
+      "structural_must_not_flag_lines": [7, 8, 9, 10, 11, 12, 13],
+      "vale_must_not_flag": ["*"]
+    }
+  ]
+}

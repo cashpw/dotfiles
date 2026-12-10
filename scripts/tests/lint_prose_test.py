@@ -553,6 +553,92 @@ class HostValeCanaryTest(unittest.TestCase):
     # Python owns acronyms; cashpw.Acronyms stays disabled in Vale to avoid dupes.
     self.assertEqual(rules_by_line[5], [('unexpanded-acronym', 'warning')])
 
+  def test_generic_golden_corpus_live_vale_precision_and_recall(self):
+    testdata_dir = os.path.join(_LINT_PROSE_DIR, 'testdata')
+    with open(
+        os.path.join(testdata_dir, 'manifest.json'), encoding='utf-8'
+    ) as manifest_file:
+      manifest = json.load(manifest_file)
+
+    with tempfile.TemporaryDirectory() as empty_dir:
+      for case in manifest['cases']:
+        case_id = case['id']
+        with self.subTest(case=case_id):
+          with open(
+              os.path.join(testdata_dir, case['file']), encoding='utf-8'
+          ) as fixture_file:
+            text = fixture_file.read()
+          result = lint_prose.lint_text(
+              text,
+              filename=case['file'],
+              profile=case.get('profile', 'human-doc'),
+              syntax=case.get('syntax', 'auto'),
+              strict=bool(case.get('strict', False)),
+              style_as_info=bool(case.get('style_as_info', False)),
+              glossary=tuple(case.get('glossary', ())),
+              overlay_dir=empty_dir,
+              use_vale=True,
+              use_user_glossary=False,
+          )
+          self.assertIn('vale', result.backends)
+          if 'expect_ok_vale' in case:
+            self.assertEqual(
+                result.ok,
+                case['expect_ok_vale'],
+                msg=f'{case_id}: {result.findings!r}',
+            )
+          vale_findings = tuple(
+              finding
+              for finding in result.findings
+              if finding.backend == 'vale'
+          )
+          for req in case.get('vale_must_flag', ()):
+            rule = req['rule']
+            match_sub = req.get('match_contains', '')
+            req_line = req.get('line')
+            req_sev = req.get('severity')
+            matched = any(
+                finding.rule == rule
+                and (not match_sub or match_sub in finding.match)
+                and (req_line is None or finding.line == req_line)
+                and (req_sev is None or finding.severity == req_sev)
+                for finding in vale_findings
+            )
+            self.assertTrue(
+                matched,
+                msg=(
+                    f'{case_id}: missing expected Vale finding {req!r}; '
+                    f'got {vale_findings!r}'
+                ),
+            )
+          forbidden = set(case.get('vale_must_not_flag', ()))
+          if '*' in forbidden:
+            self.assertEqual(
+                vale_findings,
+                (),
+                msg=(
+                    f'{case_id}: expected zero Vale findings, got'
+                    f' {vale_findings!r}'
+                ),
+            )
+          else:
+            for finding in vale_findings:
+              self.assertNotIn(
+                  finding.rule,
+                  forbidden,
+                  msg=f'{case_id}: forbidden Vale rule {finding!r}',
+              )
+          forbidden_lines = set(case.get('vale_must_not_flag_lines', ()))
+          for finding in vale_findings:
+            self.assertNotIn(
+                finding.line,
+                forbidden_lines,
+                msg=(
+                    f'{case_id}: unexpected Vale finding on masked line'
+                    f' {finding!r}'
+                ),
+            )
+
 
 if __name__ == '__main__':
   unittest.main()

@@ -1,0 +1,33 @@
+#+title: Cache migration notes
+
+:PROPERTIES:
+:ID: 2026-12-10-slop
+:END:
+
+#+begin_src python
+# Masked code block — we leverage robust synergy and UNKN here.
+def run():
+  pass
+#+end_src
+
+#+begin_comment
+Ignored comment — leverage robust synergy and UNKN.
+#+end_comment
+
+* Overview
+
+We leverage a robust migration path — while tracking QOS and
+RWL (Read-Write Lock) metrics. Requests were routed to a standby node.
+
+- *First:* We utilize the primary cache.
+- *Second:* We harness new batch queues.
+- *Third:* We spin up worker threads.
+- *Fourth:* We delve into shard logs.
+
+See the note[fn:1] and repeat[fn:1].
+
+[fn:1] Shared note.
+
+* Scratch notes :noexport:
+
+We leverage robust synergy — UNKN inside noexport stays quiet.
