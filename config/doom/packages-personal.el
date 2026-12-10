@@ -188,8 +188,6 @@
   :recipe (:host github
            :repo "jdtsmith/eglot-booster"))
 
-;; (package! flycheck-vale)
-
 ;; (package! treesit-auto)
 
 (package! elisp-autofmt)

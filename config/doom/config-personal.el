@@ -3197,23 +3197,11 @@ TODO")))))
    'eglot-ensure
    #'ignore))
 
-;; (use-package! flycheck-vale
-;;   :config
-;;   (flycheck-vale-setup))
-
-;; (set-eglot-client!
-;; 'org-mode
-;; '("vale-ls"))
-
-;; (add-hook! 'org-mode-hook
-;; #'eglot-ensure)
-
-;; Doom Emacs provides flycheck
-;; (after! flycheck
-;;   (setq
-;;    flycheck-idle-change-delay 3)
-;;   (add-hook 'after-init-hook
-;;             #'global-flycheck-mode))
+(use-package! cashpw-prose
+  :load-path (lambda () (expand-file-name "lisp" doom-user-dir))
+  :demand t
+  :config
+  (cashpw-prose-setup))
 
 ;; (use-package! treesit-auto
 ;;   :custom
@@ -8776,18 +8764,21 @@ _CALENDAR-ID and _UPDATE-MODE are ignored."
 
   ;; Ignore these methods to improve performance. This is safe
   ;; because I don't push any events to GCal
-  (cl-letf (((symbol-function 'org-generid-id-update-id-locations) #'ignore)
-            ((symbol-function 'org-gcal-sync-buffer) #'ignore))
-    (flyspell-mode 0)
-
-    (org-gcal-sync-tokens-clear)
-    (let* ((calendar-path (cdr (car org-gcal-fetch-file-alist)))
-           (org-agenda-files
-            ;; Set limited agenda files to improve performance
-            `(,calendar-path)))
-      (deferred:sync! (org-gcal-fetch)))
-
-    (flyspell-mode 1)))
+  (let ((had-flyspell (bound-and-true-p flyspell-mode)))
+    (cl-letf (((symbol-function 'org-generid-id-update-id-locations) #'ignore)
+              ((symbol-function 'org-gcal-sync-buffer) #'ignore))
+      (when had-flyspell
+        (flyspell-mode -1))
+      (unwind-protect
+          (progn
+            (org-gcal-sync-tokens-clear)
+            (let* ((calendar-path (cdr (car org-gcal-fetch-file-alist)))
+                   (org-agenda-files
+                    ;; Set limited agenda files to improve performance
+                    `(,calendar-path)))
+              (deferred:sync! (org-gcal-fetch))))
+        (when had-flyspell
+          (flyspell-mode 1))))))
 
 (defun cashpw/org-remove-past-scheduled-events ()
   "Remove events scheduled in the past from current buffer."

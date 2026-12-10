@@ -10,11 +10,16 @@ from typing import Literal, TypeAlias
 
 SCHEMA_VERSION = '1'
 SUPPORTED_PROFILES: frozenset[str] = frozenset({'human-doc', 'cl-desc', 'bug'})
+SUPPORTED_SYNTAXES: frozenset[str] = frozenset(
+    {'auto', 'markdown', 'org', 'email', 'commit'}
+)
 DEFAULT_VALE_TIMEOUT_S = 5.0
 
 Severity: TypeAlias = Literal['error', 'warning', 'info']
 Backend: TypeAlias = Literal['structural', 'vale']
 ProfileName: TypeAlias = Literal['human-doc', 'cl-desc', 'bug']
+DocSyntax: TypeAlias = Literal['markdown', 'org', 'email', 'commit']
+SyntaxOption: TypeAlias = Literal['auto', 'markdown', 'org', 'email', 'commit']
 JsonObject: TypeAlias = Mapping[str, object]
 ValeSkipReason: TypeAlias = Literal[
     'binary_not_found',
@@ -26,7 +31,7 @@ ValeSkipReason: TypeAlias = Literal[
 
 
 class LineZone(enum.IntFlag):
-  """Per-line Markdown structural zone bitmask (excludes directives)."""
+  """Per-line document structural zone bitmask (excludes directives)."""
 
   NONE = 0
   FRONTMATTER = enum.auto()
@@ -39,11 +44,17 @@ class LineZone(enum.IntFlag):
   FOR_AGENTS = enum.auto()
   TOP_METADATA = enum.auto()
   DETAILS = enum.auto()
+  NOEXPORT = enum.auto()
+  QUOTE = enum.auto()
 
 
 CODE_OR_FRONTMATTER = LineZone.FRONTMATTER | LineZone.FENCE
 NON_PROSE = (
-    CODE_OR_FRONTMATTER | LineZone.HORIZONTAL_RULE | LineZone.SETEXT_UNDERLINE
+    CODE_OR_FRONTMATTER
+    | LineZone.HORIZONTAL_RULE
+    | LineZone.SETEXT_UNDERLINE
+    | LineZone.NOEXPORT
+    | LineZone.QUOTE
 )
 
 
@@ -79,7 +90,7 @@ class LineSuppression:
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class CodeSpan:
-  """An inline Markdown backtick code span (1-based line and column)."""
+  """An inline code or verbatim span (1-based line and column)."""
 
   line: int
   col: int
@@ -91,7 +102,7 @@ _EMPTY_SPANS: Mapping[int, tuple[CodeSpan, ...]] = types.MappingProxyType({})
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class LinkDestination:
-  """A parsed Markdown link destination or bare URL (1-based line and col)."""
+  """A parsed link destination or bare URL (1-based line and col)."""
 
   url: str
   line: int
@@ -150,10 +161,12 @@ class MaskedDocument:
     prose_text: Cached `'\n'.join(prose_lines)` for multi-rule scanning.
     zones: Per-line structural `LineZone` flags.
     suppressions: Per-line `LineSuppression` directive states.
-    code_spans: Extracted inline backtick code spans in source order.
+    code_spans: Extracted inline code or verbatim spans in source order.
     link_dests: Extracted link destinations and bare URLs in source order.
     line_starts: Character offset of each line in `'\n'.join(...)` views.
     spans_by_line: Read-only map from 0-based `line_index` to line code spans.
+    syntax: Resolved document syntax (`'markdown'`, `'org'`, `'email'`, or
+      `'commit'`).
   """
 
   filename: str
@@ -168,6 +181,7 @@ class MaskedDocument:
   link_dests: tuple[LinkDestination, ...]
   line_starts: tuple[int, ...]
   spans_by_line: Mapping[int, tuple[CodeSpan, ...]] = _EMPTY_SPANS
+  syntax: DocSyntax = 'markdown'
 
   def offset_to_line_col(self, offset: int) -> tuple[int, int]:
     """Converts a 0-based offset in joined views to 1-based `(line, col)`."""

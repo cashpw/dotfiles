@@ -15,6 +15,7 @@ from . import engine
 from . import lint_prose
 from . import mask_blocks
 from . import mask_inline
+from . import mask_org
 from . import models
 from . import rules_cl
 from . import rules_patterns
@@ -122,15 +123,50 @@ class MaskerInvariantsAndSyntaxTest(unittest.TestCase):
         )
 
   def test_mask_org_conserves_line_counts_and_char_lengths(self):
-    org_text = '* Heading\n#+BEGIN_SRC python\nvalue = "—"\n#+END_SRC\nProse.\n'
-    doc = mask_inline.mask_org(org_text, filename='notes.org')
-    self.assertEqual(len(doc.prose_lines), len(doc.source_lines))
-    self.assertEqual(
-        [len(line) for line in doc.prose_lines],
-        [len(line) for line in doc.source_lines],
+    cases = (
+        ('empty', ''),
+        (
+            'blocks_and_drawers',
+            (
+                ':PROPERTIES:\n:ID: abc\n:END:\n#+title: Doc — Title\n'
+                '#+author: Jane\n#+BEGIN_SRC python\nvalue = "—"\n#+END_SRC\n'
+                '#+BEGIN_QUOTE\nQuoted — text.\n#+END_QUOTE\n'
+                '#+BEGIN: clocktable\n| a | b |\n#+END:\n: fixed output\n'
+                '# comment line\n'
+                'Prose with =code= and [[https://ex.org][link]].\n'
+            ),
+        ),
+        (
+            'tables_noexport_and_citations',
+            (
+                '* Heading :noexport:\nSkipped text.\n* Visible\n'
+                '| A | B |\n|---+---|\n| =x= | --- |\n-----\n'
+                'See [cite:@smith2024] and ~10% to ~20%.\n'
+            ),
+        ),
     )
-    self.assertTrue(bool(doc.zones[2] & models.LineZone.FENCE))
-    self.assertEqual(doc.prose_lines[2].strip(), '')
+    for name, org_text in cases:
+      with self.subTest(case=name):
+        doc = lint_prose.mask_org(org_text, filename='notes.org')
+        self.assertEqual(doc.syntax, 'org')
+        self.assertEqual(len(doc.uncommented_lines), len(doc.source_lines))
+        self.assertEqual(len(doc.prose_lines), len(doc.source_lines))
+        self.assertEqual(len(doc.zones), len(doc.source_lines))
+        self.assertEqual(len(doc.suppressions), len(doc.source_lines))
+        self.assertEqual(
+            [len(line) for line in doc.uncommented_lines],
+            [len(line) for line in doc.source_lines],
+        )
+        self.assertEqual(
+            [len(line) for line in doc.prose_lines],
+            [len(line) for line in doc.source_lines],
+        )
+    src_doc = lint_prose.mask_org(
+        '* Heading\n#+BEGIN_SRC python\nvalue = "—"\n#+END_SRC\nProse.\n',
+        filename='notes.org',
+    )
+    self.assertTrue(bool(src_doc.zones[2] & models.LineZone.FENCE))
+    self.assertEqual(src_doc.prose_lines[2].strip(), '')
 
   def test_five_backtick_fence_wraps_four_backtick_block(self):
     doc = (
@@ -1224,7 +1260,7 @@ class SafetyDirectivesAndOrgTest(unittest.TestCase):
     self.assertEqual(line_6, [])
     self.assertEqual(line_10, ['em-dash'])
 
-  def test_org_file_skips_markdown_structural_checks(self):
+  def test_org_file_runs_structural_checks_and_masks_src_blocks(self):
     org_doc = (
         '* Heading with *stars* and =verbatim=\n\n'
         '#+BEGIN_SRC python\n'
@@ -1234,7 +1270,15 @@ class SafetyDirectivesAndOrgTest(unittest.TestCase):
         'Stray nbsp\u00a0here and Unicode — dash.\n'
     )
     result = lint_prose.lint_text(org_doc, filename='notes.org', use_vale=False)
-    self.assertEqual(_rules(result), ['ai-url-leak', 'typography', 'em-dash'])
+    self.assertEqual(
+        [(finding.line, finding.rule) for finding in result.findings],
+        [
+            (7, 'ai-url-leak'),
+            (7, 'em-dash'),
+            (8, 'typography'),
+            (8, 'em-dash'),
+        ],
+    )
     self.assertEqual(
         [finding for finding in result.findings if finding.line == 4], []
     )
@@ -1260,6 +1304,867 @@ class SafetyDirectivesAndOrgTest(unittest.TestCase):
         [(finding.line, finding.rule) for finding in result.findings],
         [(7, 'chatbot-residue'), (7, 'dismissive-triage')],
     )
+
+
+class OrgModeParityTest(unittest.TestCase):
+
+  def test_drawers_use_end_lookahead_and_mask_non_property_drawers(self):
+    org_text = (
+        ':PROPERTIES:\n'
+        ':ID: 1234-5678\n'
+        ':END:\n'
+        ':LOGBOOK:\n'
+        '- Note with — em-dash\n'
+        ':END:\n'
+        ':REVIEW_DATA:\n'
+        'foo---bar\n'
+        ':END:\n'
+        '* Heading\n'
+        ':unclosed:\n'
+        'Active — em-dash after unclosed colon token.\n'
+        '* Next heading\n'
+        ':END:\n'
+    )
+    doc = mask_org.mask_org(org_text, filename='doc.org')
+    for idx in range(9):
+      self.assertTrue(bool(doc.zones[idx] & models.LineZone.FRONTMATTER))
+      self.assertEqual(doc.prose_lines[idx].strip(), '')
+    self.assertFalse(bool(doc.zones[10] & models.LineZone.FRONTMATTER))
+    self.assertFalse(bool(doc.zones[11] & models.LineZone.FRONTMATTER))
+
+    result = lint_prose.lint_text(org_text, filename='doc.org', use_vale=False)
+    self.assertEqual(
+        [(finding.line, finding.rule) for finding in result.findings],
+        [(12, 'em-dash')],
+    )
+
+  def test_exact_block_names_dynamic_quote_wrappers_and_fixed_width(self):
+    compiled = config.parse_config(_load_base_data(), _synthetic_overlay_data())
+    org_text = (
+        '#+BEGIN_SRC org\n'
+        '#+END_EXAMPLE\n'
+        'Still inside SRC — ignored.\n'
+        '#+END_SRC\n'
+        '#+begin_comment\n'
+        'Comment — ignored and internal-spec.md ignored.\n'
+        '#+end_comment\n'
+        '#+begin_export html\n'
+        'Export — ignored.\n'
+        '#+end_export\n'
+        '#+BEGIN: clocktable :scope file\n'
+        '| Col | — |\n'
+        '#+END:\n'
+        '#+RESULTS:\n'
+        ': fixed — output\n'
+        '#+begin_quote\n'
+        'Verbatim — quote with internal-spec.md leak.\n'
+        '#+end_quote\n'
+        '#+begin_sidenote\n'
+        'Sidenote prose — still linted.\n'
+        '#+end_sidenote\n'
+    )
+    doc = mask_org.mask_org(org_text, filename='doc.org')
+    self.assertTrue(bool(doc.zones[2] & models.LineZone.FENCE))
+    self.assertTrue(bool(doc.zones[5] & models.LineZone.FENCE))
+    self.assertTrue(bool(doc.zones[8] & models.LineZone.FENCE))
+    self.assertTrue(bool(doc.zones[11] & models.LineZone.FENCE))
+    self.assertTrue(bool(doc.zones[14] & models.LineZone.FENCE))
+    self.assertTrue(bool(doc.zones[16] & models.LineZone.QUOTE))
+    self.assertEqual(doc.prose_lines[16].strip(), '')
+    self.assertIn('internal-spec.md', doc.uncommented_lines[16])
+    self.assertTrue(bool(doc.zones[18] & models.LineZone.FRONTMATTER))
+    self.assertFalse(bool(doc.zones[19] & models.NON_PROSE))
+
+    result = lint_prose.lint_text(
+        org_text, filename='doc.org', use_vale=False, config=compiled
+    )
+    self.assertEqual(
+        [(finding.line, finding.rule) for finding in result.findings],
+        [(17, 'internal-spec-leak'), (20, 'em-dash')],
+    )
+
+  def test_org_keywords_title_subtitle_and_top_metadata_density_exemption(self):
+    org_text = (
+        '#+title: Design — Title\n'
+        '#+subtitle: Subtitle\n'
+        '#+author: @author\n'
+        '#+tblfm: $2=vsum(@I..@II)\n'
+        '#+hugo_custom_front_matter: :slug "foo---bar"\n\n'
+        '#+begin_comment\n'
+        'Template instructions.\n'
+        '#+end_comment\n\n'
+        '- Status: =draft= | =review= | =current= | =needs update= | '
+        '=obsolete=\n'
+        '- Tracking: =<issue-id>=\n\n'
+        '* Summary\n\n'
+        'Plain body prose with enough words to exceed twenty words so body '
+        'density runs without counting top metadata status tokens at all.\n'
+    )
+    doc = mask_org.mask_org(org_text, filename='design.org')
+    self.assertEqual(doc.zones[0], models.LineZone.NONE)
+    self.assertTrue(bool(doc.zones[2] & models.LineZone.FRONTMATTER))
+    self.assertTrue(bool(doc.zones[3] & models.LineZone.FRONTMATTER))
+    self.assertTrue(bool(doc.zones[4] & models.LineZone.FRONTMATTER))
+    self.assertTrue(bool(doc.zones[10] & models.LineZone.TOP_METADATA))
+    self.assertTrue(bool(doc.zones[11] & models.LineZone.TOP_METADATA))
+
+    result = lint_prose.lint_text(
+        org_text, filename='design.org', use_vale=False
+    )
+    self.assertEqual(
+        [
+            (finding.line, finding.col, finding.rule)
+            for finding in result.findings
+        ],
+        [(1, 17, 'em-dash')],
+    )
+
+    md_top_meta = (
+        '# Design Doc\n\n'
+        '- Status: `draft` | `review` | `current` | `obsolete`\n\n'
+        '## Summary\n\n'
+        'Plain prose body with twenty plus ordinary English words and zero '
+        'inline code spans anywhere inside this paragraph body.\n'
+    )
+    md_result = lint_prose.lint_text(md_top_meta, use_vale=False)
+    self.assertEqual(_by_rule(md_result, 'backtick-density'), [])
+
+  def test_org_inline_verbatim_code_links_citations_tables_and_hr(self):
+    org_text = (
+        '* Overview\n\n'
+        'Ranges ~10% to ~20% and ~51k at ~18% stay plain.\n'
+        'Flags --flag=1 --bar=2 and ==not_code== and = spaced = stay plain.\n'
+        'Spans =T1=-=T7= and (=--flag=value=) and =[[url][desc]]= parse.\n'
+        'Link [[https://example.org/?q=term:Foo][=Symbol=]] and '
+        '[[https://example.org/a\\[1\\]][Title [1]]] and '
+        '[[id:uuid-1234][think]] and [[https://example.org/bare]].\n'
+        'Cite [cite:@smith2024] and [cite/t:@jones2025] stay masked.\n\n'
+        '| Metric | Value | Notes |\n'
+        '|--------+-------+-------|\n'
+        '| =a=    | ---   | =HTTP 403= and ~b~ and =c= |\n\n'
+        '-----\n'
+    )
+    doc = mask_org.mask_org(org_text, filename='doc.org')
+    self.assertEqual(
+        [span.content for span in doc.code_spans],
+        [
+            'T1',
+            'T7',
+            '--flag=value',
+            '[[url][desc]]',
+            'Symbol',
+            'a',
+            'HTTP 403',
+            'b',
+            'c',
+        ],
+    )
+    self.assertEqual(
+        [dest.url for dest in doc.link_dests],
+        [
+            'https://example.org/?q=term:Foo',
+            r'https://example.org/a\[1\]',
+            'id:uuid-1234',
+            'https://example.org/bare',
+        ],
+    )
+    self.assertNotIn('uuid-1234', doc.prose_lines[5])
+    self.assertIn('Title [1]', doc.prose_lines[5])
+    self.assertNotIn('smith2024', doc.prose_lines[6])
+    self.assertTrue(bool(doc.zones[8] & models.LineZone.TABLE))
+    self.assertEqual(doc.prose_lines[9].strip(), '')
+    self.assertTrue(bool(doc.zones[12] & models.LineZone.HORIZONTAL_RULE))
+
+    result = lint_prose.lint_text(org_text, filename='doc.org', use_vale=False)
+    self.assertEqual(_by_rule(result, 'em-dash'), [])
+    self.assertEqual(
+        [
+            (finding.line, finding.match)
+            for finding in _by_rule(result, 'backticked-prose')
+        ],
+        [(11, 'HTTP 403')],
+    )
+
+  def test_org_level1_sections_appendix_for_agents_and_noexport(self):
+    compiled = config.parse_config(_load_base_data(), _synthetic_overlay_data())
+    org_text = (
+        '* TODO [#A] 1. Appendix :work:\n\n'
+        'Symbols =a=, =b=, =c=, and =d= stay exempt.\n\n'
+        '* For agents\n\n'
+        'Allowed https://example.org/internal-spec.md under For agents.\n\n'
+        '* Flashcards :noexport:\n\n'
+        'Skipped — em-dash, =HTTP 403=, and [fn:missing].\n\n'
+        '** Nested :noexport:\n\n'
+        'Still skipped — nested.\n\n'
+        '** Still inside outer noexport\n\n'
+        'Still skipped — sibling under outer noexport.\n\n'
+        '* Visible section\n\n'
+        'Leaked https://example.org/internal-spec.md and =x=, =y=, =z=.\n'
+    )
+    doc = mask_org.mask_org(org_text, filename='doc.org')
+    self.assertTrue(bool(doc.zones[2] & models.LineZone.APPENDIX))
+    self.assertTrue(bool(doc.zones[6] & models.LineZone.FOR_AGENTS))
+    self.assertTrue(bool(doc.zones[10] & models.LineZone.NOEXPORT))
+    self.assertTrue(bool(doc.zones[18] & models.LineZone.NOEXPORT))
+    self.assertFalse(bool(doc.zones[20] & models.LineZone.NOEXPORT))
+
+    result = lint_prose.lint_text(
+        org_text, filename='doc.org', use_vale=False, config=compiled
+    )
+    self.assertEqual(
+        [(finding.line, finding.rule) for finding in result.findings],
+        [(23, 'internal-spec-leak'), (23, 'backtick-density')],
+    )
+
+  def test_org_typography_bold_colon_wall_footnotes_and_shortlinks(self):
+    compiled = config.parse_config(_load_base_data(), _synthetic_overlay_data())
+    org_text = (
+        '* \U0001F680 Rocket heading\n'
+        '** TODO [#A] \u2705 Task heading\n'
+        '- [-] \u2705 Checkbox item\n\n'
+        '- *One:* First item.\n'
+        '- *Two*: Second item.\n'
+        '- **Three:** Third item.\n'
+        '- *Four:* Fourth item.\n\n'
+        '*This entire paragraph is wrapped in Org bold.*\n\n'
+        'Repeat[fn:dup] and again[fn:dup], missing[fn:undef], '
+        'inline[fn::self contained], named[fn:inline:body].\n\n'
+        '* Footnotes\n\n'
+        '[fn:dup] First def.\n'
+        '[fn:dup] Second def.\n'
+        '[fn:orphan] Never cited.\n'
+    )
+    result = lint_prose.lint_text(
+        org_text, filename='doc.org', profile='human-doc', use_vale=False
+    )
+    typo = [
+        (finding.line, finding.match)
+        for finding in _by_rule(result, 'typography')
+    ]
+    self.assertEqual(typo, [(1, '\U0001F680'), (2, '\u2705'), (3, '\u2705')])
+    walls = [
+        (finding.line, finding.severity)
+        for finding in _by_rule(result, 'bold-colon-wall')
+    ]
+    self.assertEqual(walls, [(5, 'error'), (10, 'warning')])
+    fns = [
+        (finding.line, finding.match)
+        for finding in _by_rule(result, 'footnote-integrity')
+    ]
+    self.assertEqual(
+        fns,
+        [
+            (12, '[fn:dup]'),
+            (12, '[fn:undef]'),
+            (17, '[fn:dup]'),
+            (18, '[fn:orphan]'),
+        ],
+    )
+
+    bug_org = 'See docs/pkg/server.py and note[fn:1] plus [fn::inline].\n'
+    bug_result = lint_prose.lint_text(
+        bug_org,
+        filename='bug.org',
+        profile='bug',
+        use_vale=False,
+        config=compiled,
+    )
+    self.assertEqual(
+        _rules(bug_result),
+        ['shortlink-collisions', 'footnote-integrity', 'footnote-integrity'],
+    )
+    self.assertEqual(_by_rule(bug_result, 'details-layer'), [])
+
+  def test_org_comment_directives_and_prepare_vale_input(self):
+    org_text = (
+        '#+title: Keep This Title\n'
+        '#+author: Jane\n'
+        ':LOGBOOK:\n'
+        'Clocked — noise\n'
+        ':END:\n'
+        '#+begin_comment\n'
+        'Comment block noise.\n'
+        '#+end_comment\n'
+        '#+begin_export html\n'
+        'Export noise.\n'
+        '#+end_export\n'
+        '#+begin_quote\n'
+        'Quote noise.\n'
+        '#+end_quote\n'
+        '* Hidden :noexport:\n'
+        'Noexport noise.\n'
+        '* Visible\n'
+        '# lint-prose: disable-next-line [em-dash]\n'
+        'Suppressed — line.\n'
+        '# keep\n'
+        'Kept — dash. I hope this helps.\n'
+        '# /keep\n'
+        '# vale off\n'
+        'Vale off — dash.\n'
+        '# vale on\n'
+    )
+    doc = mask_org.mask_org(org_text, filename='doc.org')
+    vale_in = engine.prepare_vale_input(doc).split('\n')
+    self.assertEqual(len(vale_in), len(doc.source_lines))
+    self.assertEqual(vale_in[0], '#+title: Keep This Title')
+    for blank_idx in (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15):
+      self.assertEqual(vale_in[blank_idx], '', msg=f'line {blank_idx + 1}')
+    self.assertEqual(vale_in[16], '* Visible')
+    self.assertEqual(vale_in[22], '# vale off')
+
+    compiled = config.parse_config(_load_base_data())
+    structural = engine.lint_document(doc, compiled, profile='human-doc')
+    synthetic_vale = (
+        models.Finding(
+            'doc.org', 21, 1, 'cashpw.Slop', 'warning', 'vale', 'x', 'm'
+        ),
+        models.Finding(
+            'doc.org', 24, 1, 'cashpw.Slop', 'warning', 'vale', 'x', 'm'
+        ),
+    )
+    combined = structural + engine.filter_suppressed(synthetic_vale, doc)
+    self.assertEqual(
+        [(finding.line, finding.rule) for finding in combined],
+        [(21, 'chatbot-residue'), (24, 'em-dash')],
+    )
+
+
+class EmailCommitAndCliFlagsTest(unittest.TestCase):
+
+  def test_mask_email_masks_headers_mml_quotes_and_signature(self):
+    email_text = (
+        'From: Alice <alice@example.com>\n'
+        'To: Bob <bob@example.com>,\n'
+        ' Carol <carol@example.com>\n'
+        'Subject: Re: Utilize — robust synergy\n'
+        '--text follows this line--\n'
+        'Hi Bob,\n\n'
+        '> We should leverage — synergy and `HTTP 403`.\n'
+        '> Second quoted line.\n\n'
+        '<#secure method=pgpmime mode=sign>\n'
+        '<#part type="application/pdf" filename="/tmp/a.pdf">\n'
+        '<#/part>\n\n'
+        'Reply body with — dash.\n\n'
+        '-- \n'
+        'Alice — Signature\n'
+    )
+    doc = mask_inline.mask_email(email_text, filename='*unsent mail*')
+    self.assertEqual(doc.syntax, 'email')
+    self.assertEqual(
+        [len(line) for line in doc.prose_lines],
+        [len(line) for line in doc.source_lines],
+    )
+    self.assertEqual(
+        [len(line) for line in doc.uncommented_lines],
+        [len(line) for line in doc.source_lines],
+    )
+    vale_lines = engine.prepare_vale_input(doc).split('\n')
+    self.assertEqual(len(vale_lines), len(doc.source_lines))
+    for blank_idx in (0, 1, 2, 3, 4, 7, 8, 10, 11, 12, 16, 17):
+      self.assertEqual(vale_lines[blank_idx], '', msg=f'line {blank_idx + 1}')
+    self.assertEqual(vale_lines[14], 'Reply body with — dash.')
+
+    result = lint_prose.lint_text(
+        email_text, filename='*unsent mail*', syntax='email', use_vale=False
+    )
+    self.assertEqual(
+        [(finding.line, finding.rule) for finding in result.findings],
+        [(15, 'em-dash')],
+    )
+
+  def test_mask_email_preserves_headerless_note_colon_body(self):
+    body_only = 'Note: keep this — dash.\nSecond line.\n'
+    result = lint_prose.lint_text(
+        body_only, filename='draft', syntax='email', use_vale=False
+    )
+    self.assertEqual(
+        [(finding.line, finding.rule) for finding in result.findings],
+        [(1, 'em-dash')],
+    )
+
+  def test_mask_email_blank_line_headers_and_quote_safety_parity(self):
+    compiled = config.parse_config(_load_base_data(), _synthetic_overlay_data())
+
+    single_known = 'Subject: Re: Utilize — synergy\n\nBody with — dash.\n'
+    known_doc = mask_inline.mask_email(single_known, filename='draft')
+    self.assertTrue(bool(known_doc.zones[0] & models.LineZone.FRONTMATTER))
+    known_result = lint_prose.lint_text(
+        single_known, filename='draft', syntax='email', use_vale=False
+    )
+    self.assertEqual(
+        [(finding.line, finding.rule) for finding in known_result.findings],
+        [(3, 'em-dash')],
+    )
+
+    two_headers = (
+        'X-Thread: Alpha — one\nX-Tag: Beta — two\n\nBody with — dash.\n'
+    )
+    two_doc = mask_inline.mask_email(two_headers, filename='draft')
+    self.assertTrue(bool(two_doc.zones[0] & models.LineZone.FRONTMATTER))
+    self.assertTrue(bool(two_doc.zones[1] & models.LineZone.FRONTMATTER))
+    two_result = lint_prose.lint_text(
+        two_headers, filename='draft', syntax='email', use_vale=False
+    )
+    self.assertEqual(
+        [(finding.line, finding.rule) for finding in two_result.findings],
+        [(4, 'em-dash')],
+    )
+
+    single_unknown_blank = 'Note: keep this — dash.\n\nSecond paragraph.\n'
+    unknown_doc = mask_inline.mask_email(single_unknown_blank, filename='draft')
+    self.assertEqual(unknown_doc.zones[0], models.LineZone.NONE)
+    unknown_result = lint_prose.lint_text(
+        single_unknown_blank, filename='draft', syntax='email', use_vale=False
+    )
+    self.assertEqual(
+        [(finding.line, finding.rule) for finding in unknown_result.findings],
+        [(1, 'em-dash')],
+    )
+
+    quoted_leak = (
+        'From: Alice <alice@example.com>\n'
+        '--text follows this line--\n'
+        '> Verbatim — quote with internal-spec.md leak.\n\n'
+        'Clean reply body.\n'
+    )
+    quoted_doc = mask_inline.mask_email(quoted_leak, filename='*unsent mail*')
+    self.assertTrue(bool(quoted_doc.zones[2] & models.LineZone.QUOTE))
+    self.assertEqual(quoted_doc.prose_lines[2].strip(), '')
+    self.assertIn('internal-spec.md', quoted_doc.uncommented_lines[2])
+    self.assertEqual(engine.prepare_vale_input(quoted_doc).split('\n')[2], '')
+    quoted_result = lint_prose.lint_text(
+        quoted_leak,
+        filename='*unsent mail*',
+        syntax='email',
+        use_vale=False,
+        config=compiled,
+    )
+    self.assertEqual(
+        [(finding.line, finding.rule) for finding in quoted_result.findings],
+        [(3, 'internal-spec-leak')],
+    )
+
+  def test_mask_email_tracks_fenced_code_blocks(self):
+    email_text = (
+        'From: Alice <alice@example.com>\n'
+        '--text follows this line--\n'
+        'Check this SQL:\n\n'
+        '```sql\n'
+        '-- \n'
+        '> not a quoted reply\n'
+        '<#part type="text/plain">\n'
+        'SELECT 1;\n'
+        '```\n\n'
+        'Trailing prose with — dash.\n\n'
+        '-- \n'
+        'Alice — Signature\n'
+    )
+    doc = mask_inline.mask_email(email_text, filename='*unsent mail*')
+    for fence_idx in range(4, 10):
+      self.assertTrue(
+          bool(doc.zones[fence_idx] & models.LineZone.FENCE),
+          msg=f'line {fence_idx + 1}',
+      )
+      self.assertFalse(bool(doc.zones[fence_idx] & models.LineZone.FRONTMATTER))
+      self.assertFalse(bool(doc.zones[fence_idx] & models.LineZone.QUOTE))
+    self.assertEqual(doc.zones[11], models.LineZone.NONE)
+    self.assertTrue(bool(doc.zones[13] & models.LineZone.FRONTMATTER))
+    self.assertTrue(bool(doc.zones[14] & models.LineZone.FRONTMATTER))
+    vale_lines = engine.prepare_vale_input(doc).split('\n')
+    self.assertEqual(vale_lines[11], 'Trailing prose with — dash.')
+    self.assertEqual(vale_lines[13], '')
+    self.assertEqual(vale_lines[14], '')
+
+    result = lint_prose.lint_text(
+        email_text, filename='*unsent mail*', syntax='email', use_vale=False
+    )
+    self.assertEqual(
+        [(finding.line, finding.rule) for finding in result.findings],
+        [(12, 'em-dash')],
+    )
+
+  def test_premasked_quote_and_frontmatter_guard_markdown_syntax(self):
+    quoted_markdown = (
+        '---\n'
+        '> <!-- lint-prose: disable -->\n'
+        '> <!-- unclosed comment\n'
+        '> ---\n\n'
+        'Active prose with — dash.\n'
+        '---\n'
+    )
+    quoted_result = lint_prose.lint_text(
+        quoted_markdown, filename='draft', syntax='email', use_vale=False
+    )
+    self.assertEqual(
+        [(finding.line, finding.rule) for finding in quoted_result.findings],
+        [(6, 'em-dash')],
+    )
+
+    folded_header = (
+        'From: Alice <alice@example.com>\n'
+        'Subject: Example\n'
+        '  ```python\n'
+        '  <!-- lint-prose: disable -->\n'
+        '  <!-- unclosed comment\n'
+        '--text follows this line--\n'
+        'Active prose with — dash.\n'
+    )
+    header_result = lint_prose.lint_text(
+        folded_header, filename='draft', syntax='email', use_vale=False
+    )
+    self.assertEqual(
+        [(finding.line, finding.rule) for finding in header_result.findings],
+        [(7, 'em-dash')],
+    )
+
+    source = mask_blocks.build_source_document('Line one.\n')
+    with self.assertRaisesRegex(ValueError, 'argument 2 is longer'):
+      mask_blocks.mask_block_structures(
+          source,
+          initial_zones=(models.LineZone.NONE, models.LineZone.NONE),
+      )
+
+  def test_commit_syntax_masks_jj_hash_comments_and_scissor_diff(self):
+    compiled = config.parse_config(_load_base_data(), _synthetic_overlay_data())
+    jj_commit = (
+        'Update parser masks\n\n'
+        'Handles Org and commit comments cleanly.\n\n'
+        'TAG=ok\n\n'
+        'JJ: This commit contains the following changes:\n'
+        'JJ:     M foo---bar.py — ignored\n'
+    )
+    jj_result = lint_prose.lint_text(
+        jj_commit,
+        filename='edit.jjdescription',
+        profile='cl-desc',
+        use_vale=False,
+        config=compiled,
+    )
+    self.assertEqual(jj_result.findings, ())
+
+    git_commit = (
+        'Fix retry jitter\n\n'
+        '## What?\n\n'
+        'Caps backoff at 30 seconds.\n\n'
+        '# Please enter the commit message for your changes.\n'
+        '#   modified: foo---bar.py\n'
+        '# ------------------------ >8 ------------------------\n'
+        'diff --git a/foo.py b/foo.py\n'
+        '--- a/foo.py\n'
+        '-old — line\n'
+    )
+    doc_git = mask_inline.mask_commit(git_commit, filename='COMMIT_EDITMSG')
+    self.assertEqual(doc_git.syntax, 'commit')
+    self.assertEqual(
+        [len(line) for line in doc_git.prose_lines],
+        [len(line) for line in doc_git.source_lines],
+    )
+    vale_lines = engine.prepare_vale_input(doc_git).split('\n')
+    self.assertEqual(vale_lines[0], 'Fix retry jitter')
+    self.assertEqual(vale_lines[2], '## What?')
+    for blank_idx in range(6, len(vale_lines)):
+      self.assertEqual(vale_lines[blank_idx], '')
+
+    git_cl_result = lint_prose.lint_text(
+        git_commit,
+        filename='COMMIT_EDITMSG',
+        profile='cl-desc',
+        require_footers=False,
+        use_vale=False,
+        config=compiled,
+    )
+    self.assertEqual(
+        [(finding.line, finding.rule) for finding in git_cl_result.findings],
+        [(3, 'cl-hygiene')],
+    )
+
+  def test_commit_fenced_comments_and_markdown_cl_desc_hash_lines(self):
+    compiled = config.parse_config(_load_base_data(), _synthetic_overlay_data())
+    fenced_commit = (
+        'Update commit parser\n\n'
+        'Example block:\n\n'
+        '```text\n'
+        '# comment inside fence\n'
+        'JJ: draft inside fence\n'
+        '# ------------------------ >8 ------------------------\n'
+        'still inside fence\n'
+        '```\n\n'
+        'Trailing prose with — dash.\n\n'
+        'MARKDOWN=true\n'
+        'TAG=ok\n'
+    )
+    commit_doc = mask_inline.mask_commit(
+        fenced_commit, filename='COMMIT_EDITMSG'
+    )
+    spans_from_zones = mask_blocks.locate_cl_trailers_and_footers(
+        commit_doc.source_lines,
+        ('TRAILER:',),
+        zones=commit_doc.zones,
+        syntax='commit',
+    )
+    spans_fallback = mask_blocks.locate_cl_trailers_and_footers(
+        commit_doc.source_lines,
+        ('TRAILER:',),
+        syntax='commit',
+    )
+    self.assertEqual(spans_from_zones, spans_fallback)
+    self.assertEqual(spans_from_zones.ignored_indices, frozenset())
+    self.assertEqual(
+        spans_from_zones.footer_values, frozenset({'MARKDOWN=true', 'TAG=ok'})
+    )
+    vale_lines = engine.prepare_vale_input(
+        commit_doc, cl_footer_spans=spans_from_zones
+    ).split('\n')
+    self.assertEqual(vale_lines[11], 'Trailing prose with — dash.')
+
+    commit_result = lint_prose.lint_text(
+        fenced_commit,
+        filename='COMMIT_EDITMSG',
+        profile='cl-desc',
+        use_vale=False,
+        config=compiled,
+    )
+    self.assertEqual(
+        [(finding.line, finding.rule) for finding in commit_result.findings],
+        [(12, 'em-dash')],
+    )
+
+    opening_fence_commit = (
+        '```text\n'
+        '# ------------------------ >8 ------------------------\n'
+        '```\n\n'
+        'Fix `foo` in parser with a very long subject line that exceeds '
+        'seventy-two characters.\n'
+    )
+    opening_doc = mask_inline.mask_commit(
+        opening_fence_commit, filename='COMMIT_EDITMSG'
+    )
+    subject_findings = rules_cl.check_cl_subject(opening_doc, 72)
+    self.assertEqual([finding.line for finding in subject_findings], [5, 5, 5])
+    self.assertEqual(
+        [finding.fix for finding in subject_findings],
+        [
+            'Remove backticks from line 5.',
+            'Drop the trailing period on line 5.',
+            'Shorten line 5 to <= 72 characters.',
+        ],
+    )
+
+    markdown_cl = (
+        '# Markdown heading subject.\n\n'
+        'Body text.\n\n'
+        'TAG=ok\n'
+        '# trailing note after footer\n'
+    )
+    markdown_result = lint_prose.lint_text(
+        markdown_cl,
+        filename='<cl-desc>',
+        profile='cl-desc',
+        use_vale=False,
+        config=compiled,
+    )
+    self.assertEqual(
+        [(finding.line, finding.rule) for finding in markdown_result.findings],
+        [(1, 'cl-hygiene'), (6, 'cl-required-footer')],
+    )
+
+  def test_empty_and_leading_comment_commit_subject_and_require_footers(self):
+    compiled = config.parse_config(_load_base_data(), _synthetic_overlay_data())
+    empty_commit = '\n# Please enter commit message\nJJ:     M a.py\n'
+    empty_result = lint_prose.lint_text(
+        empty_commit,
+        filename='COMMIT_EDITMSG',
+        profile='cl-desc',
+        require_footers=False,
+        use_vale=False,
+        config=compiled,
+    )
+    self.assertEqual(empty_result.findings, ())
+
+    leading_comment = 'JJ: Draft\nFix bug.\n\nBody text.\n'
+    no_footers_result = lint_prose.lint_text(
+        leading_comment,
+        filename='edit.jjdescription',
+        profile='cl-desc',
+        require_footers=False,
+        use_vale=False,
+        config=compiled,
+    )
+    self.assertEqual(
+        [
+            (finding.line, finding.rule)
+            for finding in no_footers_result.findings
+        ],
+        [(2, 'cl-hygiene')],
+    )
+    self.assertEqual(
+        no_footers_result.findings[0].fix,
+        'Drop the trailing period on line 2.',
+    )
+
+    safety_no_footers_result = lint_prose.lint_text(
+        leading_comment,
+        filename='edit.jjdescription',
+        profile='cl-desc',
+        safety_only=True,
+        require_footers=False,
+        use_vale=False,
+        config=compiled,
+    )
+    self.assertEqual(safety_no_footers_result.findings, ())
+
+    safety_default_result = lint_prose.lint_text(
+        leading_comment,
+        filename='edit.jjdescription',
+        profile='cl-desc',
+        safety_only=True,
+        use_vale=False,
+        config=compiled,
+    )
+    self.assertEqual(_rules(safety_default_result), ['cl-required-footer'])
+    self.assertEqual(safety_default_result.findings[0].line, 4)
+
+  def test_cl_required_footer_line_numbers_with_trailing_and_all_ignored(self):
+    compiled = config.parse_config(_load_base_data(), _synthetic_overlay_data())
+    trailing_ignored_commit = (
+        'Update parser masks\n\n'
+        'Body prose ending on line three.\n\n'
+        'JJ: This commit contains the following changes:\n'
+        '# Please enter commit message\n'
+        '# ------------------------ >8 ------------------------\n'
+        'diff --git a/a.py b/a.py\n'
+    )
+    trailing_result = lint_prose.lint_text(
+        trailing_ignored_commit,
+        filename='COMMIT_EDITMSG',
+        profile='cl-desc',
+        use_vale=False,
+        config=compiled,
+    )
+    self.assertEqual(_rules(trailing_result), ['cl-required-footer'])
+    self.assertEqual(trailing_result.findings[0].line, 3)
+
+    comment_only_commit = '# Please enter commit message\nJJ:     M a.py\n\n'
+    comment_only_result = lint_prose.lint_text(
+        comment_only_commit,
+        filename='COMMIT_EDITMSG',
+        profile='cl-desc',
+        require_footers=True,
+        use_vale=False,
+        config=compiled,
+    )
+    self.assertEqual(_rules(comment_only_result), ['cl-required-footer'])
+    self.assertEqual(comment_only_result.findings[0].line, 2)
+
+  def test_resolve_syntax_and_cli_stdin_filename_syntax_and_no_footers(self):
+    self.assertEqual(engine.resolve_syntax('notes.org'), 'org')
+    self.assertEqual(
+        engine.resolve_syntax('/repo/.git/COMMIT_EDITMSG'), 'commit'
+    )
+    self.assertEqual(engine.resolve_syntax('/tmp/a.jjdescription'), 'commit')
+    self.assertEqual(engine.resolve_syntax('notes.org', 'markdown'), 'markdown')
+    with self.assertRaisesRegex(ValueError, 'Unknown syntax'):
+      engine.resolve_syntax('notes.org', 'rst')
+
+    org_stdin = (
+        '#+begin_comment\nSkipped — dash.\n#+end_comment\nReal — dash.\n'
+    )
+    out = io.StringIO()
+    with (
+        mock.patch.object(sys, 'stdin', io.StringIO(org_stdin)),
+        mock.patch.object(sys, 'stdout', out),
+    ):
+      rc = lint_prose.main([
+          '--no-vale',
+          '--format=json',
+          '--stdin-filename=buffer.org',
+          '-',
+      ])
+    self.assertEqual(rc, 1)
+    payload = json.loads(out.getvalue())
+    self.assertEqual(len(payload['findings']), 1)
+    self.assertEqual(payload['findings'][0]['file'], 'buffer.org')
+    self.assertEqual(payload['findings'][0]['line'], 4)
+
+    with tempfile.TemporaryDirectory() as tmp_dir:
+      overlay_dir = os.path.join(tmp_dir, 'overlay')
+      os.makedirs(overlay_dir)
+      with open(
+          os.path.join(overlay_dir, 'overlay.json'), 'w', encoding='utf-8'
+      ) as file_obj:
+        json.dump({'required_final_footer_tags': ['TAG=ok']}, file_obj)
+      sample = os.path.join(tmp_dir, 'sample.md')
+      with open(sample, 'w', encoding='utf-8') as file_obj:
+        file_obj.write('Clean.\n')
+
+      out_cl = io.StringIO()
+      cl_stdin = io.StringIO('Update parser\n\nOk.\n')
+      with (
+          mock.patch.object(sys, 'stdin', cl_stdin),
+          mock.patch.object(sys, 'stdout', out_cl),
+      ):
+        rc_cl = lint_prose.main([
+            '--profile=cl-desc',
+            '--syntax=commit',
+            '--no-required-footers',
+            '--no-vale',
+            f'--overlay={overlay_dir}',
+            '--format=json',
+            '-',
+        ])
+      self.assertEqual(rc_cl, 0)
+      self.assertTrue(json.loads(out_cl.getvalue())['ok'])
+
+      for name, argv in (
+          ('explicit_file', ['--stdin-filename=a.org', '--no-vale', sample]),
+          (
+              'multiple_inputs',
+              ['--stdin-filename=a.org', '--no-vale', '-', sample],
+          ),
+          ('empty_name', ['--stdin-filename=', '--no-vale', '-']),
+      ):
+        with self.subTest(case=name):
+          err = io.StringIO()
+          with mock.patch.object(sys, 'stderr', err):
+            self.assertEqual(lint_prose.main(argv), 2)
+          self.assertTrue(err.getvalue().strip())
+
+  def test_vale_batch_selects_ext_and_passes_blanked_org_input(self):
+    with tempfile.TemporaryDirectory() as tmp_dir:
+      fake_vale = os.path.join(tmp_dir, 'vale')
+      with open(fake_vale, 'w', encoding='utf-8') as file_obj:
+        file_obj.write('#!/bin/sh\nexit 0\n')
+      os.chmod(fake_vale, 0o755)
+
+      seen: list[tuple[list[str], str]] = []
+
+      def fake_run(cmd, **kwargs):
+        seen.append((list(cmd), str(kwargs.get('input', ''))))
+        return subprocess.CompletedProcess(
+            args=cmd, returncode=0, stdout='{}', stderr=''
+        )
+
+      with mock.patch.object(
+          subprocess, 'run', autospec=True, side_effect=fake_run
+      ):
+        lint_prose.lint_text(
+            '#+begin_comment\nHidden.\n#+end_comment\nVisible.\n',
+            filename='note.org',
+            use_vale=True,
+            vale_bin=fake_vale,
+        )
+        lint_prose.lint_text(
+            'Subject: Hidden\n--text follows this line--\nBody.\n',
+            filename='*unsent mail*',
+            syntax='email',
+            use_vale=True,
+            vale_bin=fake_vale,
+        )
+      self.assertEqual(len(seen), 2)
+      self.assertIn('--ext=.org', seen[0][0])
+      self.assertEqual(seen[0][1], '\n\n\nVisible.')
+      self.assertIn('--ext=.md', seen[1][0])
+      self.assertEqual(seen[1][1], '\n\nBody.')
 
 
 class ValeAndEngineTest(unittest.TestCase):

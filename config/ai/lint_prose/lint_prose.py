@@ -42,10 +42,12 @@ if not __package__:
 from . import config  # pylint: disable=g-import-not-at-top
 from . import engine  # pylint: disable=g-import-not-at-top
 from . import mask_inline  # pylint: disable=g-import-not-at-top
+from . import mask_org as mask_org_lib  # pylint: disable=g-import-not-at-top
 from . import models  # pylint: disable=g-import-not-at-top
 
 SCHEMA_VERSION = models.SCHEMA_VERSION
 SUPPORTED_PROFILES = models.SUPPORTED_PROFILES
+SUPPORTED_SYNTAXES = models.SUPPORTED_SYNTAXES
 DEFAULT_VALE_TIMEOUT_S = models.DEFAULT_VALE_TIMEOUT_S
 Finding = models.Finding
 LintResult = models.LintResult
@@ -54,6 +56,7 @@ MaskedDocument = models.MaskedDocument
 LineZone = models.LineZone
 PatternScope = models.PatternScope
 mask_markdown = mask_inline.mask_markdown
+mask_org = mask_org_lib.mask_org
 parse_config = config.parse_config
 load_config = config.load_config
 lint_text = engine.lint_text
@@ -77,6 +80,17 @@ def _build_arg_parser() -> 'argparse.ArgumentParser':
       help='Lint profile (default: human-doc).',
   )
   parser.add_argument(
+      '--syntax',
+      choices=('auto', 'markdown', 'org', 'email', 'commit'),
+      default='auto',
+      help='Document syntax parser (default: auto).',
+  )
+  parser.add_argument(
+      '--stdin-filename',
+      default=None,
+      help='Logical filename for stdin ("-") input (for auto syntax/output).',
+  )
+  parser.add_argument(
       '--format',
       choices=('text', 'json'),
       default='text',
@@ -94,6 +108,11 @@ def _build_arg_parser() -> 'argparse.ArgumentParser':
           'Run non-overridable Python safety rules '
           '(including required CL footers on cl-desc).'
       ),
+  )
+  parser.add_argument(
+      '--no-required-footers',
+      action='store_true',
+      help='Skip required final footer tag checks on cl-desc.',
   )
   parser.add_argument(
       '--no-vale',
@@ -149,8 +168,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     result = lint_files(
         args.files or ('-',),
         profile=args.profile,
+        syntax=args.syntax,
+        stdin_filename=args.stdin_filename,
         strict=args.strict,
         safety_only=args.safety_only,
+        require_footers=not args.no_required_footers,
         use_vale=not args.no_vale,
         overlay_dir=args.overlay,
     )

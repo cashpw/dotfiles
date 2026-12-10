@@ -1949,46 +1949,62 @@ The [[https://github.com/blahgeek/emacs-lsp-booster][emacs-lsp-booster]] project
    #'ignore))
 #+end_src
 *** Syntax
-**** Packages
+**** Prose linting (=cashpw-prose=)
 
-***** =flycheck-vale=
-
-May remove in future in favor of a [[https://notes.alexkehayias.com/using-vale-with-emacs-for-prose-linting/][language-server + eglot solution]].
-
-#+begin_src emacs-lisp :tangle packages-personal.el
-;; (package! flycheck-vale)
-#+end_src
+Pairs =harper-ls= over Eglot (offline English grammar and spelling) with an asynchronous =lint_prose= Flymake backend in =lisp/cashpw-prose.el=. When =harper-ls= attaches to a prose buffer, =cashpw-prose-harper-mode= disables =flyspell-mode= buffer-locally (restoring it on detach), keeps =cashpw-prose-flymake= active alongside Eglot diagnostics, and binds Evil =z==, =zg= (=C-u= workspace dict, =C-u C-u= file dict), =]s=, and =[s= to Harper actions and Flymake navigation.
 
 #+begin_src emacs-lisp :tangle config-personal.el :results none
-;; (use-package! flycheck-vale
-;;   :config
-;;   (flycheck-vale-setup))
+(use-package! cashpw-prose
+  :load-path (lambda () (expand-file-name "lisp" doom-user-dir))
+  :demand t
+  :config
+  (cashpw-prose-setup))
 #+end_src
 
-**** Org
-
-Commented out, for now, because it's so slow.
-
-#+begin_src emacs-lisp :tangle config-personal.el :results none
-;; (set-eglot-client!
-;; 'org-mode
-;; '("vale-ls"))
-
-;; (add-hook! 'org-mode-hook
-;; #'eglot-ensure)
-#+end_src
-
-*** Flycheck
-
-Doom Emacs [[https://github.com/doomemacs/doomemacs/blob/98d753e1036f76551ccaa61f5c810782cda3b48a/modules/checkers/syntax/packages.el#L5][provides flycheck]]. Commented out, for now, because it's so slow.
-
-#+begin_src emacs-lisp :tangle config-personal.el :results none
-;; Doom Emacs provides flycheck
-;; (after! flycheck
-;;   (setq
-;;    flycheck-idle-change-delay 3)
-;;   (add-hook 'after-init-hook
-;;             #'global-flycheck-mode))
+#+begin_src emacs-lisp :tangle tests.el :results none
+(ert-deftest cashpw/prose-setup-wired-test ()
+  "Verify `cashpw-prose' wires `.jjdescription', hooks, Eglot, and Evil keys."
+  (require 'cashpw-prose)
+  (should (equal (assoc "\\.jjdescription\\'" auto-mode-alist)
+                 '("\\.jjdescription\\'" . text-mode)))
+  (should (eq (get 'cashpw-prose-flymake 'flymake-always-safe) t))
+  (unless (and (fboundp 'cashpw/machine-p)
+               (cashpw/machine-p 'personal-phone))
+    (when (cashpw-prose--resolve-harper)
+      (should (eq (car (cdr (eglot--lookup-mode 'org-mode)))
+                  'cashpw-prose-harper-server))
+      (should (eq (car (cdr (eglot--lookup-mode 'markdown-mode)))
+                  'cashpw-prose-harper-server))
+      (should (eq (car (cdr (eglot--lookup-mode 'text-mode)))
+                  'cashpw-prose-harper-server))
+      (should-not (eq (car-safe (cdr (eglot--lookup-mode 'yaml-mode)))
+                      'cashpw-prose-harper-server))
+      (should (memq #'cashpw-prose--eglot-managed-mode-hook
+                    eglot-managed-mode-hook)))
+    (when (or (cashpw-prose--resolve-harper)
+              (cashpw-prose--resolve-lint-prose))
+      (should (memq #'cashpw-prose--enable-buffer org-mode-hook))
+      (should (memq #'cashpw-prose--enable-buffer markdown-mode-hook))
+      (should (memq #'cashpw-prose--enable-buffer text-mode-hook)))
+    (when (featurep 'evil)
+      (let ((buf (generate-new-buffer "prose-evil-test.org")))
+        (unwind-protect
+            (with-current-buffer buf
+              (org-mode)
+              (evil-local-mode 1)
+              (evil-normal-state)
+              (cashpw-prose-harper-mode 1)
+              (should (eq (key-binding (kbd "z="))
+                          #'cashpw-prose-harper-correct-at-point))
+              (should (eq (key-binding (kbd "zg"))
+                          #'cashpw-prose-harper-add-word))
+              (should (eq (key-binding (kbd "]s"))
+                          #'flymake-goto-next-error))
+              (should (eq (key-binding (kbd "[s"))
+                          #'flymake-goto-prev-error))
+              (cashpw-prose-harper-mode -1))
+          (when (buffer-live-p buf)
+            (kill-buffer buf)))))))
 #+end_src
 
 *** Tree sitter

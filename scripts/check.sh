@@ -19,6 +19,7 @@ BASH_SCRIPTS=(
   "$DOTFILES_DIR/scripts/tests/check_secrets_test.sh"
   "$DOTFILES_DIR/scripts/blog-export"
   "$DOTFILES_DIR/scripts/config/setup_env.sh"
+  "$DOTFILES_DIR/scripts/config/install_harper.sh"
   "$DOTFILES_DIR/scripts/config/install_vale.sh"
   "$DOTFILES_DIR/scripts/config/install_voxtype.sh"
   "$DOTFILES_DIR/scripts/disk/disk-usage-alert.sh"
@@ -66,8 +67,9 @@ if command -v emacs >/dev/null 2>&1 && [ -d "$HOME/.config/emacs/.local/straight
       -L "${B}org" -L "${B}ox-hugo" -L "${B}tomelr" -L "${B}dash" -L "${B}s" \
       -L "${B}f" -L "${B}compat" -L "${B}citeproc" -L "${B}parsebib" \
       -L "${B}queue" -L "${B}string-inflection" -L "${B}request" \
+      -L "${B}jsonrpc" -L "${B}eglot" -L "${B}refactor" -L "${B}flymake" \
       -l cashpw-agent-notes-test -l cashpw-blog-test \
-      -l cashpw-time-test -l cashpw-weather-test \
+      -l cashpw-prose-test -l cashpw-time-test -l cashpw-weather-test \
       -f ert-run-tests-batch-and-exit
   fi
 fi

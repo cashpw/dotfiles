@@ -152,12 +152,80 @@ class CliPackagingAndSymlinkTest(unittest.TestCase):
         ('missing_file', ['/nonexistent/file.md']),
         ('missing_overlay', ['--overlay=/nonexistent/overlay', '-']),
         ('unknown_flag', ['--unknown-flag']),
+        ('stdin_filename_with_file', ['--stdin-filename=a.org', 'a.md']),
+        ('stdin_filename_multi', ['--stdin-filename=a.org', '-', 'a.md']),
+        ('unknown_syntax', ['--syntax=rst', '-']),
     )
     for name, argv in cases:
       with self.subTest(case=name):
         err = io.StringIO()
         with mock.patch.object(sys, 'stderr', err):
           self.assertEqual(lint_prose.main(argv), 2)
+
+  def test_cli_subprocess_stdin_filename_syntax_and_no_required_footers(self):
+    cli_path = os.path.join(_LINT_PROSE_DIR, 'lint_prose.py')
+    org_doc = '#+begin_comment\nIgnored — dash.\n#+end_comment\nReal — dash.\n'
+    proc = subprocess.run(
+        [
+            sys.executable,
+            '-S',
+            '-B',
+            cli_path,
+            '--no-vale',
+            '--format=json',
+            '--stdin-filename=notes.org',
+            '-',
+        ],
+        input=org_doc,
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    self.assertEqual(proc.returncode, 1, msg=proc.stderr)
+    payload = json.loads(proc.stdout)
+    self.assertEqual(payload['version'], '1')
+    self.assertEqual(len(payload['findings']), 1)
+    self.assertEqual(payload['findings'][0]['file'], 'notes.org')
+    self.assertEqual(payload['findings'][0]['line'], 4)
+
+    with tempfile.TemporaryDirectory() as tmp_dir:
+      overlay_dir = os.path.join(tmp_dir, 'overlay')
+      os.makedirs(overlay_dir)
+      with open(
+          os.path.join(overlay_dir, 'overlay.json'), 'w', encoding='utf-8'
+      ) as file_obj:
+        json.dump({'required_final_footer_tags': ['TAG=req']}, file_obj)
+
+      commit_proc = subprocess.run(
+          [
+              sys.executable,
+              '-S',
+              '-B',
+              cli_path,
+              '--no-vale',
+              '--profile=cl-desc',
+              '--syntax=commit',
+              '--no-required-footers',
+              f'--overlay={overlay_dir}',
+              '--format=json',
+              '-',
+          ],
+          input=(
+              'Update retry budget\n\n'
+              'Caps backoff cleanly.\n\n'
+              '# Please enter the commit message\n'
+              '# ------------------------ >8 ------------------------\n'
+              '--- a/foo.py\n'
+              '-old — line\n'
+          ),
+          text=True,
+          capture_output=True,
+          check=False,
+      )
+      self.assertEqual(commit_proc.returncode, 0, msg=commit_proc.stderr)
+      commit_payload = json.loads(commit_proc.stdout)
+      self.assertTrue(commit_payload['ok'])
+      self.assertEqual(commit_payload['findings'], [])
 
 
 @unittest.skipUnless(shutil.which('vale'), 'vale binary not installed on PATH')
@@ -271,6 +339,116 @@ class HostValeCanaryTest(unittest.TestCase):
           ],
           [],
       )
+
+  def test_vale_org_blanks_all_five_leaks_and_honors_directives(self):
+    org_doc = (
+        '#+title: Clean title\n'
+        ':PROPERTIES:\n'
+        ':ID: 1234\n'
+        ':END:\n'
+        ':LOGBOOK:\n'
+        '- We should leverage and utilize robust synergy here.\n'
+        ':END:\n'
+        ':REVIEW_DATA:\n'
+        'Utilize seamless synergy in custom drawer.\n'
+        ':END:\n'
+        '#+begin_comment\n'
+        'We should leverage and utilize robust synergy in comment block.\n'
+        '#+end_comment\n'
+        '#+begin_export html\n'
+        'We should leverage and utilize robust synergy in export block.\n'
+        '#+end_export\n'
+        '#+begin_quote\n'
+        'We should leverage and utilize robust synergy in quote block.\n'
+        '#+end_quote\n'
+        '* Scratch :noexport:\n'
+        '** Nested Robust Synergy Heading\n'
+        'We should leverage and utilize robust synergy in noexport.\n'
+        '* Visible section\n'
+        '# lint-prose: disable [cashpw.Slop]\n'
+        'We utilize disabled slop here.\n'
+        '# lint-prose: enable\n'
+        '# keep\n'
+        'We utilize kept slop here.\n'
+        '# /keep\n'
+        '# vale off\n'
+        'We utilize vale-off slop here.\n'
+        '# vale on\n'
+        'We utilize live prose here.\n'
+    )
+    result = lint_prose.lint_text(
+        org_doc, filename='notes.org', profile='human-doc', use_vale=True
+    )
+    self.assertIn('vale', result.backends)
+    vale_lines = sorted({
+        finding.line
+        for finding in result.findings
+        if finding.backend == 'vale'
+    })
+    self.assertEqual(vale_lines, [33], msg=str(result.findings))
+
+  def test_vale_email_blanks_headers_mml_quotes_and_signature(self):
+    email_doc = (
+        'From: Alice <alice@example.com>\n'
+        'Subject: Re: Utilize Robust Seamless Synergy\n'
+        '--text follows this line--\n'
+        'Hi Bob,\n\n'
+        '> We should leverage and utilize robust seamless tools.\n\n'
+        '<#part type="text/plain" filename="/tmp/utilize.txt">\n'
+        '<#/part>\n\n'
+        'We utilize this in our reply.\n\n'
+        '-- \n'
+        'Alice, utilizing seamless synergy.\n'
+    )
+    result = lint_prose.lint_text(
+        email_doc,
+        filename='*unsent mail*',
+        profile='human-doc',
+        syntax='email',
+        use_vale=True,
+    )
+    self.assertIn('vale', result.backends)
+    vale_lines = sorted({
+        finding.line
+        for finding in result.findings
+        if finding.backend == 'vale'
+    })
+    self.assertEqual(vale_lines, [11], msg=str(result.findings))
+
+  def test_vale_commit_blanks_jj_hash_comments_and_scissor_diff(self):
+    commit_doc = (
+        'Update parser masks\n\n'
+        'We utilize a direct parser.\n\n'
+        'JJ: This commit contains the following changes:\n'
+        'JJ:     We should leverage robust seamless changes.\n'
+        '# Please Enter Commit Message For Your Changes\n'
+        '# We should utilize robust synergy.\n'
+        '# ------------------------ >8 ------------------------\n'
+        'diff --git a/foo.py b/foo.py\n'
+        '--- a/foo.py\n'
+        '+We should leverage robust seamless synergy.\n'
+    )
+    result = lint_prose.lint_text(
+        commit_doc,
+        filename='COMMIT_EDITMSG',
+        profile='human-doc',
+        syntax='commit',
+        use_vale=True,
+    )
+    self.assertIn('vale', result.backends)
+    vale_findings = [
+        (finding.line, finding.rule)
+        for finding in result.findings
+        if finding.backend == 'vale'
+    ]
+    self.assertEqual(
+        {line for line, _ in vale_findings},
+        {3},
+        msg=str(result.findings),
+    )
+    self.assertNotIn(
+        'cashpw.Headings', [rule for _, rule in vale_findings]
+    )
 
 
 if __name__ == '__main__':

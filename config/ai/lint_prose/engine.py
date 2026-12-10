@@ -3,18 +3,79 @@
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 import dataclasses
 import json
+import os
 import sys
 import types
 
 from . import config as config_loader
 from . import mask_blocks
 from . import mask_inline
+from . import mask_org
 from . import models
 from . import rules_patterns
 
 _SEVERITY_ORDER: Mapping[str, int] = types.MappingProxyType(
     {'error': 0, 'warning': 1, 'info': 2}
 )
+_SYNTAX_OPTIONS: Mapping[str, models.SyntaxOption] = types.MappingProxyType({
+    'auto': 'auto',
+    'markdown': 'markdown',
+    'org': 'org',
+    'email': 'email',
+    'commit': 'commit',
+})
+_COMMIT_BASENAMES: frozenset[str] = frozenset({
+    'COMMIT_EDITMSG',
+    'MERGE_MSG',
+    'SQUASH_MSG',
+    'TAG_EDITMSG',
+})
+_VALE_BLANK_ZONES = (
+    models.LineZone.FENCE
+    | models.LineZone.FRONTMATTER
+    | models.LineZone.QUOTE
+    | models.LineZone.NOEXPORT
+)
+
+
+def validate_syntax(syntax: str) -> models.SyntaxOption:
+  """Validates and narrows a syntax option string."""
+  validated = _SYNTAX_OPTIONS.get(syntax)
+  if validated is None:
+    expected = sorted(models.SUPPORTED_SYNTAXES)
+    raise ValueError(f'Unknown syntax {syntax!r}; expected one of {expected}')
+  return validated
+
+
+def resolve_syntax(filename: str, syntax: str = 'auto') -> models.DocSyntax:
+  """Resolves an explicit or `'auto'` syntax option into a `DocSyntax`."""
+  validated = validate_syntax(syntax)
+  if validated != 'auto':
+    return validated
+  basename = os.path.basename(filename)
+  lower_name = basename.lower()
+  if lower_name.endswith('.org'):
+    return 'org'
+  if basename in _COMMIT_BASENAMES or lower_name.endswith('.jjdescription'):
+    return 'commit'
+  return 'markdown'
+
+
+def _mask_for_syntax(
+    source_text: str, filename: str, doc_syntax: models.DocSyntax
+) -> models.MaskedDocument:
+  """Parses and masks `source_text` with the masker for `doc_syntax`."""
+  match doc_syntax:
+    case 'markdown':
+      return mask_inline.mask_markdown(source_text, filename)
+    case 'org':
+      return mask_org.mask_org(source_text, filename)
+    case 'email':
+      return mask_inline.mask_email(source_text, filename)
+    case 'commit':
+      return mask_inline.mask_commit(source_text, filename)
+    case _:
+      raise ValueError(f'Unsupported document syntax: {doc_syntax!r}')
 
 
 def filter_suppressed(
@@ -45,68 +106,58 @@ def prepare_vale_input(
     *,
     cl_footer_spans: models.ClFooterSpans | None = None,
 ) -> str:
-  """Prepares text for Vale stdin, blanking CL footers and `<details>`.
+  """Prepares text for Vale stdin, blanking selected zones and CL footers.
+
+  For `org`, `email`, and `commit` syntaxes, blanks lines marked with `FENCE`,
+  `FRONTMATTER`, `QUOTE`, or `NOEXPORT` (leaving `HORIZONTAL_RULE` and
+  `SETEXT_UNDERLINE` intact). When `cl_footer_spans` is provided, also blanks
+  ignored trailers, footer lines, `DETAILS` zones, and `KEY=value` lines.
 
   Args:
     doc: Masked document to prepare for Vale.
-    cl_footer_spans: Located CL trailer/footer spans, or None to return
-      `doc.source_text` unchanged without blanking `<details>` or footers.
+    cl_footer_spans: Located CL trailer/footer spans, or None when not linting a
+      CL description. For Markdown with `cl_footer_spans=None`, returns
+      `doc.source_text` unchanged.
 
   Returns:
-    Text buffer to pass on Vale stdin.
+    Text buffer to pass on Vale stdin with 1-based line numbers preserved.
   """
-  if cl_footer_spans is None:
+  blank_non_prose = doc.syntax in ('org', 'email', 'commit')
+  if cl_footer_spans is None and not blank_non_prose:
     return doc.source_text
-  excluded = cl_footer_spans.ignored_indices | cl_footer_spans.footer_indices
+  excluded = (
+      cl_footer_spans.ignored_indices | cl_footer_spans.footer_indices
+      if cl_footer_spans is not None
+      else frozenset()
+  )
   lines: list[str] = []
   for line_index, line in enumerate(doc.source_lines):
+    zone = doc.zones[line_index]
     should_blank = (
-        line_index in excluded
-        or bool(doc.zones[line_index] & models.LineZone.DETAILS)
-        or bool(mask_blocks.FOOTER_TAG_RE.match(line.strip()))
+        (blank_non_prose and bool(zone & _VALE_BLANK_ZONES))
+        or line_index in excluded
+        or (
+            cl_footer_spans is not None
+            and (
+                bool(zone & models.LineZone.DETAILS)
+                or bool(mask_blocks.FOOTER_TAG_RE.match(line.strip()))
+            )
+        )
     )
     lines.append('' if should_blank else line)
   return '\n'.join(lines)
 
 
-def _run_org_structural(
-    doc: models.MaskedDocument,
-    compiled_config: models.CompiledConfig,
-    *,
-    profile: models.ProfileName,
-    safety_only: bool,
-) -> tuple[models.Finding, ...]:
-  """Runs structural and safety checks supported on Org-mode documents."""
-  pattern_rules = (
-      *compiled_config.safety_patterns,
-      *compiled_config.dismissive_triage_patterns,
-  )
-  findings = list(
-      rules_patterns.check_pattern_rules(
-          doc,
-          pattern_rules,
-          profile=profile,
-          safety_only=safety_only,
-      )
-  )
-  if not safety_only:
-    # Deferred to keep `--safety-only` cold-start latency under 10 ms.
-    from . import rules_structure  # pylint: disable=g-import-not-at-top
-
-    findings.extend(rules_structure.check_unicode_em_dashes(doc))
-    findings.extend(rules_structure.check_invisible_unicode(doc))
-  return filter_suppressed(findings, doc)
-
-
-def _run_markdown_structural(
+def _run_structural(
     doc: models.MaskedDocument,
     compiled_config: models.CompiledConfig,
     *,
     profile: models.ProfileName,
     safety_only: bool,
     cl_footer_spans: models.ClFooterSpans | None = None,
+    require_footers: bool = True,
 ) -> tuple[models.Finding, ...]:
-  """Runs structural, pattern, and CL checks on a Markdown document."""
+  """Runs structural, pattern, and CL checks on a masked document."""
   pattern_rules = (
       *compiled_config.safety_patterns,
       *compiled_config.dismissive_triage_patterns,
@@ -129,7 +180,8 @@ def _run_markdown_structural(
   cl_cfg = profile_config.cl_hygiene
   if safety_only:
     if (
-        profile == 'cl-desc'
+        require_footers
+        and profile == 'cl-desc'
         and cl_cfg.enabled
         and cl_cfg.required_final_footer_tags
     ):
@@ -138,7 +190,10 @@ def _run_markdown_structural(
 
       if cl_footer_spans is None:
         spans = mask_blocks.locate_cl_trailers_and_footers(
-            doc.source_lines, cl_cfg.footer_ignore_prefixes
+            doc.source_lines,
+            cl_cfg.footer_ignore_prefixes,
+            zones=doc.zones,
+            syntax=doc.syntax,
         )
       else:
         spans = cl_footer_spans
@@ -179,7 +234,7 @@ def _run_markdown_structural(
     findings.extend(rules_structure.check_banned_footnotes(doc))
   elif footnote_mode is models.FootnoteMode.VALIDATE:
     findings.extend(rules_structure.check_footnote_references(doc))
-  if profile_config.details_layer.enabled:
+  if profile_config.details_layer.enabled and doc.syntax != 'org':
     findings.extend(
         rules_structure.check_details_layer(doc, profile_config.details_layer)
     )
@@ -188,7 +243,12 @@ def _run_markdown_structural(
     from . import rules_cl  # pylint: disable=g-import-not-at-top
 
     findings.extend(
-        rules_cl.check_cl_hygiene(doc, cl_cfg, footer_spans=cl_footer_spans)
+        rules_cl.check_cl_hygiene(
+            doc,
+            cl_cfg,
+            footer_spans=cl_footer_spans,
+            require_footers=require_footers,
+        )
     )
   return filter_suppressed(findings, doc)
 
@@ -199,15 +259,30 @@ def lint_document(
     *,
     profile: str = 'human-doc',
     safety_only: bool = False,
+    require_footers: bool = True,
 ) -> tuple[models.Finding, ...]:
-  """Runs pure in-process structural and safety checks on a masked document."""
+  """Runs pure in-process structural and safety checks on a masked document.
+
+  Args:
+    doc: Pre-masked document to lint.
+    compiled_config: Compiled linter configuration.
+    profile: Profile name (`'human-doc'`, `'cl-desc'`, or `'bug'`).
+    safety_only: When True, skips non-safety structural checks (still enforces
+      non-overridable `'cl-required-footer'` on `'cl-desc'` unless
+      `require_footers=False`).
+    require_footers: When False, skips required final footer tag checks on
+      `'cl-desc'`, including when `safety_only=True`.
+
+  Returns:
+    Tuple of non-suppressed structural findings.
+  """
   validated_profile = config_loader.validate_profile(profile)
-  if doc.filename.lower().endswith('.org'):
-    return _run_org_structural(
-        doc, compiled_config, profile=validated_profile, safety_only=safety_only
-    )
-  return _run_markdown_structural(
-      doc, compiled_config, profile=validated_profile, safety_only=safety_only
+  return _run_structural(
+      doc,
+      compiled_config,
+      profile=validated_profile,
+      safety_only=safety_only,
+      require_footers=require_footers,
   )
 
 
@@ -242,10 +317,14 @@ def _make_result(
   )
 
 
-def _iter_file_sources(paths: Sequence[str]) -> Iterator[tuple[str, str]]:
-  for path in paths or ('-',):
+def _iter_file_sources(
+    paths: Sequence[str], *, stdin_filename: str | None = None
+) -> Iterator[tuple[str, str]]:
+  effective_paths = tuple(paths) or ('-',)
+  resolved_stdin = stdin_filename if stdin_filename is not None else '<stdin>'
+  for path in effective_paths:
     if path == '-':
-      yield ('<stdin>', sys.stdin.read())
+      yield (resolved_stdin, sys.stdin.read())
     else:
       with open(path, encoding='utf-8') as file_obj:
         yield (path, file_obj.read())
@@ -283,7 +362,7 @@ def _format_vale_failure(
 
 def _run_vale_batch(
     prepared_docs: Sequence[
-        tuple[models.MaskedDocument, bool, models.ClFooterSpans | None]
+        tuple[models.MaskedDocument, models.ClFooterSpans | None]
     ],
     *,
     base_dir: str,
@@ -307,12 +386,12 @@ def _run_vale_batch(
     findings: list[models.Finding] = []
     vale_ran = False
     failure_notes: list[str] = []
-    for doc, is_org, cl_spans in prepared_docs:
+    for doc, cl_spans in prepared_docs:
       outcome = vale.run_vale_with_session(
           staged,
           text=prepare_vale_input(doc, cl_footer_spans=cl_spans),
           filename=doc.filename,
-          extension='.org' if is_org else '.md',
+          extension='.org' if doc.syntax == 'org' else '.md',
           timeout_s=vale_timeout_s,
       )
       if outcome.skip_reason is not None:
@@ -334,8 +413,10 @@ def _lint_sources(
     sources: Iterable[tuple[str, str]],
     *,
     profile: str,
+    syntax: str,
     strict: bool,
     safety_only: bool,
+    require_footers: bool,
     use_vale: bool,
     overlay_dir: str | None,
     vale_bin: str | None,
@@ -344,45 +425,41 @@ def _lint_sources(
 ) -> models.LintResult:
   """Resolves config once and lints all `(filename, text)` pairs in a batch."""
   validated_profile = config_loader.validate_profile(profile)
+  validated_syntax = validate_syntax(syntax)
   needs_vale = use_vale and not safety_only
   compiled, base_dir, resolved_overlay = _resolve_lint_config(
       config=config, overlay_dir=overlay_dir, needs_vale=needs_vale
   )
   profile_config = compiled.profiles[validated_profile]
   prepared_docs: list[
-      tuple[models.MaskedDocument, bool, models.ClFooterSpans | None]
+      tuple[models.MaskedDocument, models.ClFooterSpans | None]
   ] = []
   all_findings: list[models.Finding] = []
   backends = ['structural']
   skipped: dict[str, str] = {}
 
   for filename, source_text in sources:
-    is_org = filename.lower().endswith('.org')
-    if is_org:
-      doc = mask_inline.mask_org(source_text, filename)
-      cl_spans = None
-      all_findings.extend(
-          _run_org_structural(
-              doc, compiled, profile=validated_profile, safety_only=safety_only
-          )
+    doc_syntax = resolve_syntax(filename, validated_syntax)
+    doc = _mask_for_syntax(source_text, filename, doc_syntax)
+    cl_spans = None
+    if validated_profile == 'cl-desc':
+      cl_spans = mask_blocks.locate_cl_trailers_and_footers(
+          doc.source_lines,
+          profile_config.cl_hygiene.footer_ignore_prefixes,
+          zones=doc.zones,
+          syntax=doc.syntax,
       )
-    else:
-      doc = mask_inline.mask_markdown(source_text, filename)
-      cl_spans = None
-      if validated_profile == 'cl-desc':
-        cl_spans = mask_blocks.locate_cl_trailers_and_footers(
-            doc.source_lines, profile_config.cl_hygiene.footer_ignore_prefixes
+    all_findings.extend(
+        _run_structural(
+            doc,
+            compiled,
+            profile=validated_profile,
+            safety_only=safety_only,
+            cl_footer_spans=cl_spans,
+            require_footers=require_footers,
         )
-      all_findings.extend(
-          _run_markdown_structural(
-              doc,
-              compiled,
-              profile=validated_profile,
-              safety_only=safety_only,
-              cl_footer_spans=cl_spans,
-          )
-      )
-    prepared_docs.append((doc, is_org, cl_spans))
+    )
+    prepared_docs.append((doc, cl_spans))
 
   if needs_vale:
     vale_findings, vale_ran, skip_diagnostic = _run_vale_batch(
@@ -409,8 +486,10 @@ def lint_text(
     *,
     filename: str = '<stdin>',
     profile: str = 'human-doc',
+    syntax: str = 'auto',
     strict: bool = False,
     safety_only: bool = False,
+    require_footers: bool = True,
     use_vale: bool = True,
     overlay_dir: str | None = None,
     vale_bin: str | None = None,
@@ -421,11 +500,16 @@ def lint_text(
 
   Args:
     text: Source document content to lint.
-    filename: Logical filename (`.org` selects Org mode).
+    filename: Logical filename (used for auto syntax and diagnostics).
     profile: Profile name (`'human-doc'`, `'cl-desc'`, or `'bug'`).
+    syntax: Syntax parser (`'auto'`, `'markdown'`, `'org'`, `'email'`, or
+      `'commit'`).
     strict: When True, warnings also cause `LintResult.ok` to be False.
     safety_only: When True, skips Vale and non-safety checks (still enforces
-      non-overridable `'cl-required-footer'` on `'cl-desc'`).
+      non-overridable `'cl-required-footer'` on `'cl-desc'` unless
+      `require_footers=False`).
+    require_footers: When False, skips required final footer tag checks on
+      `'cl-desc'`.
     use_vale: Whether to invoke Vale when `safety_only` is False.
     overlay_dir: Explicit overlay directory path, or None to auto-discover.
     vale_bin: Explicit `vale` binary path, or None to auto-discover.
@@ -438,14 +522,16 @@ def lint_text(
   Raises:
     FileNotFoundError: If `profiles.json` or an explicit `overlay_dir` is
       missing.
-    ValueError: If `profile` or configuration JSON is invalid, or if both
-      `config` and a non-empty `overlay_dir` are provided.
+    ValueError: If `profile`, `syntax`, or configuration JSON is invalid, or if
+      both `config` and a non-empty `overlay_dir` are provided.
   """
   return _lint_sources(
       ((filename, text),),
       profile=profile,
+      syntax=syntax,
       strict=strict,
       safety_only=safety_only,
+      require_footers=require_footers,
       use_vale=use_vale,
       overlay_dir=overlay_dir,
       vale_bin=vale_bin,
@@ -458,8 +544,11 @@ def lint_files(
     paths: Sequence[str],
     *,
     profile: str = 'human-doc',
+    syntax: str = 'auto',
+    stdin_filename: str | None = None,
     strict: bool = False,
     safety_only: bool = False,
+    require_footers: bool = True,
     use_vale: bool = True,
     overlay_dir: str | None = None,
     vale_bin: str | None = None,
@@ -470,9 +559,17 @@ def lint_files(
   Args:
     paths: Filesystem paths or `'-'` for stdin; empty defaults to `('-',)`
     profile: Profile name (`'human-doc'`, `'cl-desc'`, or `'bug'`).
+    syntax: Syntax parser (`'auto'`, `'markdown'`, `'org'`, `'email'`, or
+      `'commit'`).
+    stdin_filename: Optional logical filename for stdin (`'-'`) input, or None
+      to label stdin as `'<stdin>'`. Valid only when `paths` resolves to a
+      single `'-'` input.
     strict: When True, warnings also cause `LintResult.ok` to be False.
     safety_only: When True, skips Vale and non-safety checks (still enforces
-      non-overridable `'cl-required-footer'` on `'cl-desc'`).
+      non-overridable `'cl-required-footer'` on `'cl-desc'` unless
+      `require_footers=False`).
+    require_footers: When False, skips required final footer tag checks on
+      `'cl-desc'`.
     use_vale: Whether to invoke Vale when `safety_only` is False.
     overlay_dir: Explicit overlay directory path, or None to auto-discover.
     vale_bin: Explicit `vale` binary path, or None to auto-discover.
@@ -483,14 +580,25 @@ def lint_files(
 
   Raises:
     OSError: If any input file or explicit overlay directory cannot be read.
-    ValueError: If `profile` or configuration JSON is invalid, or if both
-      `config` and a non-empty `overlay_dir` are provided.
+    ValueError: If `profile`, `syntax`, `stdin_filename`, or configuration JSON
+      is invalid, or if both `config` and a non-empty `overlay_dir` are
+      provided.
   """
+  effective_paths = tuple(paths) or ('-',)
+  if stdin_filename is not None:
+    if not stdin_filename.strip():
+      raise ValueError('--stdin-filename must be a non-empty filename.')
+    if effective_paths != ('-',):
+      raise ValueError(
+          '--stdin-filename can only be used with a single stdin ("-") input.'
+      )
   return _lint_sources(
-      _iter_file_sources(paths),
+      _iter_file_sources(effective_paths, stdin_filename=stdin_filename),
       profile=profile,
+      syntax=syntax,
       strict=strict,
       safety_only=safety_only,
+      require_footers=require_footers,
       use_vale=use_vale,
       overlay_dir=overlay_dir,
       vale_bin=vale_bin,

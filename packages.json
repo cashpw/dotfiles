@@ -550,6 +550,31 @@
       }
     },
     {
+      "id": "harper-ls",
+      "binary": [
+        "harper-ls"
+      ],
+      "description": "`harper-ls` is an offline English grammar and spell-checking language server.",
+      "doc": [
+        "# harper-ls",
+        "",
+        "`harper-ls` is an offline English grammar and spell-checking language server.",
+        "",
+        "## Installation",
+        "",
+        "*   **Dotfiles Installation Script**:",
+        "    Run the repo script to install the pinned Linux release binary to `~/.local/bin/harper-ls`:",
+        "    ```bash",
+        "    bash scripts/config/install_harper.sh",
+        "    ```"
+      ],
+      "packages": {},
+      "preferred_sources": [
+        "custom"
+      ],
+      "custom_install": "bash scripts/config/install_harper.sh"
+    },
+    {
       "id": "i3status-rs",
       "binary": [
         "i3status-rs",

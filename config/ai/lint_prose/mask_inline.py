@@ -1,4 +1,4 @@
-"""Pure inline Markdown/Org maskers and staged document parsing pipelines."""
+"""Pure inline Markdown, email, and commit maskers and staged pipelines."""
 
 import bisect
 from collections.abc import Mapping, Sequence
@@ -15,16 +15,44 @@ _BARE_URL_RE = re.compile(r'https?://[^\s<>]+')
 _TABLE_SEP_CELL_RE = re.compile(r'^:?-{1,}:?$')
 _PIPE_CELL_SPLIT_RE = re.compile(r'(?<!\\)\|')
 _COLON_CELL_SPLIT_RE = re.compile(r'(?<!\\):')
-_ORG_BLOCK_RE = re.compile(
-    r'^[ \t]*#\+(BEGIN|END)_(?:SRC|EXAMPLE)\b', re.IGNORECASE
-)
 _TRAILING_URL_PUNCT = '.,?!:;*_~\'"\u201d\u2019'
 
+_EMAIL_HEADER_SEP_RE = re.compile(r'^--text follows this line--[ \t]*$')
+_EMAIL_HEADER_LINE_RE = re.compile(r'^([A-Za-z][A-Za-z0-9-]*):(?:[ \t].*)?$')
+_EMAIL_FOLDED_LINE_RE = re.compile(r'^[ \t]+\S')
+_EMAIL_KNOWN_SINGLE_HEADERS: frozenset[str] = frozenset({
+    'bcc',
+    'cc',
+    'date',
+    'fcc',
+    'from',
+    'gcc',
+    'in-reply-to',
+    'message-id',
+    'references',
+    'reply-to',
+    'subject',
+    'to',
+})
+_EMAIL_MML_RE = re.compile(
+    r'^[ \t]*<#/?(?:secure|part|multipart|mml)\b.*>[ \t]*$', re.IGNORECASE
+)
+_EMAIL_QUOTE_RE = re.compile(r'^[ \t]*>.*$')
 
-def _split_table_row(
+
+def split_table_row(
     line: str, *, allow_colon: bool = False
-) -> list[tuple[str, int, int]] | None:
-  """Splits a GFM pipe, pipe-less-edge, or colon-continuation table row."""
+) -> Sequence[tuple[str, int, int]] | None:
+  """Splits a GFM pipe, pipe-less-edge, or colon-continuation table row.
+
+  Args:
+    line: Raw or uncommented line text to parse.
+    allow_colon: When True, also accepts `: ... :` multiline continuation rows.
+
+  Returns:
+    Sequence of `(trimmed_cell, start_col, end_col)` tuples with 0-based
+    half-open column indices, or None when `line` is not a table row.
+  """
   left_indent = len(line) - len(line.lstrip())
   content = line[left_indent : len(line.rstrip())]
   if not content:
@@ -60,7 +88,7 @@ def _split_table_row(
   return cells
 
 
-def _mask_table_dash_cells(
+def mask_table_dash_cells(
     prose_line: str, cells: Sequence[tuple[str, int, int]]
 ) -> str:
   """Masks literal `'---'` placeholder cells inside a table row to spaces."""
@@ -84,7 +112,7 @@ def _mask_setext_and_horizontal_rules(
 ) -> None:
   """Marks Setext heading underlines and horizontal rules, masking prose."""
   for line_index, line in enumerate(uncommented_lines):
-    if zones[line_index] & models.CODE_OR_FRONTMATTER:
+    if zones[line_index] & models.NON_PROSE:
       continue
     if _SETEXT_RE.match(line) and line_index > 0:
       prev_line = uncommented_lines[line_index - 1]
@@ -116,20 +144,20 @@ def _mask_and_mark_tables(
     if (zones[line_index] | zones[line_index - 1]) & models.NON_PROSE:
       line_index += 1
       continue
-    sep_cells = _split_table_row(uncommented_lines[line_index])
+    sep_cells = split_table_row(uncommented_lines[line_index])
     if sep_cells is None or not all(
         _TABLE_SEP_CELL_RE.match(cell[0]) for cell in sep_cells
     ):
       line_index += 1
       continue
-    header_cells = _split_table_row(uncommented_lines[line_index - 1])
+    header_cells = split_table_row(uncommented_lines[line_index - 1])
     if header_cells is None or len(header_cells) != len(sep_cells):
       line_index += 1
       continue
 
     zones[line_index - 1] |= models.LineZone.TABLE
     zones[line_index] |= models.LineZone.TABLE
-    prose_lines[line_index - 1] = _mask_table_dash_cells(
+    prose_lines[line_index - 1] = mask_table_dash_cells(
         prose_lines[line_index - 1], header_cells
     )
     prose_lines[line_index] = ' ' * len(uncommented_lines[line_index])
@@ -144,11 +172,11 @@ def _mask_and_mark_tables(
           or mask_blocks.HTML_BLOCK_TAG_RE.match(candidate)
       ):
         break
-      row_cells = _split_table_row(candidate, allow_colon=True)
+      row_cells = split_table_row(candidate, allow_colon=True)
       if row_cells is None:
         break
       zones[row_index] |= models.LineZone.TABLE
-      prose_lines[row_index] = _mask_table_dash_cells(
+      prose_lines[row_index] = mask_table_dash_cells(
           prose_lines[row_index], row_cells
       )
       row_index += 1
@@ -318,10 +346,22 @@ def _mask_inline_links(
   return dests
 
 
-def _mask_angle_and_bare_urls(
+def mask_angle_and_bare_urls(
     line_text: str, prose_chars: list[str], line_number: int
-) -> list[models.LinkDestination]:
-  """Masks `<https://...>` angle autolinks and bare URLs on one line."""
+) -> Sequence[models.LinkDestination]:
+  """Masks `<https://...>` angle autolinks and bare URLs on one line.
+
+  Mutates `prose_chars` in place by replacing matched autolinks and bare URLs
+  with spaces.
+
+  Args:
+    line_text: Source line text used for quick pre-checks.
+    prose_chars: Mutable per-character buffer updated in place.
+    line_number: 1-based line number recorded on extracted destinations.
+
+  Returns:
+    Sequence of extracted `LinkDestination` entries in source order.
+  """
   if 'http://' not in line_text and 'https://' not in line_text:
     return []
   dests: list[models.LinkDestination] = []
@@ -365,8 +405,11 @@ def mask_inline_structures(
 ) -> models.InlineMaskedDocument:
   """Runs Stage 3 inline masking while preserving per-line character lengths."""
   uncommented_lines = block.uncommented_lines
-  prose_lines = list(uncommented_lines)
   zones = list(block.zones)
+  prose_lines = [
+      ' ' * len(line) if (zone & models.LineZone.QUOTE) else line
+      for line, zone in zip(uncommented_lines, zones, strict=True)
+  ]
   _mask_setext_and_horizontal_rules(uncommented_lines, prose_lines, zones)
   _mask_and_mark_tables(uncommented_lines, prose_lines, zones)
 
@@ -406,7 +449,7 @@ def mask_inline_structures(
           _mask_inline_links(line_text, prose_chars, code_ranges, line_number)
       )
       link_dests.extend(
-          _mask_angle_and_bare_urls(line_text, prose_chars, line_number)
+          mask_angle_and_bare_urls(line_text, prose_chars, line_number)
       )
     prose_lines[line_index] = ''.join(prose_chars)
 
@@ -419,14 +462,62 @@ def mask_inline_structures(
   )
 
 
-def _index_spans_by_line(
+def index_spans_by_line(
     code_spans: Sequence[models.CodeSpan],
 ) -> Mapping[int, tuple[models.CodeSpan, ...]]:
+  """Indexes `code_spans` into a read-only map by 0-based `line_index`."""
   grouped: dict[int, list[models.CodeSpan]] = {}
   for span in code_spans:
     grouped.setdefault(span.line - 1, []).append(span)
   return types.MappingProxyType(
       {line_index: tuple(spans) for line_index, spans in grouped.items()}
+  )
+
+
+def mask_markdown_with_premasked(
+    source: models.SourceDocument,
+    *,
+    premasked_zones: Sequence[models.LineZone] | None = None,
+    syntax: models.DocSyntax = 'markdown',
+) -> models.MaskedDocument:
+  """Runs the Markdown masking pipeline with optional pre-masked line zones.
+
+  Args:
+    source: Stage 1 source document.
+    premasked_zones: Optional per-line `LineZone` bitmasks aligned with
+      `source.source_lines`, or None for standard Markdown.
+      `CODE_OR_FRONTMATTER` lines are pre-blanked in `uncommented_lines` and
+      `prose_lines`, while `LineZone.QUOTE` lines remain in `uncommented_lines`
+      for safety checks and are blanked in `prose_lines`.
+    syntax: Resolved `DocSyntax` recorded on the returned `MaskedDocument`.
+
+  Returns:
+    Immutable `MaskedDocument` with length-preserving masked views.
+  """
+  block = mask_blocks.mask_block_structures(
+      source, initial_zones=premasked_zones
+  )
+  inlined = mask_inline_structures(block)
+  zones_with_footnotes = mask_blocks.mark_footnotes(
+      source.source_lines, block.uncommented_lines, inlined.zones
+  )
+  final_zones = mask_blocks.mark_section_and_details_zones(
+      block.uncommented_lines, inlined.prose_lines, zones_with_footnotes
+  )
+  return models.MaskedDocument(
+      filename=source.filename,
+      source_text=source.source_text,
+      source_lines=source.source_lines,
+      uncommented_lines=block.uncommented_lines,
+      prose_lines=inlined.prose_lines,
+      prose_text='\n'.join(inlined.prose_lines),
+      zones=final_zones,
+      suppressions=block.suppressions,
+      code_spans=inlined.code_spans,
+      link_dests=inlined.link_dests,
+      line_starts=source.line_starts,
+      spans_by_line=index_spans_by_line(inlined.code_spans),
+      syntax=syntax,
   )
 
 
@@ -446,64 +537,101 @@ def mask_markdown(
     Immutable `MaskedDocument`.
   """
   source = mask_blocks.build_source_document(source_text, filename)
-  block = mask_blocks.mask_block_structures(source)
-  inlined = mask_inline_structures(block)
-  zones_with_footnotes = mask_blocks.mark_footnotes(
-      source.source_lines, block.uncommented_lines, inlined.zones
-  )
-  final_zones = mask_blocks.mark_section_and_details_zones(
-      block.uncommented_lines, inlined.prose_lines, zones_with_footnotes
-  )
-  return models.MaskedDocument(
-      filename=filename,
-      source_text=source_text,
-      source_lines=source.source_lines,
-      uncommented_lines=block.uncommented_lines,
-      prose_lines=inlined.prose_lines,
-      prose_text='\n'.join(inlined.prose_lines),
-      zones=final_zones,
-      suppressions=block.suppressions,
-      code_spans=inlined.code_spans,
-      link_dests=inlined.link_dests,
-      line_starts=source.line_starts,
-      spans_by_line=_index_spans_by_line(inlined.code_spans),
-  )
+  return mask_markdown_with_premasked(source)
 
 
-def mask_org(
+def _find_email_header_end(source_lines: Sequence[str]) -> int:
+  """Returns line index right after an email header block, or 0 if absent."""
+  if not source_lines:
+    return 0
+  first_header_name = ''
+  header_count = 0
+  cursor = 0
+  while cursor < len(source_lines):
+    line = source_lines[cursor]
+    if _EMAIL_HEADER_SEP_RE.match(line):
+      return cursor + 1
+    if header_match := _EMAIL_HEADER_LINE_RE.match(line):
+      if not first_header_name:
+        first_header_name = header_match.group(1).lower()
+      header_count += 1
+      cursor += 1
+    elif cursor > 0 and _EMAIL_FOLDED_LINE_RE.match(line):
+      cursor += 1
+    else:
+      break
+  if not header_count or (
+      cursor < len(source_lines) and source_lines[cursor].strip()
+  ):
+    return 0
+  if header_count >= 2 or first_header_name in _EMAIL_KNOWN_SINGLE_HEADERS:
+    return cursor
+  return 0
+
+
+def mask_email(
     source_text: str, filename: str = '<stdin>'
 ) -> models.MaskedDocument:
-  """Parses and masks an Org-mode document (masks SRC/EXAMPLE blocks only)."""
-  source = mask_blocks.build_source_document(source_text, filename)
-  masked_lines: list[str] = []
-  zones: list[models.LineZone] = []
-  in_block = False
-  for line in source.source_lines:
-    block_match = _ORG_BLOCK_RE.match(line)
-    kind = block_match.group(1).upper() if block_match else ''
-    if not in_block and kind == 'BEGIN':
-      in_block = True
-      is_fence = True
-    elif in_block:
-      is_fence = True
-      if kind == 'END':
-        in_block = False
-    else:
-      is_fence = False
-    masked_lines.append(' ' * len(line) if is_fence else line)
-    zones.append(models.LineZone.FENCE if is_fence else models.LineZone.NONE)
+  """Masks RFC 5322 headers, MML tags, quoted replies, and signatures.
 
-  masked_tuple = tuple(masked_lines)
-  return models.MaskedDocument(
-      filename=filename,
-      source_text=source_text,
-      source_lines=source.source_lines,
-      uncommented_lines=masked_tuple,
-      prose_lines=masked_tuple,
-      prose_text='\n'.join(masked_tuple),
-      zones=tuple(zones),
-      suppressions=(models.LineSuppression(),) * len(source.source_lines),
-      code_spans=(),
-      link_dests=(),
-      line_starts=source.line_starts,
+  Args:
+    source_text: Raw email compose buffer text.
+    filename: Logical filename or `'<stdin>'`.
+
+  Returns:
+    Immutable `MaskedDocument` with `syntax='email'`.
+  """
+  source = mask_blocks.build_source_document(source_text, filename)
+  line_count = len(source.source_lines)
+  zones = [models.LineZone.NONE] * line_count
+
+  header_end = _find_email_header_end(source.source_lines)
+  for line_index in range(header_end):
+    zones[line_index] |= models.LineZone.FRONTMATTER
+
+  fence_char = ''
+  fence_len = 0
+  for line_index in range(header_end, line_count):
+    line = source.source_lines[line_index]
+    if fence_char:
+      if mask_blocks.is_fence_close(line, fence_char, fence_len):
+        fence_char, fence_len = '', 0
+      continue
+    if line == '-- ':
+      for sig_index in range(line_index, line_count):
+        zones[sig_index] |= models.LineZone.FRONTMATTER
+      break
+    if _EMAIL_MML_RE.match(line):
+      zones[line_index] |= models.LineZone.FRONTMATTER
+      continue
+    if _EMAIL_QUOTE_RE.match(line):
+      zones[line_index] |= models.LineZone.QUOTE
+      continue
+    if opened := mask_blocks.match_fence_open(line):
+      fence_char, fence_len = opened
+
+  return mask_markdown_with_premasked(
+      source, premasked_zones=zones, syntax='email'
+  )
+
+
+def mask_commit(
+    source_text: str, filename: str = '<stdin>'
+) -> models.MaskedDocument:
+  """Masks `JJ:`, single-`#` comments, and verbose diff scissor blocks.
+
+  Args:
+    source_text: Raw commit message buffer text.
+    filename: Logical filename or `'<stdin>'`.
+
+  Returns:
+    Immutable `MaskedDocument` with `syntax='commit'`.
+  """
+  source = mask_blocks.build_source_document(source_text, filename)
+  zones = [models.LineZone.NONE] * len(source.source_lines)
+  for line_index in mask_blocks.commit_comment_indices(source.source_lines):
+    zones[line_index] |= models.LineZone.FRONTMATTER
+
+  return mask_markdown_with_premasked(
+      source, premasked_zones=zones, syntax='commit'
   )

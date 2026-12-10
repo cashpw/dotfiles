@@ -13,6 +13,7 @@ _DENSITY_SKIP = (
     | models.LineZone.FOOTNOTE
     | models.LineZone.APPENDIX
     | models.LineZone.FOR_AGENTS
+    | models.LineZone.TOP_METADATA
     | models.LineZone.DETAILS
 )
 _WALL_SKIP = (
@@ -46,10 +47,25 @@ _LEAD_EMOJI_RE = re.compile(
     r'(?:[-*+]|\d+[.)])[ \t]+(?:\[[ xX]\][ \t]+)?)'
     r'([\U0001F300-\U0001FAFF\u2600-\u26FF\u2700-\u27BF\u2B50\u2B55])'
 )
+_ORG_LEAD_EMOJI_RE = re.compile(
+    rf'^(?:\*+[ \t]+(?:{mask_blocks.ORG_TODO_PREFIX_PATTERN})?'
+    rf'(?:{mask_blocks.ORG_PRIORITY_PREFIX_PATTERN})?'
+    r'(?:\d+(?:\.\d+)*\.?[ \t]+)?|'
+    r'(?:[ \t]*(?:[-+]|\d+[.)])|[ \t]+\*)[ \t]+(?:\[[ xX-]\][ \t]+)?)'
+    r'([\U0001F300-\U0001FAFF\u2600-\u26FF\u2700-\u27BF\u2B50\u2B55])'
+)
 _BOLD_COLON_ITEM_RE = re.compile(
     r'^[ \t]*[-*+][ \t]+\*\*[^*\n]+?(?::\*\*|\*\*[ \t]*:)'
 )
+_ORG_BOLD_COLON_ITEM_RE = re.compile(
+    r'^(?:[ \t]*[-+]|[ \t]+\*)[ \t]+'
+    r'(?:\*\*[^*\n]+?(?::\*\*|\*\*[ \t]*:)|'
+    r'\*[^\s*\n][^*\n]*?(?::\*|(?<!\s)\*[ \t]*:))'
+)
 _FOOTNOTE_REF_RE = re.compile(r'\[\^([A-Za-z0-9_-]+)\](?!:)')
+_ORG_FOOTNOTE_TOKEN_RE = re.compile(
+    r'\[fn:(?:([A-Za-z0-9_-]+)(?::([^\]]*))?|:([^\]]*))\]'
+)
 _DETAILS_INLINE_SUMMARY_RE = re.compile(
     r'<details(?:\s+[^>]*)?>\s*<summary>', re.IGNORECASE
 )
@@ -333,6 +349,8 @@ def check_markdown_typography(
 
   block_math_indices: list[int] = []
   has_dollars = '$$' in doc.prose_text
+  lead_emoji_re = _ORG_LEAD_EMOJI_RE if doc.syntax == 'org' else _LEAD_EMOJI_RE
+  emoji_skip_zones = models.LineZone.TABLE | models.NON_PROSE
   for line_index, line in enumerate(doc.prose_lines):
     if has_dollars and '$$' in line:
       if line.strip(' \t') == '$$':
@@ -350,11 +368,8 @@ def check_markdown_typography(
                   'Write the expression in plain text or a fenced block.',
               )
           )
-    if not (
-        doc.zones[line_index]
-        & (models.LineZone.TABLE | models.CODE_OR_FRONTMATTER)
-    ):
-      if emoji_match := _LEAD_EMOJI_RE.match(line):
+    if not (doc.zones[line_index] & emoji_skip_zones):
+      if emoji_match := lead_emoji_re.match(line):
         findings.append(
             _finding(
                 doc,
@@ -441,9 +456,16 @@ def _evaluate_whole_paragraph_bold(
     doc: models.MaskedDocument, paragraph: Sequence[int]
 ) -> models.Finding | None:
   """Flags a plain prose paragraph wrapped entirely in bold formatting."""
-  if not paragraph or mask_blocks.starts_block(
-      doc.uncommented_lines[paragraph[0]]
-  ):
+  if not paragraph:
+    return None
+  first_line = doc.uncommented_lines[paragraph[0]]
+  is_org = doc.syntax == 'org'
+  starts_blk = (
+      mask_blocks.starts_org_block(first_line)
+      if is_org
+      else mask_blocks.starts_block(first_line)
+  )
+  if starts_blk:
     return None
   last_index = paragraph[-1]
   if last_index + 1 < len(doc.zones) and (
@@ -452,14 +474,17 @@ def _evaluate_whole_paragraph_bold(
     return None
 
   joined = ' '.join(doc.uncommented_lines[idx].strip() for idx in paragraph)
-  for marker in ('**', '__'):
-    if (
-        len(joined) > 4
-        and joined.startswith(marker)
-        and joined.endswith(marker)
-        and marker not in joined[2:-2]
-        and len(mask_blocks.WORD_RE.findall(joined[2:-2])) >= 3
+  markers = ('**', '__', '*') if is_org else ('**', '__')
+  for marker in markers:
+    width = len(marker)
+    if len(joined) <= width * 2 or not (
+        joined.startswith(marker) and joined.endswith(marker)
     ):
+      continue
+    inner = joined[width:-width]
+    if width == 1 and (inner[0].isspace() or inner[-1].isspace()):
+      continue
+    if marker not in inner and len(mask_blocks.WORD_RE.findall(inner)) >= 3:
       return _finding(
           doc,
           paragraph[0] + 1,
@@ -480,12 +505,24 @@ def check_bold_colon_wall(
   findings: list[models.Finding] = []
   line_count = len(doc.source_lines)
   current_list: list[tuple[int, bool]] = []
-  stop_blank_zones = models.LineZone.TOP_METADATA | models.LineZone.FENCE
+  is_org = doc.syntax == 'org'
+  unordered_re = (
+      mask_blocks.ORG_UNORDERED_ITEM_RE
+      if is_org
+      else mask_blocks.UNORDERED_ITEM_RE
+  )
+  bold_colon_re = _ORG_BOLD_COLON_ITEM_RE if is_org else _BOLD_COLON_ITEM_RE
+  stop_blank_zones = (
+      models.LineZone.TOP_METADATA
+      | models.LineZone.FENCE
+      | models.LineZone.NOEXPORT
+      | models.LineZone.QUOTE
+  )
 
   for line_index, line in enumerate(doc.uncommented_lines):
     if not (doc.zones[line_index] & _WALL_SKIP):
-      if mask_blocks.UNORDERED_ITEM_RE.match(line):
-        current_list.append((line_index, bool(_BOLD_COLON_ITEM_RE.match(line))))
+      if unordered_re.match(line):
+        current_list.append((line_index, bool(bold_colon_re.match(line))))
         continue
       if not line.strip():
         lookahead = mask_blocks.next_nonblank_index(
@@ -494,9 +531,7 @@ def check_bold_colon_wall(
         if (
             lookahead < line_count
             and not (doc.zones[lookahead] & stop_blank_zones)
-            and mask_blocks.UNORDERED_ITEM_RE.match(
-                doc.uncommented_lines[lookahead]
-            )
+            and unordered_re.match(doc.uncommented_lines[lookahead])
         ):
           continue
       elif current_list and line.startswith((' ', '\t')):
@@ -523,15 +558,61 @@ class _FootnoteIndex:
   definitions: dict[str, list[tuple[int, int]]]
   body_references: dict[str, list[tuple[int, int]]]
   all_references: dict[str, list[tuple[int, int]]]
+  anonymous_inline: tuple[tuple[int, int], ...] = ()
+
+
+def _extract_org_footnotes(doc: models.MaskedDocument) -> _FootnoteIndex:
+  """Collects Org `[fn:...]` definitions, references, and inline footnotes."""
+  definitions: dict[str, list[tuple[int, int]]] = {}
+  body_references: dict[str, list[tuple[int, int]]] = {}
+  all_references: dict[str, list[tuple[int, int]]] = {}
+  anonymous_inline: list[tuple[int, int]] = []
+  skip = (
+      models.CODE_OR_FRONTMATTER
+      | models.LineZone.NOEXPORT
+      | models.LineZone.QUOTE
+  )
+  for line_index, zone in enumerate(doc.zones):
+    if zone & skip:
+      continue
+    scan_start = 0
+    if def_match := mask_blocks.ORG_FOOTNOTE_DEF_RE.match(
+        doc.uncommented_lines[line_index]
+    ):
+      definitions.setdefault(def_match.group(1), []).append((line_index + 1, 1))
+      scan_start = def_match.end()
+    prose_line = doc.prose_lines[line_index]
+    for token_match in _ORG_FOOTNOTE_TOKEN_RE.finditer(prose_line, scan_start):
+      position = (line_index + 1, token_match.start() + 1)
+      label = token_match.group(1)
+      inline_named_body = token_match.group(2)
+      if label is None:
+        anonymous_inline.append(position)
+        continue
+      if inline_named_body is not None:
+        definitions.setdefault(label, []).append(position)
+      all_references.setdefault(label, []).append(position)
+      if not (zone & models.LineZone.FOOTNOTE):
+        body_references.setdefault(label, []).append(position)
+  return _FootnoteIndex(
+      definitions, body_references, all_references, tuple(anonymous_inline)
+  )
 
 
 def _extract_footnotes(doc: models.MaskedDocument) -> _FootnoteIndex:
   """Collects footnote definitions and body/all references from `doc`."""
+  if doc.syntax == 'org':
+    return _extract_org_footnotes(doc)
   definitions: dict[str, list[tuple[int, int]]] = {}
   body_references: dict[str, list[tuple[int, int]]] = {}
   all_references: dict[str, list[tuple[int, int]]] = {}
+  skip = (
+      models.CODE_OR_FRONTMATTER
+      | models.LineZone.NOEXPORT
+      | models.LineZone.QUOTE
+  )
   for line_index, zone in enumerate(doc.zones):
-    if zone & models.CODE_OR_FRONTMATTER:
+    if zone & skip:
       continue
     if def_match := mask_blocks.FOOTNOTE_DEF_RE.match(
         doc.uncommented_lines[line_index]
@@ -551,16 +632,20 @@ def _extract_footnotes(doc: models.MaskedDocument) -> _FootnoteIndex:
 def _emit_footnote_findings(
     doc: models.MaskedDocument,
     entries: Iterable[tuple[str, Sequence[tuple[int, int]]]],
-    suffix: str,
+    *,
+    is_def: bool,
     message_tmpl: str,
     fix_tmpl: str,
 ) -> list[models.Finding]:
   """Builds `'footnote-integrity'` findings for each `(id, positions)` item."""
+  is_org = doc.syntax == 'org'
   findings: list[models.Finding] = []
   for footnote_id, positions in entries:
-    token = f'[^{footnote_id}]{suffix}'
-    message = message_tmpl.format(id=footnote_id)
-    fix = fix_tmpl.format(id=footnote_id)
+    ref_token = f'[fn:{footnote_id}]' if is_org else f'[^{footnote_id}]'
+    def_token = ref_token if is_org else f'{ref_token}:'
+    token = def_token if is_def else ref_token
+    message = message_tmpl.format(token=token, ref=ref_token, defn=def_token)
+    fix = fix_tmpl.format(token=token, ref=ref_token, defn=def_token)
     for line_number, column in positions:
       findings.append(
           _finding(
@@ -579,26 +664,42 @@ def _emit_footnote_findings(
 def check_banned_footnotes(
     doc: models.MaskedDocument,
 ) -> tuple[models.Finding, ...]:
-  """Flags all Markdown footnote references and definitions on a surface."""
+  """Flags all footnote references and definitions on a disallowed surface."""
   index = _extract_footnotes(doc)
-  return tuple(
-      _emit_footnote_findings(
-          doc,
-          index.all_references.items(),
-          '',
-          'Markdown footnote reference "[^{id}]" is not supported on this '
-          'surface.',
-          'Inline the note directly or move details into a section.',
-      )
-      + _emit_footnote_findings(
-          doc,
-          index.definitions.items(),
-          ':',
-          'Markdown footnote definition "[^{id}]:" is disallowed on this '
-          'surface.',
-          'Remove the footnote definition and inline the context.',
-      )
+  label = 'Org' if doc.syntax == 'org' else 'Markdown'
+  findings = _emit_footnote_findings(
+      doc,
+      index.all_references.items(),
+      is_def=False,
+      message_tmpl=(
+          f'{label} footnote reference "{{token}}" is not supported on this '
+          'surface.'
+      ),
+      fix_tmpl='Inline the note directly or move details into a section.',
+  ) + _emit_footnote_findings(
+      doc,
+      index.definitions.items(),
+      is_def=True,
+      message_tmpl=(
+          f'{label} footnote definition "{{token}}" is disallowed on this '
+          'surface.'
+      ),
+      fix_tmpl='Remove the footnote definition and inline the context.',
   )
+  for line_number, column in index.anonymous_inline:
+    findings.append(
+        _finding(
+            doc,
+            line_number,
+            column,
+            'footnote-integrity',
+            '[fn::...]',
+            f'{label} inline footnote "[fn::...]" is not supported on this '
+            'surface.',
+            'Inline the note directly or move details into a section.',
+        )
+    )
+  return tuple(findings)
 
 
 def check_footnote_references(
@@ -628,30 +729,30 @@ def check_footnote_references(
       _emit_footnote_findings(
           doc,
           dup_refs,
-          '',
-          'Duplicate footnote reference "[^{id}]" in body.',
-          'Use a unique footnote ID or cite the point once.',
+          is_def=False,
+          message_tmpl='Duplicate footnote reference "{token}" in body.',
+          fix_tmpl='Use a unique footnote ID or cite the point once.',
       )
       + _emit_footnote_findings(
           doc,
           dup_defs,
-          ':',
-          'Duplicate footnote definition "[^{id}]:".',
-          'Remove or merge the duplicate footnote definition.',
+          is_def=True,
+          message_tmpl='Duplicate footnote definition "{token}".',
+          fix_tmpl='Remove or merge the duplicate footnote definition.',
       )
       + _emit_footnote_findings(
           doc,
           missing,
-          '',
-          'Footnote reference "[^{id}]" has no definition.',
-          'Add a "[^{id}]:" definition or remove the reference.',
+          is_def=False,
+          message_tmpl='Footnote reference "{token}" has no definition.',
+          fix_tmpl='Add a "{defn}" definition or remove the reference.',
       )
       + _emit_footnote_findings(
           doc,
           orphans,
-          ':',
-          'Orphaned footnote definition "[^{id}]:" is never cited.',
-          'Reference "[^{id}]" in the document or delete it.',
+          is_def=True,
+          message_tmpl='Orphaned footnote definition "{token}" is never cited.',
+          fix_tmpl='Reference "{ref}" in the document or delete it.',
       )
   )
 

@@ -3320,18 +3320,45 @@ _CALENDAR-ID and _UPDATE-MODE are ignored."
 
   ;; Ignore these methods to improve performance. This is safe
   ;; because I don't push any events to GCal
-  (cl-letf (((symbol-function 'org-generid-id-update-id-locations) #'ignore)
-            ((symbol-function 'org-gcal-sync-buffer) #'ignore))
-    (flyspell-mode 0)
+  (let ((had-flyspell (bound-and-true-p flyspell-mode)))
+    (cl-letf (((symbol-function 'org-generid-id-update-id-locations) #'ignore)
+              ((symbol-function 'org-gcal-sync-buffer) #'ignore))
+      (when had-flyspell
+        (flyspell-mode -1))
+      (unwind-protect
+          (progn
+            (org-gcal-sync-tokens-clear)
+            (let* ((calendar-path (cdr (car org-gcal-fetch-file-alist)))
+                   (org-agenda-files
+                    ;; Set limited agenda files to improve performance
+                    `(,calendar-path)))
+              (deferred:sync! (org-gcal-fetch))))
+        (when had-flyspell
+          (flyspell-mode 1))))))
+#+end_src
 
-    (org-gcal-sync-tokens-clear)
-    (let* ((calendar-path (cdr (car org-gcal-fetch-file-alist)))
-           (org-agenda-files
-            ;; Set limited agenda files to improve performance
-            `(,calendar-path)))
-      (deferred:sync! (org-gcal-fetch)))
+#+begin_src emacs-lisp :tangle tests.el :results none
+(ert-deftest cashpw/org-gcal-fetch-preserves-flyspell-test ()
+  "Verify `cashpw/org-gcal-fetch' restores `flyspell-mode' only if previously on."
+  (with-temp-buffer
+    (let ((org-gcal-fetch-file-alist '(("id" . "/tmp/cal.org")))
+          (calls nil))
+      (cl-letf (((symbol-function 'org-gcal-sync-tokens-clear) #'ignore)
+                ((symbol-function 'org-gcal-fetch) #'ignore)
+                ((symbol-function 'deferred:sync!) #'ignore)
+                ((symbol-function 'flyspell-mode)
+                 (lambda (arg) (push arg calls))))
+        ;; When flyspell is off (for example under `cashpw-prose-harper-mode'), keep it off.
+        (let ((flyspell-mode nil))
+          (cashpw/org-gcal-fetch)
+          (should (null calls)))
+        ;; When flyspell is on, disable during fetch and restore afterward.
+        (let ((flyspell-mode t))
+          (cashpw/org-gcal-fetch)
+          (should (equal calls '(1 -1))))))))
+#+end_src
 
-    (flyspell-mode 1)))
+#+begin_src emacs-lisp :tangle config-personal.el :results none
 
 (defun cashpw/org-remove-past-scheduled-events ()
   "Remove events scheduled in the past from current buffer."

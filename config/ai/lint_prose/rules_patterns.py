@@ -111,10 +111,11 @@ def check_backticked_prose(
   if not active_rules or not doc.code_spans:
     return ()
 
+  skip_zones = models.LineZone.FOR_AGENTS | models.NON_PROSE
   findings: list[models.Finding] = []
   for span in doc.code_spans:
     stripped = span.content.strip()
-    if not stripped or (doc.zones[span.line - 1] & models.LineZone.FOR_AGENTS):
+    if not stripped or (doc.zones[span.line - 1] & skip_zones):
       continue
     for rule in active_rules:
       if rule.regex.fullmatch(stripped):

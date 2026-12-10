@@ -33,56 +33,111 @@ def _cl_finding(
   )
 
 
-def _last_nonblank_line_number(source_lines: Sequence[str]) -> int:
+def _last_nonblank_line_number(
+    source_lines: Sequence[str],
+    ignored_indices: Set[int] = frozenset(),
+) -> int:
+  """Returns the 1-based line number of the last non-blank, non-ignored line."""
   line_number = len(source_lines)
-  while line_number > 1 and not source_lines[line_number - 1].strip():
+  while line_number > 0 and (
+      (line_number - 1) in ignored_indices
+      or not source_lines[line_number - 1].strip()
+  ):
     line_number -= 1
-  return max(1, line_number)
+  if line_number > 0:
+    return line_number
+  fallback = len(source_lines)
+  while fallback > 1 and not source_lines[fallback - 1].strip():
+    fallback -= 1
+  return max(1, fallback)
+
+
+def _find_subject_line(
+    doc: models.MaskedDocument,
+    ignored_indices: Set[int],
+) -> tuple[int, str] | None:
+  """Returns `(line_number, rstripped_text)` for the commit subject, or None."""
+  is_commit = doc.syntax == 'commit'
+  for line_index, line in enumerate(doc.source_lines):
+    if line_index in ignored_indices or (
+        doc.zones[line_index] & models.CODE_OR_FRONTMATTER
+    ):
+      continue
+    if is_commit:
+      if mask_blocks.COMMIT_SCISSOR_RE.match(line):
+        return None
+      if mask_blocks.COMMIT_JJ_COMMENT_RE.match(
+          line
+      ) or mask_blocks.COMMIT_HASH_COMMENT_RE.match(line):
+        continue
+    subject = line.rstrip()
+    if subject:
+      return (line_index + 1, subject)
+  return None
 
 
 def check_cl_subject(
-    doc: models.MaskedDocument, max_subject_len: int
+    doc: models.MaskedDocument,
+    max_subject_len: int,
+    footer_spans: models.ClFooterSpans | None = None,
 ) -> tuple[models.Finding, ...]:
-  """Checks line 1 subject plain text, trailing period, and max length."""
+  """Checks the first non-ignored subject line for backticks, period, length.
+
+  Args:
+    doc: Masked CL description document.
+    max_subject_len: Maximum allowed subject line length in characters.
+    footer_spans: Optional precomputed CL trailer/footer spans, or None to apply
+      no extra ignored indices beyond `CODE_OR_FRONTMATTER` lines (and commit
+      comment/scissor lines when `doc.syntax == 'commit'`), unlike
+      `check_cl_hygiene`, which computes spans when None.
+
+  Returns:
+    Tuple of `'cl-hygiene'` findings for the located subject line, or an empty
+    tuple when no non-ignored subject line exists.
+  """
   if not doc.source_lines:
     return ()
-  subject = doc.source_lines[0].rstrip()
-  if not subject:
+  ignored = (
+      footer_spans.ignored_indices if footer_spans is not None else frozenset()
+  )
+  located = _find_subject_line(doc, ignored)
+  if located is None:
     return ()
+  line_number, subject = located
 
   findings: list[models.Finding] = []
   if (backtick_pos := subject.find('`')) != -1:
     findings.append(
         _cl_finding(
             doc,
-            1,
+            line_number,
             backtick_pos + 1,
             '`',
             'Subject line must be plain text without backticks.',
-            'Remove backticks from line 1.',
+            f'Remove backticks from line {line_number}.',
         )
     )
   if subject.endswith('.'):
     findings.append(
         _cl_finding(
             doc,
-            1,
+            line_number,
             len(subject),
             '.',
             'Subject line must not end with a trailing period.',
-            'Drop the trailing period on line 1.',
+            f'Drop the trailing period on line {line_number}.',
         )
     )
   if len(subject) > max_subject_len:
     findings.append(
         _cl_finding(
             doc,
-            1,
+            line_number,
             max_subject_len + 1,
             subject[max_subject_len:],
             f'Subject line is {len(subject)} characters '
             f'(max {max_subject_len}).',
-            f'Shorten line 1 to <= {max_subject_len} characters.',
+            f'Shorten line {line_number} to <= {max_subject_len} characters.',
             severity='warning',
         )
     )
@@ -202,7 +257,9 @@ def check_cl_required_footers(
   """Flags required footer tags absent from the bottom footer block."""
   if not required_tags or not doc.source_lines:
     return ()
-  last_line_number = _last_nonblank_line_number(doc.source_lines)
+  last_line_number = _last_nonblank_line_number(
+      doc.source_lines, footer_spans.ignored_indices
+  )
   return tuple(
       _cl_finding(
           doc,
@@ -224,6 +281,8 @@ def check_cl_hygiene(
     doc: models.MaskedDocument,
     cfg: models.ClHygieneConfig,
     footer_spans: models.ClFooterSpans | None = None,
+    *,
+    require_footers: bool = True,
 ) -> tuple[models.Finding, ...]:
   """Runs all CL description hygiene checks (subject, body, tag, footers).
 
@@ -233,22 +292,30 @@ def check_cl_hygiene(
     footer_spans: Precomputed trailer/footer spans, or None to compute them via
       `mask_blocks.locate_cl_trailers_and_footers` using
       `cfg.footer_ignore_prefixes`.
+    require_footers: When False, skips required final footer tag checks.
 
   Returns:
-    Tuple of structural findings from subject, body, Markdown tag, and required
-    footer checks.
+    Tuple of structural findings from subject, body, Markdown tag, and optional
+    required footer checks.
   """
   if not doc.source_lines:
     return ()
   if footer_spans is None:
     spans = mask_blocks.locate_cl_trailers_and_footers(
-        doc.source_lines, cfg.footer_ignore_prefixes
+        doc.source_lines,
+        cfg.footer_ignore_prefixes,
+        zones=doc.zones,
+        syntax=doc.syntax,
     )
   else:
     spans = footer_spans
-  return (
-      check_cl_subject(doc, cfg.max_subject_len)
+  findings = (
+      check_cl_subject(doc, cfg.max_subject_len, footer_spans=spans)
       + check_cl_body_structure(doc, spans, cfg.banned_headers)
       + check_cl_markdown_tag(doc, spans, cfg.require_markdown_tag)
-      + check_cl_required_footers(doc, spans, cfg.required_final_footer_tags)
   )
+  if require_footers:
+    findings += check_cl_required_footers(
+        doc, spans, cfg.required_final_footer_tags
+    )
+  return findings

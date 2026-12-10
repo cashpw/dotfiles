@@ -234,6 +234,50 @@ Defines the struct lazily at runtime so `tests.el' loads cleanly under
       (setq-default gptel-backend orig-backend
                     gptel-model orig-model))))
 
+(ert-deftest cashpw/prose-setup-wired-test ()
+  "Verify `cashpw-prose' wires `.jjdescription', hooks, Eglot, and Evil keys."
+  (require 'cashpw-prose)
+  (should (equal (assoc "\\.jjdescription\\'" auto-mode-alist)
+                 '("\\.jjdescription\\'" . text-mode)))
+  (should (eq (get 'cashpw-prose-flymake 'flymake-always-safe) t))
+  (unless (and (fboundp 'cashpw/machine-p)
+               (cashpw/machine-p 'personal-phone))
+    (when (cashpw-prose--resolve-harper)
+      (should (eq (car (cdr (eglot--lookup-mode 'org-mode)))
+                  'cashpw-prose-harper-server))
+      (should (eq (car (cdr (eglot--lookup-mode 'markdown-mode)))
+                  'cashpw-prose-harper-server))
+      (should (eq (car (cdr (eglot--lookup-mode 'text-mode)))
+                  'cashpw-prose-harper-server))
+      (should-not (eq (car-safe (cdr (eglot--lookup-mode 'yaml-mode)))
+                      'cashpw-prose-harper-server))
+      (should (memq #'cashpw-prose--eglot-managed-mode-hook
+                    eglot-managed-mode-hook)))
+    (when (or (cashpw-prose--resolve-harper)
+              (cashpw-prose--resolve-lint-prose))
+      (should (memq #'cashpw-prose--enable-buffer org-mode-hook))
+      (should (memq #'cashpw-prose--enable-buffer markdown-mode-hook))
+      (should (memq #'cashpw-prose--enable-buffer text-mode-hook)))
+    (when (featurep 'evil)
+      (let ((buf (generate-new-buffer "prose-evil-test.org")))
+        (unwind-protect
+            (with-current-buffer buf
+              (org-mode)
+              (evil-local-mode 1)
+              (evil-normal-state)
+              (cashpw-prose-harper-mode 1)
+              (should (eq (key-binding (kbd "z="))
+                          #'cashpw-prose-harper-correct-at-point))
+              (should (eq (key-binding (kbd "zg"))
+                          #'cashpw-prose-harper-add-word))
+              (should (eq (key-binding (kbd "]s"))
+                          #'flymake-goto-next-error))
+              (should (eq (key-binding (kbd "[s"))
+                          #'flymake-goto-prev-error))
+              (cashpw-prose-harper-mode -1))
+          (when (buffer-live-p buf)
+            (kill-buffer buf)))))))
+
 ;;; Note Directory and Filetag Tests
 
 (ert-deftest cashpw/notes-buffer-p-test ()
@@ -1379,6 +1423,25 @@ Defines the struct lazily at runtime so `tests.el' loads cleanly under
           (with-current-buffer (marker-buffer marker)
             (org-with-point-at marker
               (should (equal (org-get-tags) '("work" "2026w23"))))))))))
+
+(ert-deftest cashpw/org-gcal-fetch-preserves-flyspell-test ()
+  "Verify `cashpw/org-gcal-fetch' restores `flyspell-mode' only if previously on."
+  (with-temp-buffer
+    (let ((org-gcal-fetch-file-alist '(("id" . "/tmp/cal.org")))
+          (calls nil))
+      (cl-letf (((symbol-function 'org-gcal-sync-tokens-clear) #'ignore)
+                ((symbol-function 'org-gcal-fetch) #'ignore)
+                ((symbol-function 'deferred:sync!) #'ignore)
+                ((symbol-function 'flyspell-mode)
+                 (lambda (arg) (push arg calls))))
+        ;; When flyspell is off (for example under `cashpw-prose-harper-mode'), keep it off.
+        (let ((flyspell-mode nil))
+          (cashpw/org-gcal-fetch)
+          (should (null calls)))
+        ;; When flyspell is on, disable during fetch and restore afterward.
+        (let ((flyspell-mode t))
+          (cashpw/org-gcal-fetch)
+          (should (equal calls '(1 -1))))))))
 
 (ert-deftest cashpw/get-flattened-known-project-paths-test ()
   "Verify known project paths are abbreviated, slash-terminated, and deduplicated."
