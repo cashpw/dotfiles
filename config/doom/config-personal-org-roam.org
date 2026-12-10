@@ -33,7 +33,7 @@ I use =org-roam= for public and private notes and keep them all in the same dire
 
 *** Performance
 
-Also see [[id:e4497d7e-b015-4cb7-90af-69ad0e89a8fc][=quickroam=]].
+Default =org-roam-db-sync= SQLite transactions created noticeable startup and save bottlenecks across the notes directory, so =org-roam-db-sync= is currently overridden with =ignore= and on-save syncing is disabled while migrating lookups and completion to =org-node=. Also see [[id:e4497d7e-b015-4cb7-90af-69ad0e89a8fc][=quickroam=]].
 
 #+begin_src emacs-lisp :tangle config-personal.el :results none
 (after! org-roam
@@ -49,7 +49,6 @@ Also see [[id:e4497d7e-b015-4cb7-90af-69ad0e89a8fc][=quickroam=]].
           (org-roam-link-replace-at-point)))))
   (advice-add 'org-roam-link-replace-all :override #'cashpw/org-roam-link-replace-all)
 
-  ;; Disabling for now in favor of org-node. I don't use this for much outside of the org-roam-buffer.
   (advice-add 'org-roam-db-sync :override #'ignore)
 
   (setq
@@ -59,7 +58,7 @@ Also see [[id:e4497d7e-b015-4cb7-90af-69ad0e89a8fc][=quickroam=]].
 
 *** Config
 
-Override =org-roam-db-sync= to insert a =message= call to aid in understanding why it's called so often in my Emacs start-up.
+Disable =org-roam-db-autosync-mode= and =org-roam-completion-everywhere= in favor of =org-node=, and wire =org-roam= paths and pre-save cleanup hooks.
 
 #+begin_src emacs-lisp :tangle config-personal.el :results none
 (after!
@@ -1481,12 +1480,12 @@ Invokes SUCCESS on success."
     (cashpw/email-append-header "To" email))
 
   (defun cashpw/email-set-cc (email)
-    "Set email \"To\" header to EMAIL."
+    "Set email \"Cc\" header to EMAIL."
     (interactive (list (cashpw/email-select-contact-email)))
     (cashpw/email-set-header "CC" email))
 
   (defun cashpw/email-append-cc (email)
-    "Append EMAIL onto email \"To\" header."
+    "Append EMAIL onto email \"Cc\" header."
     (interactive (list (cashpw/email-select-contact-email)))
     (cashpw/email-append-header "CC" email))
 
@@ -1518,20 +1517,6 @@ Invokes SUCCESS on success."
 ** =citar=
 
 Doom emacs installs =citar= through the =biblio= [[id:d78d8b13-7ed7-470d-b4c4-9c44880fa29d][Tool]].
-
-*** Config
-
-#+begin_src emacs-lisp :tangle config-personal.el :results none
-(after!
-  citar
-  ;; Don't use helm for citar's insert. You get stuck in an infinite loop
-  ;; because helm overrides the `last-command' which `citar--select-multiple'
-  ;; depends on to exit.
-  ;; (pushnew!
-  ;;  helm-completing-read-handlers-alist
-  ;;  '(org-cite-insert . completing-read-default))
-  )
-#+end_src
 
 ** =citar-org-roam=
 

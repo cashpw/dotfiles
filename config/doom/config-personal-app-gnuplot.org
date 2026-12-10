@@ -6,11 +6,7 @@
 #+EMAIL: cashbweaver@gmail.com
 #+STARTUP: showeverything
 
-#+begin_quote
-This package adds =XOAuth2= authentication capabilities to =auth-source=.
-
-/[[github:ccrusius/auth-source-xoauth2][ccrusius/auth-source-xoauth2]]/
-#+end_quote
+Major mode and interactive plotting support for Gnuplot ([[github:emacs-gnuplot/gnuplot][emacs-gnuplot/gnuplot]]).
 
 * Package
 

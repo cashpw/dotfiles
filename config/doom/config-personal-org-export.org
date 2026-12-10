@@ -97,11 +97,11 @@ Optional:
           (org-todo todo))))))
 
 (defun cashpw/org-roam--current-buffer-archive-p ()
-  "TODO."
+  "Return non-nil if the current buffer is an Org archive buffer."
   (cashpw/org--archive-buffer-p (current-buffer)))
 
 (defun cashpw/org-roam--current-file-path-no-flashcard-p ()
-  "TODO."
+  "Return non-nil if the current buffer's file is excluded from auto-adding flashcards."
   (member
    (buffer-file-name) cashpw/org-roam--file-path-exceptions-to-add-flashcards))
 
@@ -119,7 +119,7 @@ Optional:
     (cashpw/org--insert-heading-if-missing "Flashcards" todo priority tags)))
 
 (defun cashpw/org-roam-insert-tag-link ()
-  "Insert a link to the selected tag"
+  "Insert a link to the selected tag."
   (interactive)
   (let ((tag (completing-read "Select tag: " (cashpw/org-roam--get-filetags))))
     (insert

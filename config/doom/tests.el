@@ -1424,6 +1424,45 @@ Defines the struct lazily at runtime so `tests.el' loads cleanly under
             (org-with-point-at marker
               (should (equal (org-get-tags) '("work" "2026w23"))))))))))
 
+(ert-deftest cashpw/org-reschedule-to-today-at-point-test ()
+  "Test rescheduling an Org heading to today while preserving extra time properties."
+  (let ((today-str (format-time-string "%Y-%m-%d %a")))
+    
+    ;; Case 1: Standard date with day name
+    (with-temp-buffer
+      (org-mode)
+      (insert "* TODO Task 1\nSCHEDULED: <2020-01-01 Wed>\n")
+      (goto-char (point-min))
+      (cashpw/org-reschedule-to-today-at-point)
+      (should (string-match-p (regexp-quote (format "<%s>" today-str))
+                              (buffer-string))))
+
+    ;; Case 2: Date, time, duration, and repeater
+    (with-temp-buffer
+      (org-mode)
+      (insert "* TODO Task 2\nSCHEDULED: <2020-01-01 Wed 10:00-12:00 +1w>\n")
+      (goto-char (point-min))
+      (cashpw/org-reschedule-to-today-at-point)
+      (should (string-match-p (regexp-quote (format "<%s 10:00-12:00 +1w>" today-str))
+                              (buffer-string))))
+
+    ;; Case 3: Missing day name in the original timestamp
+    (with-temp-buffer
+      (org-mode)
+      (insert "* TODO Task 3\nSCHEDULED: <2020-01-01>\n")
+      (goto-char (point-min))
+      (cashpw/org-reschedule-to-today-at-point)
+      (should (string-match-p (regexp-quote (format "<%s>" today-str))
+                              (buffer-string))))
+
+    ;; Case 4: No SCHEDULED property present (graceful exit)
+    (with-temp-buffer
+      (org-mode)
+      (insert "* TODO Task 4\n")
+      (goto-char (point-min))
+      (cashpw/org-reschedule-to-today-at-point)
+      (should (string= "* TODO Task 4\n" (buffer-string))))))
+
 (ert-deftest cashpw/org-gcal-fetch-preserves-flyspell-test ()
   "Verify `cashpw/org-gcal-fetch' restores `flyspell-mode' only if previously on."
   (with-temp-buffer

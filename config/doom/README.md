@@ -45,6 +45,34 @@ machine-local vocabulary never leaks into the public repository.
 | `scripts/config/install_harper.sh` | Pinned SHA-256 installer placing `harper-ls` in `~/.local/bin/harper-ls`. |
 | `scripts/config/install_vale.sh` | Pinned SHA-256 installer placing `vale` in `~/.local/bin/vale`. |
 
+## Planning workflow
+
+Daily and weekly planning lives in [config-personal-org-agenda.org](config-personal-org-agenda.org)
+using ISO week tags (`YYYYwWW`, computed in [lisp/cashpw-time.el](lisp/cashpw-time.el))
+and a zero-I/O capacity header injected on `org-agenda-finalize-hook` that sums
+`effort-minutes` text properties directly from the agenda buffer:
+
+-   **Capacity limits**: `6.0h` daily (`cashpw-org-agenda-daily-capacity-hours`,
+    summing items scheduled on today's agenda) and `30.0h` weekly
+    (`cashpw-org-agenda-weekly-capacity-hours`, summing items tagged with the
+    current ISO week).
+-   **Day view (`.today`)**: Opened with `SPC d d` or `SPC d p d`. Shows today's
+    schedule alongside `This Week's Priorities (YYYYwWW)` and prepends the daily
+    planned capacity header.
+-   **Week planner (`.plan-week`)**: Opened with `SPC d p w`. Non-daily backlog
+    board grouping open tasks into `This Week`, `Next Week`, `Future Weeks`, and
+    `Backlog` (excluding `:unscheduled:`, `:everyday:`, `PROJ`, and already
+    scheduled or deadlined items) with the weekly planned capacity header.
+
+Backlog triage bindings in Org Agenda (`evil-org-agenda-mode-map`):
+
+| Binding | Role |
+| :--- | :--- |
+| `w .` | Assign the entry at point to the current ISO week (`cashpw/org-agenda-assign-to-this-week`). |
+| `w n` | Assign the entry at point to next ISO week (`cashpw/org-agenda-assign-to-next-week`). |
+| `w w` | Prompt for a custom `YYYYwWW` week tag, or empty input to clear it (`cashpw/org-agenda-assign-to-week`). |
+| `B f W` | Bulk assign marked entries via `org-agenda-bulk-custom-functions` (`?W`), prompting for `.` (this week), `n` (next week), or `w` (custom week). |
+
 ## Modular personal Org files
 
 ### Core and languages
@@ -78,7 +106,6 @@ machine-local vocabulary never leaks into the public repository.
 -   [config-personal-app-ediff.org](config-personal-app-ediff.org): Ediff interactive diff settings.
 -   [config-personal-app-emacs-everywhere.org](config-personal-app-emacs-everywhere.org): Emacs Everywhere system text-field editing.
 -   [config-personal-app-email.org](config-personal-app-email.org): Email client configuration (Notmuch).
--   [config-personal-app-games.org](config-personal-app-games.org): Games and recreational tools.
 -   [config-personal-app-gnuplot.org](config-personal-app-gnuplot.org): Gnuplot integration.
 -   [config-personal-app-image-viewer.org](config-personal-app-image-viewer.org): Image viewing settings.
 -   [config-personal-app-jujutsu.org](config-personal-app-jujutsu.org): Jujutsu version control integration.

@@ -23,13 +23,12 @@ Org-fc is a spaced-repetition system for Emacs' org-mode.
 (package! org-fc
   :recipe (:host github
            :repo "l3kn/org-fc"
-           ;; :repo "cashpw/org-fc"
-           ;; :branch "feat/classes"
-           :files (:defaults "awk" "python")
-           ))
+           :files (:defaults "awk" "python")))
 #+end_src
 
 *** Config
+
+Because =evil-mode= intercepts minor-mode bindings during review, review keys must be defined twice: once in =org-fc-review-flip-mode-map= and =org-fc-review-rate-mode-map= so =org-fc-keymap-hint= renders them in the header hint, and again via =evil-define-minor-mode-key= so Evil normal, insert, and emacs states dispatch them (see [[https://www.leonrische.me/fc/use_with_evil-mode.html][org-fc Evil-mode docs]]).
 
 #+begin_src emacs-lisp :tangle config-personal.el :results none
 (defvar cashpw/org-fc--card-timer nil
@@ -49,7 +48,6 @@ Org-fc is a spaced-repetition system for Emacs' org-mode.
   "Pause the current flashcard review session and restore UI elements."
   (widen)
   (global-hide-mode-line-mode -1)
-  ;; (global-flycheck-mode 1)
   (ignore-errors
     (doom/reset-font-size)))
 
@@ -66,9 +64,6 @@ Org-fc is a spaced-repetition system for Emacs' org-mode.
           :matchers ("begin" "$1" "$" "$$" "\\(" "\\[")))
   (ignore-errors
     (doom/reset-font-size))
-  ;; (setq org-image-actual-width 1200)
-  ;; (cashpw/eglot-pause)
-  ;; (global-flycheck-mode -1)
   (global-hide-mode-line-mode)
   (doom/increase-font-size 2))
 
@@ -93,11 +88,7 @@ Org-fc is a spaced-repetition system for Emacs' org-mode.
      :html-foreground "Black"
      :html-background "Transparent"
      :html-scale 1.0
-     :matchers ("begin" "$1" "$" "$$" "\\(" "\\["))
-                                        ;org-image-actual-width nil
-   )
-  ;; (global-flycheck-mode)
-  ;; (cashpw/eglot-unpause)
+     :matchers ("begin" "$1" "$" "$$" "\\(" "\\[")))
   (global-hide-mode-line-mode -1)
   (ignore-errors
     (doom/reset-font-size)))
@@ -160,13 +151,8 @@ Org-fc is a spaced-repetition system for Emacs' org-mode.
   (org-fc-review-history-file
    (s-lex-format "${cashpw/path--notes-dir}/org-fc-reviews.tsv"))
   (org-fc-bury-siblings t)
-  (org-fc-bury-siblings t)
   (org-fc-algo-sm2-intervals '(0.0 1.0 2.0 6.0))
-  ;; (org-fc-review-new-limit 20)
-  ;; (org-fc-review-new-limit-schedule 'day)
   (org-fc-review-hide-title-in-header-line t)
-  ;; Define twice so the keys show up in the hint
-  ;; See https://www.leonrische.me/fc/use_with_evil-mode.html
   (org-fc-review-flip-mode-map
    (let ((map (make-sparse-keymap)))
      (define-key map (kbd "n") 'org-fc-review-flip)
@@ -201,8 +187,6 @@ Org-fc is a spaced-repetition system for Emacs' org-mode.
   (add-to-list
    'org-fc-custom-contexts '(not-image . (:filter (not (or (tag "photo") (tag "asl") (tag "image"))))))
 
-  ;; Define twice so the keys show up in the hint
-  ;; See https://www.leonrische.me/fc/use_with_evil-mode.html
   (evil-define-minor-mode-key
     '(normal insert emacs)
     'org-fc-review-flip-mode
@@ -260,48 +244,6 @@ Org-fc is a spaced-repetition system for Emacs' org-mode.
           (not (org-fc-entry-p)))))
 
 (use-package! org-fc-type-vocab :after org-fc)
-#+end_src
-
-**** Override
-
-#+begin_src emacs-lisp :tangle config-personal.el :results none
-;; (defun cashpw/org-fc-awk-index-files (files)
-;;   "Generate a list of all cards and positions in FILES.
-;; Unlike `org-fc-awk-index-paths', files are included directly in
-;; the AWK command and directories are not supported."
-;;   (mapcar
-;;    (lambda (file)
-;;      (plist-put
-;;       file
-;;       :cards
-;;       (mapcar
-;;        (lambda (card)
-;;          (plist-put
-;;           card
-;;           :blocked-by (split-string (or (plist-get card :blocked-by) "") ","))
-;;          (plist-put
-;;           card
-;;           :tags
-;;           (org-fc-awk-combine-tags
-;;            (plist-get card :inherited-tags) (plist-get card :local-tags))))
-;;        (plist-get file :cards))))
-;;    (read
-;;     (shell-command-to-string
-;;      (org-fc-awk--command
-;;       "awk/index.awk"
-;;       :variables (org-fc-awk--indexer-variables)
-;;       ;; Avoid "Argument list too long" error
-;;       ;; Also appears as 'sequencep, /data/data/com.termux/files/usr/bin/emacs:'
-;;       :input
-;;       (concat
-;;        (cashpw/maybe-add-trailing-forward-slash cashpw/path--notes-dir)
-;;        "*.org"))))))
-
-;; (after!
-;;   org-fc
-;;   (advice-add
-;;    'org-fc-awk-index-files
-;;    :override 'cashpw/org-fc-awk-index-files))
 #+end_src
 
 *** Filters
@@ -489,82 +431,4 @@ Not persisted; resets when reloading Emacs!")
            cashpw/org-fc--review-position-interval)))
       (t
        (org-fc-algo-fsrs6--cli-get-initial))))))
-#+end_src
-
-*** Redisplay
-
-#+begin_src emacs-lisp :tangle config-personal.el :results none
-;; (after! org-fc
-;;   (cl-defmethod org-fc-review-session--next ((review-session org-fc-review-session) &optional resuming)
-;;     "Review the next card of the current session.
-
-;; If RESUMING is non-nil, some parts of the buffer setup are skipped."
-;;     (if (not (null (oref review-session positions)))
-;;         (condition-case err
-;;             (let* ((pos (pop (oref review-session positions)))
-;;                    (card (oref pos card))
-;;                    (path (oref card path))
-;;                    (id (oref card id))
-;;                    (type (oref card type)))
-;;               (setf (oref review-session current-item) pos)
-;;               (let ((buffer (find-buffer-visiting path)))
-;;                 (with-current-buffer (find-file path)
-;;                   (unless resuming
-;;                     ;; If buffer was already open, don't kill it after rating the card
-;;                     (if buffer
-;;                         (setq-local org-fc-reviewing-existing-buffer t)
-;;                       (setq-local org-fc-reviewing-existing-buffer nil))
-;;                     (org-fc-set-header-line))
-
-;;                   (goto-char (point-min))
-;;                   (org-fc-id-goto id path)
-
-;;                   (org-fc-indent)
-;;                   ;; Make sure the headline the card is in is expanded
-;;                   (org-reveal)
-;;                   (redisplay t)
-;;                   (org-fc-narrow)
-;;                   (org-fc-hide-keyword-times)
-;;                   (org-fc-hide-drawers)
-;;                   (org-fc-show-latex)
-;;                   (org-display-inline-images)
-;;                   (run-hooks 'org-fc-before-setup-hook)
-
-;;                   (setq org-fc-review--timestamp (time-to-seconds (current-time)))
-;;                   (let ((step (funcall (org-fc-type-setup-fn type) (oref pos pos))))
-;;                     (run-hooks 'org-fc-after-setup-hook)
-
-;;                     ;; If the card has a no-noop flip function,
-;;                     ;; skip to rate-mode
-;;                     (let ((flip-fn (org-fc-type-flip-fn type)))
-;;                       (if (or
-;;                            (eq step 'rate)
-;;                            (null flip-fn)
-;;                            (eq flip-fn #'org-fc-noop))
-;;                           (org-fc-review-rate-mode 1)
-;;                         (org-fc-review-flip-mode 1)))))))
-;;           (error
-;;            (org-fc-review-quit)
-;;            (signal (car err) (cdr err))))
-;;       (message "Review Done")
-;;       (org-fc-review-quit))))
-#+end_src
-
-*** Narrow
-
-#+begin_src emacs-lisp :tangle config-personal.el :results none
-;; (defun org-fc-narrow ()
-;;   "Narrow the outline tree.
-;; Only parent headings of the current heading remain visible."
-;;   (interactive)
-;;   (let* ((tags (org-get-tags nil 'local)))
-;;     ;; Find the first heading with a :narrow: tag or the top level
-;;     ;; ancestor of the current heading and narrow to its region
-;;     (save-excursion
-;;       (while (org-up-heading-safe))
-;;       (org-narrow-to-subtree)
-;;       (outline-hide-subtree))
-;;     ;; Show only the ancestors of the current card
-;;     (org-show-set-visibility org-fc-narrow-visibility)
-;;     (if (member "noheading" tags) (org-fc-hide-heading))))
 #+end_src

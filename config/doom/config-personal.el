@@ -23,7 +23,7 @@
 (after! comp
   (add-to-list 'native-comp-deferred-compilation-deny-list "transient"))
 
-(require 'cl)
+(require 'cl-lib)
 (use-package! s
   :demand t)
 (use-package! dash
@@ -293,7 +293,7 @@ If STR is longer than MAX-LENGTH, return a substring of MAX-LENGTH with the last
     (evil-ex-search)))
 
 (defun cashpw/reload-dir-locals-for-current-buffer ()
-  "Reload dir locals for the current buffer"
+  "Reload dir locals for the current buffer."
   (interactive)
   (let ((enable-local-variables :all))
     (hack-dir-local-variables-non-file-buffer)))
@@ -361,7 +361,9 @@ Reference: https://emacs.stackexchange.com/a/24658/37010"
            (run-with-timer nil (* 60 60) #'cashpw/run-once-a-day)))))
 
 (defun number-to-words-clisp (n)
-  "Returns the cardinal English number representation, for example if N is 4, it would return \"four\""
+  "Return the cardinal English number representation of N.
+
+For example, if N is 4, return \"four\"."
   (let* ((command (format "clisp -q -norc -x '(format t \"~R\" %d)'" n))
          (lines (split-string (shell-command-to-string command) "\n")))
     (car lines)))
@@ -398,18 +400,6 @@ Reference: https://emacs.stackexchange.com/a/24658/37010"
         helm-posframe-min-width 120))
 
 (use-package! openwith)
-
-;; (use-package! electric-case
-;;   :config
-;;   (add-hook!
-;;    'c++-mode-hook
-;;    #'electric-case-c-init)
-;;   (add-hook!
-;;    'c-mode-hook
-;;    #'electric-case-c-init)
-;;   (add-hook!
-;;    'java-mode-hook
-;;    #'electric-case-java-init))
 
 (use-package! elmacro)
 
@@ -866,22 +856,6 @@ Reference: https://emacs.stackexchange.com/a/24658/37010"
                  cashpw-weather-open-window-threshold-temp
                  cashpw-weather-close-window-threshold-temp)))))
 
-;; (use-package! sunshine
-;;   :custom
-;;   (sunshine-location "95125,USA")
-;;   (sunshine-appid cashpw/openweather-api-key))
-
-;; (defun sunshine-make-url (location units appid)
-;;   "Make a URL for retrieving the weather for LOCATION in UNITS.
-
-;; Requires your OpenWeatherMap APPID."
-;;   (concat "http://api.openweathermap.org/data/2.5/forecast?"
-;;           "lat=" (url-encode-url (number-to-string cashpw/location-latitude))
-;;           "&lon=" (url-encode-url (number-to-string cashpw/location-longitude))
-;;           "&APPID=" appid
-;;           "&units=" (url-encode-url (symbol-name units))
-;;           "&cnt=5"))
-
 (defvar cashpw/holiday-mothers-day
   '(holiday-float
     cashpw-time--month-number-may
@@ -1073,8 +1047,6 @@ This should be hooked to `projectile-after-switch-project-hook'."
   (let* ((default-directory (or dir default-directory))
          (pname (doom-project-name))
          (proot (file-truename default-directory))
-         ;; HACK: Clear projectile-project-root or cached roots could interfere
-         ;;   with project switching (see #3166).
          projectile-project-root)
     (when persp-mode
       (if (and (not (null +workspaces-on-switch-project-behavior))
@@ -1100,11 +1072,6 @@ This should be hooked to `projectile-after-switch-project-hook'."
           (+workspace-rename (+workspace-current-name) pname))
         (unless current-prefix-arg
           (funcall +workspaces-switch-project-function proot))))))
-
-;; (use-package! svg-tag-mode
-;;   :config
-;;   (setq
-;;    svg-tag-tags '(("\\(:[A-Z]+:\\)" . ((lambda (tag) (svg-tag-make tag :beg 1 :end -1)))))))
 
 (use-package! nerd-icons)
 
@@ -1272,7 +1239,7 @@ Example: https://www.youtube.com/watch?v=xzseFskewlE"
     (buffer-string)))
 
 (defun llm-prompts-prompt-extract-wisdom-yt (youtube-url)
-  "Return prompt."
+  "Return a summarization prompt containing the transcript for YOUTUBE-URL."
   (format "%s
 
 %s"
@@ -1781,19 +1748,13 @@ Executes `gptel-context-remove' on the selection."
          (message "Asana error: %S" error-thrown)))))
   (advice-add 'asana-task-complete :override #'cashpw/asana-task-complete)
 
-  (defun cashpw/asana--set-scheduled (_)
-    "Set scheduled after syncing tasks."
-    (when-let ((deadline-time (org-get-deadline-time (point))))
-      (quiet! (org-schedule nil deadline-time))))
-  ;; (add-hook 'asana-after-insert-task-hook #'cashpw/asana--set-scheduled)
-
   (defun cashpw/asana--set-priority (_)
     "Set priority after syncing tasks."
     (quiet! (org-priority org-priority-default)))
   (add-hook 'asana-after-insert-task-hook #'cashpw/asana--set-priority)
 
   (defun cashpw/asana--set-category (task)
-    "Set priority after syncing tasks."
+    "Set Org CATEGORY property for TASK after syncing."
     (cashpw/log-debug "task: %s" task)
     (when-let*
         ((task-name (map-elt task 'name))
@@ -1842,27 +1803,12 @@ Reference: https://lists.gnu.org/archive/html/emacs-devel/2018-02/msg00439.html"
 (setq
  +lookup-open-url-fn #'eww)
 
-;; (use-package go
-;;   :custom
-;;   ;; Note that the black piece here is the unicode white piece. However, with a dark background, white looks black and black looks white.
-;;   (go-board-black-piece "○")
-;;   (go-board-white-piece "●"))
-
 (defcustom cashpw/url-patterns-to-open-in-external-browser
-  '(
-    ;; Reddit
-    ;; Why? Reddit blocks the EWW browser.
-    "^https?:\\/\\/\\([^\\.]+\\.\\)?reddit\\.com"
-
-    ;; Google documents (Sheets, Slides, Docs, Forms)
-    ;; Why? Not usable in text browsers.
+  '("^https?:\\/\\/\\([^\\.]+\\.\\)?reddit\\.com"
     "^https?:\\/\\/docs\\.google\\.com"
-
-    ;; YouTube
-    ;; Why? Not usable in text browsers.
     "^https?:\\/\\/\\(www.\\)?youtube\\.com"
-
-    "^https?:\\/\\/\\([^\\.]+\\.\\)?amazon\\.com" "accounts.google.com")
+    "^https?:\\/\\/\\([^\\.]+\\.\\)?amazon\\.com"
+    "accounts.google.com")
   "All URLs which don't match one of these patterns will be opened in a text browser (EWW).")
 
 (setq
@@ -2002,10 +1948,6 @@ Reference: https://lists.gnu.org/archive/html/emacs-devel/2018-02/msg00439.html"
 
 (add-hook 'eww-after-render-hook #'cashpw/browser-url-history-put-eww-url)
 
-;; (use-package! w3m
-;;   :config
-;;   (w3m-display-mode 'tabbed-dedicated-frames))
-
 (defun cashpw/feh-gallery (image-paths)
   "Open a feh gallery of IMAGE-PATHS."
   (apply #'start-process "feh-gallery" nil "feh" "--fullscreen" image-paths))
@@ -2037,20 +1979,6 @@ Reference: https://lists.gnu.org/archive/html/emacs-devel/2018-02/msg00439.html"
 (use-package! nov
   :config
   (add-to-list 'auto-mode-alist '("\\.epub\\'" . nov-mode)))
-
-;; (use-package! org-remark-global-tracking
-;;   ;; It is recommended that `org-remark-global-tracking-mode' be
-;;   ;; enabled when Emacs initializes. You can set it in
-;;   ;; `after-init-hook'.
-;;   :hook after-init
-;;   :config
-;;   ;; Selectively keep or comment out the following if you want to use
-;;   ;; extensions for Info-mode, EWW, and NOV.el (EPUB) respectively.
-;;   ;(use-package! org-remark-info :after info :config (org-remark-info-mode +1))
-;;   ;(use-package! org-remark-eww  :after eww  :config (org-remark-eww-mode +1))
-;;   (use-package! org-remark-nov  :after nov  :config (org-remark-nov-mode +1))
-;;   )
-;; (use-package! org-remark)
 
 (setq
  calendar-latitude 37.2
@@ -2121,45 +2049,6 @@ Reference: https://lists.gnu.org/archive/html/emacs-devel/2018-02/msg00439.html"
      :paste-command ("wtype" "-M" "Ctrl" "-P" "v" "-p" "v")
      :info-function emacs-everywhere--app-info-linux-sway)
    'append))
-
-;; (after!
-;;   emacs-everywhere
-;;   (defun emacs-everywhere-insert-selection ()
-;;     "Insert the last text selection into the buffer."
-;;     (pcase system-type
-;;       ('darwin
-;;        (progn
-;;          (call-process
-;;           "osascript"
-;;           nil
-;;           nil
-;;           nil
-;;           "-e"
-;;           "tell application \"System Events\" to keystroke \"c\" using command down")
-;;          (sleep-for emacs-everywhere-clipboard-sleep-delay) ; lets clipboard info propagate
-;;          (yank)))
-;;       ((or 'ms-dos 'windows-nt 'cygwin)
-;;        (emacs-everywhere-insert-selection--windows))
-;;       (_
-;;        (when-let ((selection (gui-get-selection 'PRIMARY 'UTF8_STRING)))
-;;          (gui-backend-set-selection 'PRIMARY "")
-;;          (insert selection))))
-;;     (when (and (eq major-mode 'org-mode)
-;;                (emacs-everywhere-markdown-p)
-;;                (executable-find "pandoc"))
-;;       (apply #'call-process-region
-;;              (point-min)
-;;              (point-max)
-;;              "pandoc"
-;;              t
-;;              t
-;;              t
-;;              emacs-everywhere-pandoc-md-args)
-;;       (deactivate-mark)
-;;       (goto-char (point-max)))
-;;     (cond
-;;      ((bound-and-true-p evil-local-mode)
-;;       (evil-insert-state)))))
 
 (use-package! gnus-alias
   :after message
@@ -2410,21 +2299,6 @@ TAGS which start with \"-\" are excluded."
   (add-hook! 'message-mode-hook #'turn-off-auto-fill)
   (add-hook! 'message-mode-hook #'visual-line-mode))
 
-;; (use-package! org-msg
-;;   :config
-;;   (setq
-;;    org-msg-options "html-postamble:nil H:6 num:nil ^:{[ toc:nil author:nil email:nil \\n:t]}"
-;;    org-msg-startup "hidestars indent inlineimages"
-;;    org-msg-greeting-fmt "\nHi%s,\n\n"
-;;    ;; org-msg-recipient-names
-;;    org-msg-default-alternatives '((new . (text html))
-;;                                   (reply-to-html . (text html))
-;;                                   (reply-to-text . (text)))
-;;    org-msg-convert-citation t
-;;    ;; org-msg-signature is redundant -- use `gnus-alias-identity-alist'
-;;    )
-;;   (org-msg-mode))
-
 (defvar cashpw/email--message-id nil
   "Holds an email id. Used to pass data across indirect function calls.")
 (defvar cashpw/email--to nil
@@ -2509,20 +2383,6 @@ TAGS which start with \"-\" are excluded."
   (setq *compose-html-org* t)
   (org-mode))
 
-;; Deprecated in favor of org-mime `org-mime-edit-mail-in-org-mode'
-(defun cashpw/mail-toggle-org-message-mode ()
-  "Toggle between `message-mode' and `org-mode' for the current email buffer."
-  (interactive)
-  (if (derived-mode-p 'message-mode)
-      (progn
-        (setq *compose-html-org* t)
-        (org-mode)
-        (message "enabled org-mode"))
-    (progn
-      (setq *compose-html-org* nil)
-      (notmuch-message-mode)
-      (message "enabled notmuch-message-mode"))))
-
 (defun cashpw/email--address-properties (address)
   "Return plist of ADDRESS contents."
   (when (string-match "\\([^<]*\\) <\\([^@]*\\)@\\([^>]*\\)>" address)
@@ -2552,7 +2412,7 @@ TAGS which start with \"-\" are excluded."
   (message "Captured follow-up TODO for %s." cashpw/email--subject))
 
 (defun cashpw/email--close-mail-buffer ()
-  "TODO"
+  "Close sent email buffers."
   (message "killing sent email buffers")
   (let ((buffers-to-kill (-filter (lambda (buffer)
                                          (string-match-p "sent mail" (buffer-name buffer)))
@@ -2561,14 +2421,14 @@ TAGS which start with \"-\" are excluded."
       (kill-buffer buffer-to-kill))))
 
 (defun cashpw/email--close-mail-buffer-and-clean-up-hook ()
-  "TODO"
+  "Close sent email buffers and remove this function from the capture hook."
   (message "and-clean-up-hook")
   (cashpw/email--close-mail-buffer)
   (remove-hook! 'org-capture-after-finalize-hook
     'cashpw/email--close-mail-buffer-and-clean-up-hook))
 
 (defun cashpw/mail--close-mail-buffer-after-capture ()
-  "TODO"
+  "Schedule closing sent email buffers after Org capture finalizes."
   (add-hook! 'org-capture-after-finalize-hook
              #'cashpw/email--close-mail-buffer-and-clean-up-hook))
 
@@ -2625,12 +2485,10 @@ TAGS which start with \"-\" are excluded."
 
 (defun cashpw/send-mail-function (&rest args)
   "Call `send-mail-function' with ARGS for easy overriding in work environment."
-  ;;(apply #'sendmail-query-once args)
   (apply #'message-send-mail-with-sendmail args))
 
 (defun cashpw/log-send-mail-function (&rest args)
   "Call `message-send-mail-function' with ARGS for easy overriding in work environment."
-  ;; (apply #'message--default-send-mail-function args)
   (apply #'message-send-mail-with-sendmail args))
 
 (setq
@@ -2697,29 +2555,7 @@ TAGS which start with \"-\" are excluded."
   (evil-define-key
     'normal notmuch-search-mode-map "tF" 'cashpw/notmuch-search-follow-up)
   (evil-define-key
-    'normal notmuch-search-mode-map "tf" 'cashpw/notmuch-search-follow-up-tomorrow)
-
-  ;; Helpers for toggling often-used tags.
-  (evil-define-key 'normal notmuch-search-mode-map "T" nil)
-  ;; (cashpw/evil-lambda-key
-  ;;  'normal notmuch-search-mode-map "T0"
-  ;;  '(lambda ()
-  ;;     "Toggle p0"
-  ;;     (interactive)
-  ;;     (cashpw/notmuch-search-toggle-tag "p0")))
-  ;; (cashpw/evil-lambda-key
-  ;;  'normal notmuch-search-mode-map "Tr"
-  ;;  '(lambda ()
-  ;;     "Toggle Read!"
-  ;;     (interactive)
-  ;;     (cashpw/notmuch-search-toggle-tag "Read!")))
-  ;; (cashpw/evil-lambda-key
-  ;;  'normal notmuch-search-mode-map "Tw"
-  ;;  '(lambda ()
-  ;;     "Toggle waiting"
-  ;;     (interactive)
-  ;;     (cashpw/notmuch-search-toggle-tag "waiting")))
-  )
+    'normal notmuch-search-mode-map "tf" 'cashpw/notmuch-search-follow-up-tomorrow))
 
 (defun cashpw/pandoc-convert-markdown-to-org (beg end)
   "Convert the region between BEG and END from Markdown to Org-mode using Pandoc."
@@ -2769,9 +2605,6 @@ TAGS which start with \"-\" are excluded."
     (when (= elfeed-curl-queue-active 0)
       (cashpw/log "Updating elfeed")
       (elfeed-update)))
-
-  ;; (setq cashpw/elfeed-update--timer
-  ;; (run-with-timer 300 300 #'cashpw/elfeed-update))
 
   (evil-define-key
     'normal
@@ -2962,10 +2795,6 @@ If UNREAD-ONLY is non-nil, only show unread entries."
 (use-package! elfeed-export
   :after elfeed)
 
-;; (after! elfeed-org
-;;   (setq
-;;    rmh-elfeed-org-files `(,(concat cashpw/path--notes-dir "/elfeed.org"))))
-
 (use-package! gnuplot
   :commands (gnuplot-mode gnuplot-make-buffer))
 
@@ -3019,16 +2848,12 @@ display an informative error message."
           (message "Not inside a jj repository")
         (message "No altered files")))))
 
-;; (setq
-;;  ;; PERF
-;;  diff-hl-flydiff-delay 3.0)
-
 (use-package!
     commit-message
   :custom
   (commit-message-builder-fn
    (defun cashpw/commit-message-builder-fn ()
-     "Return commit message"
+     "Return commit message."
      (let ((buffer-path
             (if-let* ((filename (or (buffer-file-name (buffer-base-buffer))
                                     (bound-and-true-p list-buffers-directory))))
@@ -3044,7 +2869,7 @@ display an informative error message."
 
   :config
   (defun cashpw/commit-message-builder ()
-    "Return commit message"
+    "Return commit message."
     (let ((category (commit-message-read-category))
           (scope (commit-message-read-scope))
           (breaking (commit-message-read-breaking)))
@@ -3069,7 +2894,7 @@ TODO
 TODO")))))
 
   (defun cashpw/commit-message-builder--notes ()
-    "Return commit message"
+    "Return commit message."
     (let* ((commit-message-categories cashpw/commit-message-notes-categories)
            (category (commit-message-read-category)))
       (with-slots
@@ -3203,31 +3028,6 @@ TODO")))))
   :config
   (cashpw-prose-setup))
 
-;; (use-package! treesit-auto
-;;   :custom
-;;   (treesit-auto-install 'prompt)
-;;   (treesit-auto-langs '(cpp))
-;;   :config
-;;   (setq
-;;    cashpw/treesit-recipe-c (make-treesit-auto-recipe
-;;                             :lang 'c
-;;                             :ts-mode 'c-ts-mode
-;;                             :remap 'c-mode
-;;                             :url "https://github.com/tree-sitter/tree-sitter-c"
-;;                             :revision "v0.21.4"
-;;                             :ext "\\.c\\'")
-;;    cashpw/treesit-recipe-c++ (make-treesit-auto-recipe
-;;                               :lang 'cpp
-;;                               :ts-mode 'c++-ts-mode
-;;                               :remap 'c++-mode
-;;                               :url "https://github.com/tree-sitter/tree-sitter-cpp"
-;;                               :revision "v0.22.0"
-;;                               :ext "\\.cc\\'")
-;;    treesit-auto-recipe-list `(,cashpw/treesit-recipe-c
-;;                               ,cashpw/treesit-recipe-c++))
-;;   (treesit-auto-add-to-auto-mode-alist 'all)
-;;   (global-treesit-auto-mode))
-
 (after! embark
   (define-key global-map (kbd "M-E") #'embark-act))
 
@@ -3321,12 +3121,6 @@ TODO")))))
       (completing-read "Select gallery: " options-alist nil t) options-alist
       nil nil #'string=))))
 
-(defun cashpw/foo ()
-  "TODO."
-  (interactive)
-  (universal-argument)
-  (message "url %s" (url-encode-url (shr-url-at-point current-prefix-arg))))
-
 (defun cashpw/eww-download-image-add-to-gallery ()
   "Download image at point and add to selected gallery."
   (interactive)
@@ -3375,12 +3169,6 @@ TODO")))))
   :after org)
 
 (use-package! org-recipes
-  :after org)
-
-;; (use-package! org-roam-bibtex)
-
-(use-package!
-    org-defblock
   :after org)
 
 (use-package! org-tempo
@@ -3738,7 +3526,6 @@ The hierarchy is represented by '>'. For example, the input
           (org-roam-link-replace-at-point)))))
   (advice-add 'org-roam-link-replace-all :override #'cashpw/org-roam-link-replace-all)
 
-  ;; Disabling for now in favor of org-node. I don't use this for much outside of the org-roam-buffer.
   (advice-add 'org-roam-db-sync :override #'ignore)
 
   (setq
@@ -5070,12 +4857,12 @@ Invokes SUCCESS on success."
     (cashpw/email-append-header "To" email))
 
   (defun cashpw/email-set-cc (email)
-    "Set email \"To\" header to EMAIL."
+    "Set email \"Cc\" header to EMAIL."
     (interactive (list (cashpw/email-select-contact-email)))
     (cashpw/email-set-header "CC" email))
 
   (defun cashpw/email-append-cc (email)
-    "Append EMAIL onto email \"To\" header."
+    "Append EMAIL onto email \"Cc\" header."
     (interactive (list (cashpw/email-select-contact-email)))
     (cashpw/email-append-header "CC" email))
 
@@ -5102,16 +4889,6 @@ Invokes SUCCESS on success."
       (alist-get
        (completing-read "Who?: " name-to-email-alist) name-to-email-alist
        nil nil 'string=))))
-
-(after!
-  citar
-  ;; Don't use helm for citar's insert. You get stuck in an infinite loop
-  ;; because helm overrides the `last-command' which `citar--select-multiple'
-  ;; depends on to exit.
-  ;; (pushnew!
-  ;;  helm-completing-read-handlers-alist
-  ;;  '(org-cite-insert . completing-read-default))
-  )
 
 (use-package! doct-org-roam
   :after doct)
@@ -5836,11 +5613,11 @@ Optional:
           (org-todo todo))))))
 
 (defun cashpw/org-roam--current-buffer-archive-p ()
-  "TODO."
+  "Return non-nil if the current buffer is an Org archive buffer."
   (cashpw/org--archive-buffer-p (current-buffer)))
 
 (defun cashpw/org-roam--current-file-path-no-flashcard-p ()
-  "TODO."
+  "Return non-nil if the current buffer's file is excluded from auto-adding flashcards."
   (member
    (buffer-file-name) cashpw/org-roam--file-path-exceptions-to-add-flashcards))
 
@@ -5858,7 +5635,7 @@ Optional:
     (cashpw/org--insert-heading-if-missing "Flashcards" todo priority tags)))
 
 (defun cashpw/org-roam-insert-tag-link ()
-  "Insert a link to the selected tag"
+  "Insert a link to the selected tag."
   (interactive)
   (let ((tag (completing-read "Select tag: " (cashpw/org-roam--get-filetags))))
     (insert
@@ -7006,28 +6783,6 @@ WEEK-TAG must match YYYYwWW format if provided."
       (format-time-string "%F" (current-time))
       cashpw/path--notes-dir)))))
 
-;; Deprecased because it's 2x slower
-;; (defun cashpw/org-agenda-view--today--files-mem ()
-;;   (let ((today-yyyy-mm-dd (format-time-string "%F" (current-time)))
-;;         (org-not-done-keywords (with-temp-buffer
-;;                                  (org-mode)
-;;                                  org-not-done-keywords)))
-;;     (cl-loop
-;;      for file in (org-mem-all-files)
-;;      unless (s-ends-with-p "archive" file)
-;;      when (seq-find (lambda (entry)
-;;                       (or
-;;                        (member "everyday" (org-mem-entry-tags entry))
-;;                        (or
-;;                         (and
-;;                          (org-mem-entry-scheduled entry)
-;;                          (string-match today-yyyy-mm-dd (org-mem-entry-scheduled entry)))
-;;                         (and
-;;                          (org-mem-entry-deadline entry)
-;;                          (string-match today-yyyy-mm-dd (org-mem-entry-deadline entry))))))
-;;                     (org-mem-entries-in file))
-;;      collect file)))
-
 (defun cashpw/org-agenda-view--today ()
   "Return custom agenda command."
   (let ((week-tag (cashpw-time-current-week-tag)))
@@ -7202,22 +6957,6 @@ WEEK-TAG must match YYYYwWW format if provided."
                clock-grep-string
                cashpw/path--notes-dir))))))
 
-;; Deprecased because it's ~2x slower
-;; (defun cashpw/org-agenda-view--review--today-files ()
-;;   (let ((today-yyyy-mm-dd (format-time-string "%F" (current-time))))
-;;     (cl-loop
-;;      for file in (org-mem-all-files)
-;;      when (seq-find
-;;            (lambda (entry)
-;;              (seq-find
-;;               (lambda (clock-list)
-;;                 (when (listp clock-list)
-;;                   (let ((start (car clock-list)))
-;;                     (cashpw-time-today-p (encode-time (parse-time-string start))))))
-;;               (org-mem-entry-clocks entry)))
-;;            (org-mem-entries-in file))
-;;      collect file)))
-
 (defun cashpw/org-agenda-view--review-logged ()
   "Return custom agenda command."
   `((agenda
@@ -7308,20 +7047,11 @@ fontified, and then returned."
      ((org-agenda-overriding-header "")
       (org-agenda-span 'day)
       (org-agenda-files (cashpw/org-agenda-view--review--today-files))
-      ;; (org-clock-get-clocktable #'clocktable-by-tag--get-clocktable)
       (org-agenda-clockreport-mode t)
       (org-clocktable-defaults '(:fileskip0 t))
-      (org-super-agenda-groups '(
-                                 ;; (:name "Logged"
-                                 ;; :log t)
-                                 ;; (:log closed)
-                                 ;; (:log clock)
-                                 (;; Toss all other todos
+      (org-super-agenda-groups '((;; Toss all other todos
                                   :discard
-                                  (:todo t))))
-      )
-     ;; "~/review-day.html"
-     )))
+                                  (:todo t))))))))
 
 (cashpw/org-agenda-custom-commands--maybe-update)
 
@@ -7640,26 +7370,6 @@ Category | Scheduled | Effort
      ((org-agenda-overriding-header "")
       (org-agenda-files (cashpw/org-agenda-files--update))
       (org-agenda-sorting-strategy '((todo category-up alpha-up)))
-      ;; (org-agenda-cmp-user-defined
-      ;;  (lambda (a b)
-      ;;    (let* ((a-priority-or-nil
-      ;;            (org-extras-get-priority
-      ;;             (get-text-property 0 'org-hd-marker a)))
-      ;;           (a-priority
-      ;;            (string-to-number
-      ;;             (or a-priority-or-nil
-      ;;                 (number-to-string (1+ org-priority-lowest)))))
-      ;;           (b-priority-or-nil
-      ;;            (org-extras-get-priority
-      ;;             (get-text-property 0 'org-hd-marker b)))
-      ;;           (b-priority
-      ;;            (string-to-number
-      ;;             (or b-priority-or-nil
-      ;;                 (number-to-string (1+ org-priority-lowest))))))
-      ;;      (if (> a-priority b-priority)
-      ;;          1
-      ;;        -1))))
-                                        ;(org-agenda-sorting-strategy '((todo . (user-defined-up))))
       (org-super-agenda-groups
        '(( ;; Automatically named "Log"
           :log
@@ -7669,7 +7379,6 @@ Category | Scheduled | Effort
            :todo "PROJ"
            :tag ("unscheduled" "everyday")))
          (:discard (:scheduled t))
-         ;; (:auto-category t)
          (:auto-map cashpw/org-super-agenda--get-priority
           :transformer cashpw/org-super-agenda--simplify-map)
          ))))))
@@ -8008,7 +7717,7 @@ See `org-clock-special-range' for KEY."
     :maxlevel 3))
 
 (defun cashpw/org-clock--clocktable-update-default-properties ()
-  "Return default clocktable properties"
+  "Update default clocktable properties for the current date."
   (setq org-clock-clocktable-default-properties
         (cashpw/org-clock--clocktable--properties (current-time))))
 
@@ -8071,7 +7780,7 @@ See `org-clock-special-range' for KEY."
     ))
 
 (defun cashpw/clocktable-by-category--update-default-properties ()
-  "Return default clocktable-by-category properties"
+  "Update default clocktable-by-category properties for the current date."
   (setq clocktable-by-category--default-properties
         (cashpw/clocktable-by-categories--day-properties (current-time))))
 
@@ -8096,7 +7805,7 @@ See `org-clock-special-range' for KEY."
     ))
 
 (defun cashpw/clocktable-by-tag--update-default-properties ()
-  "Return default clocktable-by-tag properties"
+  "Update default clocktable-by-tag properties for the current date."
   (setq
    clocktable-by-tag--default-properties (cashpw/clocktable-by-tag--properties)))
 
@@ -8381,7 +8090,7 @@ Reference: `org-gcal--update-entry'."
       t)))
 
 (defun cashpw/org-gcal--get-attendee-by-email (event email)
-  "Return attendee object from EVENT matched by EMAIL
+  "Return attendee object from EVENT matched by EMAIL.
 
 Return nil if no attendee exists with that EMAIL."
   (--first (string= (plist-get it :email) email) (plist-get event :attendees)))
@@ -9757,14 +9466,6 @@ Reference: https://superuser.com/a/604264"
    (point-min)
    (point-max)))
 
-;; (use-package! org-link-beautify
-;;   :after org
-;;   ;; :custom
-;;   ;; (org-link-beautify-async-preview t)
-;;   :config
-;;   (set-face-attribute 'org-link-beautify-link-icon-face nil :weight 'normal)
-;;   (org-link-beautify-mode 1))
-
 (use-package! ol-notmuch
   :after org)
 
@@ -9818,7 +9519,6 @@ to a bare link (e.g., [[path]])."
   "Pause the current flashcard review session and restore UI elements."
   (widen)
   (global-hide-mode-line-mode -1)
-  ;; (global-flycheck-mode 1)
   (ignore-errors
     (doom/reset-font-size)))
 
@@ -9835,9 +9535,6 @@ to a bare link (e.g., [[path]])."
           :matchers ("begin" "$1" "$" "$$" "\\(" "\\[")))
   (ignore-errors
     (doom/reset-font-size))
-  ;; (setq org-image-actual-width 1200)
-  ;; (cashpw/eglot-pause)
-  ;; (global-flycheck-mode -1)
   (global-hide-mode-line-mode)
   (doom/increase-font-size 2))
 
@@ -9862,11 +9559,7 @@ to a bare link (e.g., [[path]])."
      :html-foreground "Black"
      :html-background "Transparent"
      :html-scale 1.0
-     :matchers ("begin" "$1" "$" "$$" "\\(" "\\["))
-                                        ;org-image-actual-width nil
-   )
-  ;; (global-flycheck-mode)
-  ;; (cashpw/eglot-unpause)
+     :matchers ("begin" "$1" "$" "$$" "\\(" "\\[")))
   (global-hide-mode-line-mode -1)
   (ignore-errors
     (doom/reset-font-size)))
@@ -9929,13 +9622,8 @@ to a bare link (e.g., [[path]])."
   (org-fc-review-history-file
    (s-lex-format "${cashpw/path--notes-dir}/org-fc-reviews.tsv"))
   (org-fc-bury-siblings t)
-  (org-fc-bury-siblings t)
   (org-fc-algo-sm2-intervals '(0.0 1.0 2.0 6.0))
-  ;; (org-fc-review-new-limit 20)
-  ;; (org-fc-review-new-limit-schedule 'day)
   (org-fc-review-hide-title-in-header-line t)
-  ;; Define twice so the keys show up in the hint
-  ;; See https://www.leonrische.me/fc/use_with_evil-mode.html
   (org-fc-review-flip-mode-map
    (let ((map (make-sparse-keymap)))
      (define-key map (kbd "n") 'org-fc-review-flip)
@@ -9970,8 +9658,6 @@ to a bare link (e.g., [[path]])."
   (add-to-list
    'org-fc-custom-contexts '(not-image . (:filter (not (or (tag "photo") (tag "asl") (tag "image"))))))
 
-  ;; Define twice so the keys show up in the hint
-  ;; See https://www.leonrische.me/fc/use_with_evil-mode.html
   (evil-define-minor-mode-key
     '(normal insert emacs)
     'org-fc-review-flip-mode
@@ -10029,44 +9715,6 @@ to a bare link (e.g., [[path]])."
           (not (org-fc-entry-p)))))
 
 (use-package! org-fc-type-vocab :after org-fc)
-
-;; (defun cashpw/org-fc-awk-index-files (files)
-;;   "Generate a list of all cards and positions in FILES.
-;; Unlike `org-fc-awk-index-paths', files are included directly in
-;; the AWK command and directories are not supported."
-;;   (mapcar
-;;    (lambda (file)
-;;      (plist-put
-;;       file
-;;       :cards
-;;       (mapcar
-;;        (lambda (card)
-;;          (plist-put
-;;           card
-;;           :blocked-by (split-string (or (plist-get card :blocked-by) "") ","))
-;;          (plist-put
-;;           card
-;;           :tags
-;;           (org-fc-awk-combine-tags
-;;            (plist-get card :inherited-tags) (plist-get card :local-tags))))
-;;        (plist-get file :cards))))
-;;    (read
-;;     (shell-command-to-string
-;;      (org-fc-awk--command
-;;       "awk/index.awk"
-;;       :variables (org-fc-awk--indexer-variables)
-;;       ;; Avoid "Argument list too long" error
-;;       ;; Also appears as 'sequencep, /data/data/com.termux/files/usr/bin/emacs:'
-;;       :input
-;;       (concat
-;;        (cashpw/maybe-add-trailing-forward-slash cashpw/path--notes-dir)
-;;        "*.org"))))))
-
-;; (after!
-;;   org-fc
-;;   (advice-add
-;;    'org-fc-awk-index-files
-;;    :override 'cashpw/org-fc-awk-index-files))
 
 (defcustom cashpw/org-fc--one-per-file-exceptions (list
                                                    (concat cashpw/path--notes-dir "/vocabulary.org"))
@@ -10237,76 +9885,6 @@ Not persisted; resets when reloading Emacs!")
            cashpw/org-fc--review-position-interval)))
       (t
        (org-fc-algo-fsrs6--cli-get-initial))))))
-
-;; (after! org-fc
-;;   (cl-defmethod org-fc-review-session--next ((review-session org-fc-review-session) &optional resuming)
-;;     "Review the next card of the current session.
-
-;; If RESUMING is non-nil, some parts of the buffer setup are skipped."
-;;     (if (not (null (oref review-session positions)))
-;;         (condition-case err
-;;             (let* ((pos (pop (oref review-session positions)))
-;;                    (card (oref pos card))
-;;                    (path (oref card path))
-;;                    (id (oref card id))
-;;                    (type (oref card type)))
-;;               (setf (oref review-session current-item) pos)
-;;               (let ((buffer (find-buffer-visiting path)))
-;;                 (with-current-buffer (find-file path)
-;;                   (unless resuming
-;;                     ;; If buffer was already open, don't kill it after rating the card
-;;                     (if buffer
-;;                         (setq-local org-fc-reviewing-existing-buffer t)
-;;                       (setq-local org-fc-reviewing-existing-buffer nil))
-;;                     (org-fc-set-header-line))
-
-;;                   (goto-char (point-min))
-;;                   (org-fc-id-goto id path)
-
-;;                   (org-fc-indent)
-;;                   ;; Make sure the headline the card is in is expanded
-;;                   (org-reveal)
-;;                   (redisplay t)
-;;                   (org-fc-narrow)
-;;                   (org-fc-hide-keyword-times)
-;;                   (org-fc-hide-drawers)
-;;                   (org-fc-show-latex)
-;;                   (org-display-inline-images)
-;;                   (run-hooks 'org-fc-before-setup-hook)
-
-;;                   (setq org-fc-review--timestamp (time-to-seconds (current-time)))
-;;                   (let ((step (funcall (org-fc-type-setup-fn type) (oref pos pos))))
-;;                     (run-hooks 'org-fc-after-setup-hook)
-
-;;                     ;; If the card has a no-noop flip function,
-;;                     ;; skip to rate-mode
-;;                     (let ((flip-fn (org-fc-type-flip-fn type)))
-;;                       (if (or
-;;                            (eq step 'rate)
-;;                            (null flip-fn)
-;;                            (eq flip-fn #'org-fc-noop))
-;;                           (org-fc-review-rate-mode 1)
-;;                         (org-fc-review-flip-mode 1)))))))
-;;           (error
-;;            (org-fc-review-quit)
-;;            (signal (car err) (cdr err))))
-;;       (message "Review Done")
-;;       (org-fc-review-quit))))
-
-;; (defun org-fc-narrow ()
-;;   "Narrow the outline tree.
-;; Only parent headings of the current heading remain visible."
-;;   (interactive)
-;;   (let* ((tags (org-get-tags nil 'local)))
-;;     ;; Find the first heading with a :narrow: tag or the top level
-;;     ;; ancestor of the current heading and narrow to its region
-;;     (save-excursion
-;;       (while (org-up-heading-safe))
-;;       (org-narrow-to-subtree)
-;;       (outline-hide-subtree))
-;;     ;; Show only the ancestors of the current card
-;;     (org-show-set-visibility org-fc-narrow-visibility)
-;;     (if (member "noheading" tags) (org-fc-hide-heading))))
 
 (after!
   org
@@ -10813,11 +10391,8 @@ project titles and re-sync known paths on completion.  With prefix argument
   :custom
   (pomm-work-period 50)
   (pomm-short-break-period 10)
-  (pomm-short-break-period 10)
   :commands
   (pomm pomm-third-time))
-
-(use-package! toml)
 
 (defmacro measure-time (&rest body)
   "Measure the time it takes to evaluate BODY.
@@ -10894,10 +10469,6 @@ Reference:https://stackoverflow.com/q/23622296"
  :map pdf-view-mode-map
  "M-k" #'pdf-view-scroll-down-or-previous-column
  "M-j" #'pdf-view-scroll-up-or-next-column)
-
-;; (use-package! org-window-habit
-  ;; :config
-  ;; (org-window-habit-mode +1))
 
 (defun cashpw/org-today--select-marker-from-alist (label-to-marker-alist)
   "Prompt user to select from LABEL-TO-MARKER-ALIST and to to that marker."

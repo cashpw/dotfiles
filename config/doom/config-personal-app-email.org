@@ -317,32 +317,6 @@ TAGS which start with \"-\" are excluded."
   (add-hook! 'message-mode-hook #'visual-line-mode))
 #+end_src
 
-** =org-msg=
-*** Package
-
-#+begin_src emacs-lisp :tangle packages-personal.el
-(package! org-msg)
-#+end_src
-
-*** Config
-
-#+begin_src emacs-lisp :tangle config-personal.el :results none
-;; (use-package! org-msg
-;;   :config
-;;   (setq
-;;    org-msg-options "html-postamble:nil H:6 num:nil ^:{[ toc:nil author:nil email:nil \\n:t]}"
-;;    org-msg-startup "hidestars indent inlineimages"
-;;    org-msg-greeting-fmt "\nHi%s,\n\n"
-;;    ;; org-msg-recipient-names
-;;    org-msg-default-alternatives '((new . (text html))
-;;                                   (reply-to-html . (text html))
-;;                                   (reply-to-text . (text)))
-;;    org-msg-convert-citation t
-;;    ;; org-msg-signature is redundant -- use `gnus-alias-identity-alist'
-;;    )
-;;   (org-msg-mode))
-#+end_src
-
 * Composing email
 
 ** Get message attributes
@@ -437,20 +411,6 @@ TAGS which start with \"-\" are excluded."
   (setq *compose-html-org* t)
   (org-mode))
 
-;; Deprecated in favor of org-mime `org-mime-edit-mail-in-org-mode'
-(defun cashpw/mail-toggle-org-message-mode ()
-  "Toggle between `message-mode' and `org-mode' for the current email buffer."
-  (interactive)
-  (if (derived-mode-p 'message-mode)
-      (progn
-        (setq *compose-html-org* t)
-        (org-mode)
-        (message "enabled org-mode"))
-    (progn
-      (setq *compose-html-org* nil)
-      (notmuch-message-mode)
-      (message "enabled notmuch-message-mode"))))
-
 (defun cashpw/email--address-properties (address)
   "Return plist of ADDRESS contents."
   (when (string-match "\\([^<]*\\) <\\([^@]*\\)@\\([^>]*\\)>" address)
@@ -480,7 +440,7 @@ TAGS which start with \"-\" are excluded."
   (message "Captured follow-up TODO for %s." cashpw/email--subject))
 
 (defun cashpw/email--close-mail-buffer ()
-  "TODO"
+  "Close sent email buffers."
   (message "killing sent email buffers")
   (let ((buffers-to-kill (-filter (lambda (buffer)
                                          (string-match-p "sent mail" (buffer-name buffer)))
@@ -489,14 +449,14 @@ TAGS which start with \"-\" are excluded."
       (kill-buffer buffer-to-kill))))
 
 (defun cashpw/email--close-mail-buffer-and-clean-up-hook ()
-  "TODO"
+  "Close sent email buffers and remove this function from the capture hook."
   (message "and-clean-up-hook")
   (cashpw/email--close-mail-buffer)
   (remove-hook! 'org-capture-after-finalize-hook
     'cashpw/email--close-mail-buffer-and-clean-up-hook))
 
 (defun cashpw/mail--close-mail-buffer-after-capture ()
-  "TODO"
+  "Schedule closing sent email buffers after Org capture finalizes."
   (add-hook! 'org-capture-after-finalize-hook
              #'cashpw/email--close-mail-buffer-and-clean-up-hook))
 
@@ -563,12 +523,10 @@ I need to use a different =send-mail-function= when sending email at work. I ove
 #+begin_src emacs-lisp :tangle config-personal.el :results none
 (defun cashpw/send-mail-function (&rest args)
   "Call `send-mail-function' with ARGS for easy overriding in work environment."
-  ;;(apply #'sendmail-query-once args)
   (apply #'message-send-mail-with-sendmail args))
 
 (defun cashpw/log-send-mail-function (&rest args)
   "Call `message-send-mail-function' with ARGS for easy overriding in work environment."
-  ;; (apply #'message--default-send-mail-function args)
   (apply #'message-send-mail-with-sendmail args))
 
 (setq
@@ -638,27 +596,5 @@ I need to use a different =send-mail-function= when sending email at work. I ove
   (evil-define-key
     'normal notmuch-search-mode-map "tF" 'cashpw/notmuch-search-follow-up)
   (evil-define-key
-    'normal notmuch-search-mode-map "tf" 'cashpw/notmuch-search-follow-up-tomorrow)
-
-  ;; Helpers for toggling often-used tags.
-  (evil-define-key 'normal notmuch-search-mode-map "T" nil)
-  ;; (cashpw/evil-lambda-key
-  ;;  'normal notmuch-search-mode-map "T0"
-  ;;  '(lambda ()
-  ;;     "Toggle p0"
-  ;;     (interactive)
-  ;;     (cashpw/notmuch-search-toggle-tag "p0")))
-  ;; (cashpw/evil-lambda-key
-  ;;  'normal notmuch-search-mode-map "Tr"
-  ;;  '(lambda ()
-  ;;     "Toggle Read!"
-  ;;     (interactive)
-  ;;     (cashpw/notmuch-search-toggle-tag "Read!")))
-  ;; (cashpw/evil-lambda-key
-  ;;  'normal notmuch-search-mode-map "Tw"
-  ;;  '(lambda ()
-  ;;     "Toggle waiting"
-  ;;     (interactive)
-  ;;     (cashpw/notmuch-search-toggle-tag "waiting")))
-  )
+    'normal notmuch-search-mode-map "tf" 'cashpw/notmuch-search-follow-up-tomorrow))
 #+end_src

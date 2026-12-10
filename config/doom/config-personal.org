@@ -9,6 +9,44 @@
 
 This is my Emacs configuration file; written in [[https://orgmode.org][=org-mode=]] in literate programming. It's based on the work of others[fn:1]. I build on top of [[github:doomemacs/doomemacs][doomemacs]]. There are other frameworks (for example: [[github:SystemCrafters/crafted-emacs][crafted-emacs]], [[github:rougier/nano-emacs][nano]], [[github:bbatsov/prelude][prelude]], [[https://sr.ht/~ashton314/emacs-bedrock/][bedrock]], and [[github:syl20bnr/spacemacs][spacemacs]]), and I expect I'll migrate to a more minimal configuration over time, but for now =doomemacs= (1) handles all the details I don't want to worry about and (2) has a community that'll find and and fix bugs that I would otherwise have to fix on my own.
 
+* Module index
+
+Sub-configuration files included into this literate config (tangled together via =#+INCLUDE:=):
+
+- Core and languages:
+  - [[file:config-personal-doom.org][Doom Emacs]]
+  - [[file:config-personal-ai.org][AI and LLMs]]
+  - [[file:config-personal-elisp.org][Emacs Lisp]]
+  - [[file:config-personal-pdf.org][PDF]]
+  - [[file:config-personal-protobuf.org][Protobuf]]
+  - [[file:config-personal-toml.org][TOML]]
+- Org-mode modules (included via [[file:config-personal-org.org][Org]]):
+  - [[file:config-personal-org.org][Org]]
+  - [[file:config-personal-org-agenda.org][Org Agenda]]
+  - [[file:config-personal-org-capture.org][Org Capture]]
+  - [[file:config-personal-org-export.org][Org Export and Publishing]]
+  - [[file:config-personal-org-flashcards.org][Org Flashcards]]
+  - [[file:config-personal-org-links.org][Org Links]]
+  - [[file:config-personal-org-roam.org][Org-roam and Notes]]
+  - [[file:config-personal-org-todo.org][Org TODOs]]
+- Applications:
+  - [[file:config-personal-app-asana.org][Asana]]
+  - [[file:config-personal-app-browser.org][Browser]]
+  - [[file:config-personal-app-calc.org][Calculator]]
+  - [[file:config-personal-app-calendar.org][Calendar]]
+  - [[file:config-personal-app-dictionary.org][Dictionary]]
+  - [[file:config-personal-app-e-reader.org][E-reader]]
+  - [[file:config-personal-app-ediff.org][Ediff]]
+  - [[file:config-personal-app-emacs-everywhere.org][Emacs Everywhere]]
+  - [[file:config-personal-app-email.org][Email]]
+  - [[file:config-personal-app-gnuplot.org][Gnuplot]]
+  - [[file:config-personal-app-image-viewer.org][Image viewer]]
+  - [[file:config-personal-app-jujutsu.org][Jujutsu]]
+  - [[file:config-personal-app-pandoc.org][Pandoc]]
+  - [[file:config-personal-app-rss.org][RSS]]
+  - [[file:config-personal-app-typing.org][Typing]]
+  - [[file:config-personal-app-vc.org][Version control]]
+
 * General
 
 Allow search and replace actions to affect hidden text.
@@ -47,7 +85,7 @@ Allow search and replace actions to affect hidden text.
 Activate some packages early to prevent errors.
 
 #+begin_src emacs-lisp :tangle config-personal.el :results none
-(require 'cl)
+(require 'cl-lib)
 (use-package! s
   :demand t)
 (use-package! dash
@@ -392,6 +430,8 @@ If STR is longer than MAX-LENGTH, return a substring of MAX-LENGTH with the last
 
 *** Replace selected text in buffer
 
+Standard Evil =%s/= substitution treats regex-sensitive characters (=]=, =[=, and =/=) in visually selected text as pattern syntax or delimiters; this helper escapes those characters before opening the Ex replacement prompt.
+
 #+begin_src emacs-lisp :tangle config-personal.el :results none
 (defun cashpw/replace-selection ()
   "Replace the currently selected text using an ex command."
@@ -436,7 +476,7 @@ If STR is longer than MAX-LENGTH, return a substring of MAX-LENGTH with the last
 
 #+begin_src emacs-lisp :tangle config-personal.el :results none
 (defun cashpw/reload-dir-locals-for-current-buffer ()
-  "Reload dir locals for the current buffer"
+  "Reload dir locals for the current buffer."
   (interactive)
   (let ((enable-local-variables :all))
     (hack-dir-local-variables-non-file-buffer)))
@@ -486,6 +526,8 @@ Reference: https://emacs.stackexchange.com/a/24658/37010"
 
 *** =cashpw/run-once-a-day=
 
+Built-in =midnight-mode= only fires while Emacs is running across midnight and does not remember past runs across restarts or suspended laptops. Storing =cashpw/run-once-a-day--last-run= on disk via =persist= and polling hourly ensures daily maintenance hooks run once per calendar day even after downtime.
+
 #+begin_src emacs-lisp :tangle config-personal.el :results none
 (after!
   persist
@@ -524,24 +566,15 @@ Reference: https://emacs.stackexchange.com/a/24658/37010"
            (run-with-timer nil (* 60 60) #'cashpw/run-once-a-day)))))
 #+end_src
 
-#+begin_src emacs-lisp
-(defmacro cashpw/run-once-a-day (name fn)
-  "Run FN once a day.
-
-NAME determines variable names."
-  (let ((sym-name (intern (format "cashpw/%s-once-a-day-timer" name))))
-    `(progn
-       (persist-defvar ,sym-name nil ,(format "Timer for once-a-day run for %s." name))
-       (run-with-timer 0 (* 60 60) #'cashpw/run-once-a-day--runner ',sym-name ,fn))))
-#+end_src
-
 *** =number-to-words=
 
 [[https://gnu.support/gnu-emacs/emacs-lisp/Emacs-Lisp-number-to-words-clisp-and-number-to-words-functions-using-CLISP-to-get-cardinal-English-numbers.html][Source]]
 
 #+begin_src emacs-lisp :tangle config-personal.el :results none
 (defun number-to-words-clisp (n)
-  "Returns the cardinal English number representation, for example if N is 4, it would return \"four\""
+  "Return the cardinal English number representation of N.
+
+For example, if N is 4, return \"four\"."
   (let* ((command (format "clisp -q -norc -x '(format t \"~R\" %d)'" n))
          (lines (split-string (shell-command-to-string command) "\n")))
     (car lines)))
@@ -568,7 +601,13 @@ NAME determines variable names."
 #+end_src
 
 ** Packages
+
+General-purpose packages and tool configurations that apply globally.
+
 *** =aggressive-indent=
+
+A minor mode that keeps code correctly and automatically indented as you type.
+
 **** Package
 
 #+begin_src emacs-lisp :tangle packages-personal.el
@@ -576,6 +615,9 @@ NAME determines variable names."
 #+end_src
 
 *** =centered-cursor-mode=
+
+Keeps the cursor centered vertically on the screen during scrolling.
+
 **** Package
 
 #+begin_src emacs-lisp :tangle packages-personal.el
@@ -595,6 +637,9 @@ NAME determines variable names."
 #+end_src
 
 *** =kkp=
+
+Enables the Kitty Keyboard Protocol for advanced terminal keybindings.
+
 **** Package
 
 #+begin_src emacs-lisp :tangle packages-personal.el
@@ -625,6 +670,9 @@ Doom emacs installs =helm= via =:completion helm=.
 #+end_src
 
 *** =openwith=
+
+Associates specific file extensions with external applications.
+
 **** Package
 
 #+begin_src emacs-lisp :tangle packages-personal.el
@@ -637,32 +685,9 @@ Doom emacs installs =helm= via =:completion helm=.
 (use-package! openwith)
 #+end_src
 
-*** =electric-case= :disabled:
-
-**** Package
-#+begin_src emacs-lisp :tangle packages-personal.el
-;; (package! electric-case
-;;   :recipe (:host github
-;;            :repo "zk-phi/electric-case"))
-#+end_src
-
-**** Config
-
-#+begin_src emacs-lisp :tangle config-personal.el :results none
-;; (use-package! electric-case
-;;   :config
-;;   (add-hook!
-;;    'c++-mode-hook
-;;    #'electric-case-c-init)
-;;   (add-hook!
-;;    'c-mode-hook
-;;    #'electric-case-c-init)
-;;   (add-hook!
-;;    'java-mode-hook
-;;    #'electric-case-java-init))
-#+end_src
-
 *** =elmacro=
+
+Records keyboard macros and generates reusable Emacs Lisp code from them.
 
 **** Package
 #+begin_src emacs-lisp :tangle packages-personal.el
@@ -723,6 +748,8 @@ Show free bindings in current buffer.
 
 *** =memoize=
 
+Provides function memoization to cache the results of expensive function calls.
+
 #+begin_src emacs-lisp :tangle packages-personal.el
 (package! memoize
   :recipe (:host github
@@ -757,6 +784,8 @@ Suppose the point is on some number.  If you want to double it, invoke `operate-
 
 *** =increment-ordinal=
 
+Easily increment ordinal numbers (for example: 1st to 2nd) within strings or Org headlines.
+
 **** Package
 
 #+begin_src emacs-lisp :tangle packages-personal.el
@@ -780,6 +809,8 @@ Suppose the point is on some number.  If you want to double it, invoke `operate-
 
 *** =pcache=
 
+Provides persistent disk-backed caching for Emacs Lisp objects.
+
 **** Package
 
 #+begin_src emacs-lisp :tangle packages-personal.el
@@ -795,6 +826,8 @@ Suppose the point is on some number.  If you want to double it, invoke `operate-
 #+end_src
 
 *** =plru=
+
+Provides a persistent least-recently-used (LRU) cache built on =pcache=.
 
 **** Package
 
@@ -815,6 +848,8 @@ Suppose the point is on some number.  If you want to double it, invoke `operate-
 
 *** =persist=
 
+Persists Emacs Lisp variable values across sessions.
+
 **** Package
 
 #+begin_src emacs-lisp :tangle packages-personal.el
@@ -828,6 +863,8 @@ Suppose the point is on some number.  If you want to double it, invoke `operate-
 #+end_src
 
 *** =isbn=
+
+Utilities for fetching and formatting ISBN numbers via Google Books.
 
 **** Package
 
@@ -851,6 +888,8 @@ Suppose the point is on some number.  If you want to double it, invoke `operate-
 #+end_src
 
 *** =read-multi=
+
+Provides multi-selection capabilities for completing-read interfaces.
 
 **** Package
 
@@ -923,6 +962,8 @@ How long does each model take to transcribe "I'm saying this at <HH:MM> and <SS>
 
 *** =writeroom-mode=
 
+A distraction-free writing environment.
+
 **** Package
 
 =init.el= provides =writeroom-mode=.
@@ -939,6 +980,9 @@ How long does each model take to transcribe "I'm saying this at <HH:MM> and <SS>
 #+end_src
 
 ** Notifications
+
+Packages for triggering desktop notifications and scheduled alerts.
+
 *** Packages
 **** =alert=
 ***** Package
@@ -1362,7 +1406,12 @@ Doom Emacs provides =alert=.
 #+end_src
 
 ** Weather
+
+Packages and scripts for retrieving forecasts and scheduling environmental tasks (for example: window management).
+
 *** Config
+
+Automates passive home climate management via =lisp/cashpw-weather.el=: each morning, =cashpw/run-once-a-day-hooks= fetches the local hourly forecast and inserts Org TODOs reminding me to close windows when outdoor temperatures rise past 68°F and reopen them once temperatures drop below the 74°F evening cooling threshold.
 
 #+begin_src emacs-lisp :tangle config-personal.el :results none
 (use-package! cashpw-weather
@@ -1383,40 +1432,6 @@ Doom Emacs provides =alert=.
      (lambda () (cashpw-weather-insert-todays-open-close-window-todos
                  cashpw-weather-open-window-threshold-temp
                  cashpw-weather-close-window-threshold-temp)))))
-#+end_src
-
-#+begin_src emacs-lisp :results none
-(cashpw-weather-insert-todays-open-close-window-todos 
- cashpw-weather-open-window-threshold-temp
- cashpw-weather-close-window-threshold-temp)
-#+end_src
-
-*** Packages
-**** =sunshine= :disabled:
-***** Package
-
-#+begin_src emacs-lisp :tangle packages-personal.el
-;; (package! sunshine)
-#+end_src
-
-***** Config
-
-#+begin_src emacs-lisp :tangle config-personal.el :results none
-;; (use-package! sunshine
-;;   :custom
-;;   (sunshine-location "95125,USA")
-;;   (sunshine-appid cashpw/openweather-api-key))
-
-;; (defun sunshine-make-url (location units appid)
-;;   "Make a URL for retrieving the weather for LOCATION in UNITS.
-
-;; Requires your OpenWeatherMap APPID."
-;;   (concat "http://api.openweathermap.org/data/2.5/forecast?"
-;;           "lat=" (url-encode-url (number-to-string cashpw/location-latitude))
-;;           "&lon=" (url-encode-url (number-to-string cashpw/location-longitude))
-;;           "&APPID=" appid
-;;           "&units=" (url-encode-url (symbol-name units))
-;;           "&cnt=5"))
 #+end_src
 
 ** Holidays
@@ -1536,26 +1551,9 @@ The next occurrance may be in the current year. Use FORCE-NEXT-YEAR to get next 
 #+INCLUDE: config-personal-doom.org
 * Appearance
 ** Packages
-*** =svg-tag-mode= :disabled:
-
-Disabled because it was slow.
-
-**** Package
-
-#+begin_src emacs-lisp :tangle packages-personal.el
-;; (package! svg-tag-mode)
-#+end_src
-
-**** Config
-
-#+begin_src emacs-lisp :tangle config-personal.el :results none
-;; (use-package! svg-tag-mode
-;;   :config
-;;   (setq
-;;    svg-tag-tags '(("\\(:[A-Z]+:\\)" . ((lambda (tag) (svg-tag-make tag :beg 1 :end -1)))))))
-#+end_src
-
 *** =nerd-icons=
+
+Provides Nerd Font icons for Emacs UI elements.
 
 **** Package
 
@@ -1696,6 +1694,9 @@ If you or Emacs can't find your font, use 'M-x describe-font' to look them up, `
 #+end_src
 
 *** Language
+
+Font and typography settings for non-Latin scripts (such as Chinese).
+
 **** Chinese
 ***** =cnfonts=
 ****** Package
@@ -1761,20 +1762,23 @@ If you or Emacs can't find your font, use 'M-x describe-font' to look them up, `
 #+end_src
 
 * AI, LLM, etc
+
+Integrations for Large Language Models to assist with writing and coding.
+
 #+INCLUDE: config-personal-ai.org
 * Applications
 ** Asana
+
+Integration with Asana for managing tasks and projects directly from Emacs.
 
 #+INCLUDE: config-personal-app-asana.org
 ** Dictionary
 
 #+INCLUDE: config-personal-app-dictionary.org
 
-** Games
-
-#+INCLUDE: config-personal-app-games.org
-
 ** Browser
+
+Web browsing tools, history management, and browser integrations.
 
 #+INCLUDE: config-personal-app-browser.org
 ** Image viewer
@@ -1782,11 +1786,15 @@ If you or Emacs can't find your font, use 'M-x describe-font' to look them up, `
 #+INCLUDE: config-personal-app-image-viewer.org
 ** E-reader (epub)
 
+Tools and major modes for reading EPUB electronic books.
+
 #+INCLUDE: config-personal-app-e-reader.org
 ** Calendar
 
 #+INCLUDE: config-personal-app-calendar.org
 ** Calculator (=calc=)
+
+Configuration and extensions for Emacs Calc.
 
 #+INCLUDE: config-personal-app-calc.org
 ** =ediff=
@@ -1800,12 +1808,16 @@ If you or Emacs can't find your font, use 'M-x describe-font' to look them up, `
 :ID:       94b55abc-82e3-4cc3-b515-6f392850292b
 :END:
 
+Mail client configuration for reading and sending email inside Emacs.
+
 #+INCLUDE: config-personal-app-email.org
 
 ** =pandoc=
 
 #+INCLUDE: config-personal-app-pandoc.org
 ** RSS
+
+RSS and Atom feed reader configuration using Elfeed.
 
 #+INCLUDE: config-personal-app-rss.org
 ** Gnuplot
@@ -1816,12 +1828,19 @@ If you or Emacs can't find your font, use 'M-x describe-font' to look them up, `
 #+INCLUDE: config-personal-app-jujutsu.org
 ** Version control, source control
 
+Configuration for Git and commit-message workflows.
+
 #+INCLUDE: config-personal-app-vc.org
 ** Typing
+
+Typing practice and speed measurement tools.
 
 #+INCLUDE: config-personal-app-typing.org
 * Languages
 ** General
+
+Cross-language completion, LSP, prose linting, and navigation settings.
+
 *** Completion
 :PROPERTIES:
 :ID:       8c4169cf-8524-4a57-8daf-001afdb6e9f1
@@ -1840,7 +1859,7 @@ If you or Emacs can't find your font, use 'M-x describe-font' to look them up, `
  completion-ignore-case t)
 #+end_src
 
-Fix a bug in which =orderless= doesn't work because =completino--capf-wrapper= sets =res= to =nil= when there is no prefix match.
+Work around a collision between =orderless= and non-exclusive CAPFs such as =org-roam-complete-everywhere=: built-in =completion--capf-wrapper= uses prefix-only =try-completion= to test whether a non-exclusive CAPF has valid candidates, so non-prefix =orderless= queries fail the check and get dropped (=res= set to =nil=). This override falls back to substring matching for =org-roam-complete-everywhere= so candidates survive to =orderless=.
 
 #+begin_src emacs-lisp :tangle config-personal.el :results none
 (defun completion--capf-wrapper (fun which)
@@ -1890,6 +1909,8 @@ Fix a bug in which =orderless= doesn't work because =completino--capf-wrapper= s
 #+end_src
 
 *** Language server (LSP)
+
+LSP client setup (Eglot) for code completion, diagnostics, and refactoring.
 
 #+begin_src emacs-lisp :tangle config-personal.el :results none
 ;; (eglot)
@@ -1949,6 +1970,9 @@ The [[https://github.com/blahgeek/emacs-lsp-booster][emacs-lsp-booster]] project
    #'ignore))
 #+end_src
 *** Syntax
+
+Live syntax and prose checking configuration.
+
 **** Prose linting (=cashpw-prose=)
 
 Pairs =harper-ls= over Eglot (offline English grammar and spelling) with an asynchronous =lint_prose= Flymake backend in =lisp/cashpw-prose.el=. When =harper-ls= attaches to a prose buffer, =cashpw-prose-harper-mode= disables =flyspell-mode= buffer-locally (restoring it on detach), keeps =cashpw-prose-flymake= active alongside Eglot diagnostics, and binds Evil =z==, =zg= (=C-u= workspace dict, =C-u C-u= file dict), =]s=, and =[s= to Harper actions and Flymake navigation.
@@ -2007,40 +2031,6 @@ Pairs =harper-ls= over Eglot (offline English grammar and spelling) with an asyn
             (kill-buffer buf)))))))
 #+end_src
 
-*** Tree sitter
-
-**** =treesit-auto= :disabled:
-
-#+begin_src emacs-lisp :tangle packages-personal.el
-;; (package! treesit-auto)
-#+end_src
-
-#+begin_src emacs-lisp :tangle config-personal.el :results none
-;; (use-package! treesit-auto
-;;   :custom
-;;   (treesit-auto-install 'prompt)
-;;   (treesit-auto-langs '(cpp))
-;;   :config
-;;   (setq
-;;    cashpw/treesit-recipe-c (make-treesit-auto-recipe
-;;                             :lang 'c
-;;                             :ts-mode 'c-ts-mode
-;;                             :remap 'c-mode
-;;                             :url "https://github.com/tree-sitter/tree-sitter-c"
-;;                             :revision "v0.21.4"
-;;                             :ext "\\.c\\'")
-;;    cashpw/treesit-recipe-c++ (make-treesit-auto-recipe
-;;                               :lang 'cpp
-;;                               :ts-mode 'c++-ts-mode
-;;                               :remap 'c++-mode
-;;                               :url "https://github.com/tree-sitter/tree-sitter-cpp"
-;;                               :revision "v0.22.0"
-;;                               :ext "\\.cc\\'")
-;;    treesit-auto-recipe-list `(,cashpw/treesit-recipe-c
-;;                               ,cashpw/treesit-recipe-c++))
-;;   (treesit-auto-add-to-auto-mode-alist 'all)
-;;   (global-treesit-auto-mode))
-#+end_src
 *** Embark
 
 #+begin_src emacs-lisp :tangle config-personal.el :results none
@@ -2051,21 +2041,31 @@ Pairs =harper-ls= over Eglot (offline English grammar and spelling) with an asyn
 
 ** Emacs Lisp (elisp)
 
+Configuration and tooling specific to Emacs Lisp development.
+
 #+INCLUDE: config-personal-elisp.org
 
 ** Org
+
+Comprehensive setup for Org-mode: task management, writing, notes, and publishing.
 
 #+INCLUDE: config-personal-org.org
 
 ** Portable Document Format (PDF)
 
+Configuration for reading and annotating PDFs within Emacs.
+
 #+INCLUDE: config-personal-pdf.org
 
 ** Protobuf
 
+Support for Protocol Buffers syntax highlighting and editing.
+
 #+INCLUDE: config-personal-protobuf.org
 
 ** TOML
+
+Support for editing TOML configuration files.
 
 #+INCLUDE: config-personal-toml.org
 
@@ -2316,6 +2316,8 @@ A RAG within Emacs! Great idea, and I'd love to enable it once the following is 
 
 ** Time management
 
+Time tracking and Pomodoro technique tools.
+
 *** Packages
 
 **** =pomm=
@@ -2331,7 +2333,6 @@ A RAG within Emacs! Great idea, and I'd love to enable it once the following is 
 (use-package! pomm
   :custom
   (pomm-work-period 50)
-  (pomm-short-break-period 10)
   (pomm-short-break-period 10)
   :commands
   (pomm pomm-third-time))
@@ -2374,18 +2375,6 @@ A RAG within Emacs! Great idea, and I'd love to enable it once the following is 
   )
 
 (cashpw/rewrite-links)
-#+end_src
-
-** TOML
-
-#+begin_src emacs-lisp :tangle packages-personal.el
-(package! toml
-  :recipe (:host github
-           :repo "gongo/emacs-toml"))
-#+end_src
-
-#+begin_src emacs-lisp :tangle config-personal.el :results none
-(use-package! toml)
 #+end_src
 
 ** Timing helper
@@ -2472,20 +2461,6 @@ Reference:https://stackoverflow.com/q/23622296"
  "M-j" #'pdf-view-scroll-up-or-next-column)
 #+end_src
 
-** =org-window-habit=
-
-#+begin_src emacs-lisp :tangle packages-personal.el
-;; (package! org-window-habit
-;;   :recipe (:host github
-;;            :repo "colonelpanic8/org-window-habit"))
-#+end_src
-
-#+begin_src emacs-lisp :tangle config-personal.el :results none
-;; (use-package! org-window-habit
-  ;; :config
-  ;; (org-window-habit-mode +1))
-#+end_src
-
 ** Agenda dynamic block
 
 https://emacs.stackexchange.com/a/58926/37010
@@ -2526,7 +2501,7 @@ https://emacs.stackexchange.com/a/58926/37010
       (org-table-align))))
 
 (defun cashpw/org-agenda-block--insert-table (data)
-  "TODO. DATA"
+  "Process DATA to insert a formatted Org habit-streak agenda table."
   (let* ((separator "¥")
          (habit-line-regexp "^\\([a-zA-Z0-9]+\\)\s\s\s+\\(.*?\\)\s\s\s+\\(\\*.*\\) $")
          (now (current-time))
@@ -2663,6 +2638,8 @@ Adapted from `org-agenda-entry-text-show-here', relies upon
 
 ** =font-lock-profiler=
 
+Profiles Emacs font-locking performance to debug syntax-highlighting lag.
+
 #+begin_src emacs-lisp :tangle packages-personal.el
 (package! font-lock-profiler
   :recipe (:host github
@@ -2727,6 +2704,8 @@ to prevent Emacs from freezing."
 #+end_src
 
 ** Completed dates for habits and goals
+
+Renders GitHub-style weekly contribution matrices for habit and goal tracking. =cashpw/visualize-date-range-weeks= indexes highlighted dates into a hash table, pads the opening week to Monday, walks day by day with DST-safe date arithmetic to build 7-character Mon-Sun rows (=x= for highlighted days, =.= otherwise) alongside month labels and ISO week numbers, and appends a =🟢= or =🔴= status indicator computed by passing each week's 7-boolean vector to =success-fn=.
 
 #+begin_src emacs-lisp
 (let ((days-this-year

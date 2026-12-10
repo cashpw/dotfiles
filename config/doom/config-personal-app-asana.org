@@ -65,19 +65,13 @@
          (message "Asana error: %S" error-thrown)))))
   (advice-add 'asana-task-complete :override #'cashpw/asana-task-complete)
 
-  (defun cashpw/asana--set-scheduled (_)
-    "Set scheduled after syncing tasks."
-    (when-let ((deadline-time (org-get-deadline-time (point))))
-      (quiet! (org-schedule nil deadline-time))))
-  ;; (add-hook 'asana-after-insert-task-hook #'cashpw/asana--set-scheduled)
-
   (defun cashpw/asana--set-priority (_)
     "Set priority after syncing tasks."
     (quiet! (org-priority org-priority-default)))
   (add-hook 'asana-after-insert-task-hook #'cashpw/asana--set-priority)
 
   (defun cashpw/asana--set-category (task)
-    "Set priority after syncing tasks."
+    "Set Org CATEGORY property for TASK after syncing."
     (cashpw/log-debug "task: %s" task)
     (when-let*
         ((task-name (map-elt task 'name))

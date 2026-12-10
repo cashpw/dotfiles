@@ -501,7 +501,7 @@ calendar
 ;;emms
 everywhere
 ;;irc               ; how neckbeards socialize
-(rss +org)        ; emacs as an RSS reader
+rss               ; emacs as an RSS reader
 #+end_src
 
 ** Configuration
@@ -534,7 +534,7 @@ Ensure =org-latex-preview= is loaded when =org-compat= loads so =org-latex-previ
   (require 'org-latex-preview nil t))
 #+end_src
 
-Fix [[github:doomemacs/doomemacs/issues/8381][#8381]].
+Override =+workspaces-switch-to-project-h= to work around [[github:doomemacs/doomemacs/issues/8381][Doom #8381]]. Dynamically binding =projectile-project-root= to =nil= inside the =let*= also clears any cached root so it does not interfere with project switching (see [[github:doomemacs/doomemacs/issues/3166][Doom #3166]]).
 
 #+begin_src emacs-lisp :tangle config-personal.el :results none
 (defun +workspaces-switch-to-project-h (&optional dir)
@@ -550,8 +550,6 @@ This should be hooked to `projectile-after-switch-project-hook'."
   (let* ((default-directory (or dir default-directory))
          (pname (doom-project-name))
          (proot (file-truename default-directory))
-         ;; HACK: Clear projectile-project-root or cached roots could interfere
-         ;;   with project switching (see #3166).
          projectile-project-root)
     (when persp-mode
       (if (and (not (null +workspaces-on-switch-project-behavior))

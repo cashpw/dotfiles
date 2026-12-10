@@ -72,13 +72,15 @@ libraries under `lisp/*.el` and delete `.elc` outputs afterward. Skip plain
 ## Testing Lisp libraries (ERT)
 
 ```bash
-# Personal libraries (cashpw-blog, cashpw-time, cashpw-weather)
+# Personal libraries (all 6 lisp/*-test.el suites)
 B="$(ls -d ~/.config/emacs/.local/straight/build-*/ | tail -n 1)" && emacs --batch -Q \
   -L ~/proj/dotfiles/config/doom/lisp \
   -L "${B}org" -L "${B}ox-hugo" -L "${B}tomelr" -L "${B}dash" -L "${B}s" -L "${B}f" \
   -L "${B}compat" -L "${B}citeproc" -L "${B}parsebib" -L "${B}queue" \
   -L "${B}string-inflection" -L "${B}request" \
-  -l cashpw-blog-test -l cashpw-time-test -l cashpw-weather-test \
+  -L "${B}jsonrpc" -L "${B}eglot" -L "${B}refactor" -L "${B}flymake" \
+  -l cashpw-agent-notes-test -l cashpw-blog-test -l cashpw-projectile-titles-test \
+  -l cashpw-prose-test -l cashpw-time-test -l cashpw-weather-test \
   -f ert-run-tests-batch-and-exit
 ```
 

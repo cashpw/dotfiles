@@ -6,16 +6,6 @@
 #+EMAIL: cashbweaver@gmail.com
 #+STARTUP: showeverything
 
-* =diff-hl=
-
-Installed by Doom =vc-gutter= module.
-
-#+begin_src emacs-lisp :tangle config-personal.el :results none
-;; (setq
-;;  ;; PERF
-;;  diff-hl-flydiff-delay 3.0)
-#+end_src
-
 * =commit-message=
 
 ** Package
@@ -33,7 +23,7 @@ Installed by Doom =vc-gutter= module.
   :custom
   (commit-message-builder-fn
    (defun cashpw/commit-message-builder-fn ()
-     "Return commit message"
+     "Return commit message."
      (let ((buffer-path
             (if-let* ((filename (or (buffer-file-name (buffer-base-buffer))
                                     (bound-and-true-p list-buffers-directory))))
@@ -49,7 +39,7 @@ Installed by Doom =vc-gutter= module.
 
   :config
   (defun cashpw/commit-message-builder ()
-    "Return commit message"
+    "Return commit message."
     (let ((category (commit-message-read-category))
           (scope (commit-message-read-scope))
           (breaking (commit-message-read-breaking)))
@@ -74,7 +64,7 @@ TODO
 TODO")))))
 
   (defun cashpw/commit-message-builder--notes ()
-    "Return commit message"
+    "Return commit message."
     (let* ((commit-message-categories cashpw/commit-message-notes-categories)
            (category (commit-message-read-category)))
       (with-slots

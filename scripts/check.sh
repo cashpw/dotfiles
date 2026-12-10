@@ -69,7 +69,8 @@ if command -v emacs >/dev/null 2>&1 && [ -d "$HOME/.config/emacs/.local/straight
       -L "${B}queue" -L "${B}string-inflection" -L "${B}request" \
       -L "${B}jsonrpc" -L "${B}eglot" -L "${B}refactor" -L "${B}flymake" \
       -l cashpw-agent-notes-test -l cashpw-blog-test \
-      -l cashpw-prose-test -l cashpw-time-test -l cashpw-weather-test \
+      -l cashpw-projectile-titles-test -l cashpw-prose-test \
+      -l cashpw-time-test -l cashpw-weather-test \
       -f ert-run-tests-batch-and-exit
   fi
 fi

@@ -1202,7 +1202,7 @@ WEEK-TAG must match YYYYwWW format if provided."
       nil (cashpw/org-reschedule-to-today-at-point)))
 #+end_src
 
-#+begin_src emacs-lisp
+#+begin_src emacs-lisp :tangle tests.el
 (ert-deftest cashpw/org-reschedule-to-today-at-point-test ()
   "Test rescheduling an Org heading to today while preserving extra time properties."
   (let ((today-str (format-time-string "%Y-%m-%d %a")))
@@ -1289,28 +1289,6 @@ WEEK-TAG must match YYYYwWW format if provided."
       "-l \"(SCHEDULED|DEADLINE): <%s\" %s/*.org"
       (format-time-string "%F" (current-time))
       cashpw/path--notes-dir)))))
-
-;; Deprecased because it's 2x slower
-;; (defun cashpw/org-agenda-view--today--files-mem ()
-;;   (let ((today-yyyy-mm-dd (format-time-string "%F" (current-time)))
-;;         (org-not-done-keywords (with-temp-buffer
-;;                                  (org-mode)
-;;                                  org-not-done-keywords)))
-;;     (cl-loop
-;;      for file in (org-mem-all-files)
-;;      unless (s-ends-with-p "archive" file)
-;;      when (seq-find (lambda (entry)
-;;                       (or
-;;                        (member "everyday" (org-mem-entry-tags entry))
-;;                        (or
-;;                         (and
-;;                          (org-mem-entry-scheduled entry)
-;;                          (string-match today-yyyy-mm-dd (org-mem-entry-scheduled entry)))
-;;                         (and
-;;                          (org-mem-entry-deadline entry)
-;;                          (string-match today-yyyy-mm-dd (org-mem-entry-deadline entry))))))
-;;                     (org-mem-entries-in file))
-;;      collect file)))
 
 (defun cashpw/org-agenda-view--today ()
   "Return custom agenda command."
@@ -1505,22 +1483,6 @@ WEEK-TAG must match YYYYwWW format if provided."
                clock-grep-string
                cashpw/path--notes-dir))))))
 
-;; Deprecased because it's ~2x slower
-;; (defun cashpw/org-agenda-view--review--today-files ()
-;;   (let ((today-yyyy-mm-dd (format-time-string "%F" (current-time))))
-;;     (cl-loop
-;;      for file in (org-mem-all-files)
-;;      when (seq-find
-;;            (lambda (entry)
-;;              (seq-find
-;;               (lambda (clock-list)
-;;                 (when (listp clock-list)
-;;                   (let ((start (car clock-list)))
-;;                     (cashpw-time-today-p (encode-time (parse-time-string start))))))
-;;               (org-mem-entry-clocks entry)))
-;;            (org-mem-entries-in file))
-;;      collect file)))
-
 (defun cashpw/org-agenda-view--review-logged ()
   "Return custom agenda command."
   `((agenda
@@ -1623,20 +1585,11 @@ fontified, and then returned."
      ((org-agenda-overriding-header "")
       (org-agenda-span 'day)
       (org-agenda-files (cashpw/org-agenda-view--review--today-files))
-      ;; (org-clock-get-clocktable #'clocktable-by-tag--get-clocktable)
       (org-agenda-clockreport-mode t)
       (org-clocktable-defaults '(:fileskip0 t))
-      (org-super-agenda-groups '(
-                                 ;; (:name "Logged"
-                                 ;; :log t)
-                                 ;; (:log closed)
-                                 ;; (:log clock)
-                                 (;; Toss all other todos
+      (org-super-agenda-groups '((;; Toss all other todos
                                   :discard
-                                  (:todo t))))
-      )
-     ;; "~/review-day.html"
-     )))
+                                  (:todo t))))))))
 
 (cashpw/org-agenda-custom-commands--maybe-update)
 #+end_src
@@ -1979,26 +1932,6 @@ Category | Scheduled | Effort
      ((org-agenda-overriding-header "")
       (org-agenda-files (cashpw/org-agenda-files--update))
       (org-agenda-sorting-strategy '((todo category-up alpha-up)))
-      ;; (org-agenda-cmp-user-defined
-      ;;  (lambda (a b)
-      ;;    (let* ((a-priority-or-nil
-      ;;            (org-extras-get-priority
-      ;;             (get-text-property 0 'org-hd-marker a)))
-      ;;           (a-priority
-      ;;            (string-to-number
-      ;;             (or a-priority-or-nil
-      ;;                 (number-to-string (1+ org-priority-lowest)))))
-      ;;           (b-priority-or-nil
-      ;;            (org-extras-get-priority
-      ;;             (get-text-property 0 'org-hd-marker b)))
-      ;;           (b-priority
-      ;;            (string-to-number
-      ;;             (or b-priority-or-nil
-      ;;                 (number-to-string (1+ org-priority-lowest))))))
-      ;;      (if (> a-priority b-priority)
-      ;;          1
-      ;;        -1))))
-                                        ;(org-agenda-sorting-strategy '((todo . (user-defined-up))))
       (org-super-agenda-groups
        '(( ;; Automatically named "Log"
           :log
@@ -2008,7 +1941,6 @@ Category | Scheduled | Effort
            :todo "PROJ"
            :tag ("unscheduled" "everyday")))
          (:discard (:scheduled t))
-         ;; (:auto-category t)
          (:auto-map cashpw/org-super-agenda--get-priority
           :transformer cashpw/org-super-agenda--simplify-map)
          ))))))
@@ -2245,6 +2177,8 @@ Clock in at CLOCK-IN-TIME and clock out at CLOCK-OUT-TIME."
 
 ** Untracked time
 
+When summing clocked minutes across multiple agenda and archive files, =org-clock-sum-custom= normally prompts interactively via =org-clock-special-range= for each file. =cashpw/org-clock-clocked-minutes= binds =org-clock-special-range= with =cl-letf= to reuse a single precomputed range so automated calculations do not block on repeated prompts, and =cashpw/org-clock-clocked-minutes-for-time-range= similarly stubs =org-read-date= for programmatic start/end bounds.
+
 #+begin_src emacs-lisp :tangle config-personal.el :results none
 (defun cashpw/org-clock-duration-in-minutes (&optional arg)
   "Return total clocked minutes.
@@ -2368,15 +2302,6 @@ See `org-clock-special-range' for KEY."
   (cashpw/org-clock-non-clocked-minutes 'today))
 #+end_src
 
-#+begin_src emacs-lisp
-(cashpw/org-clock-clocked-minutes-for-time-range
- (date-to-time "2024-04-03")
- (date-to-time "2024-04-04"))
-#+end_src
-
-#+RESULTS:
-: 568
-
 ** Reports
 *** =clocktable=
 #+begin_src emacs-lisp :tangle config-personal.el :results none
@@ -2391,7 +2316,7 @@ See `org-clock-special-range' for KEY."
     :maxlevel 3))
 
 (defun cashpw/org-clock--clocktable-update-default-properties ()
-  "Return default clocktable properties"
+  "Update default clocktable properties for the current date."
   (setq org-clock-clocktable-default-properties
         (cashpw/org-clock--clocktable--properties (current-time))))
 
@@ -2458,7 +2383,7 @@ See `org-clock-special-range' for KEY."
     ))
 
 (defun cashpw/clocktable-by-category--update-default-properties ()
-  "Return default clocktable-by-category properties"
+  "Update default clocktable-by-category properties for the current date."
   (setq clocktable-by-category--default-properties
         (cashpw/clocktable-by-categories--day-properties (current-time))))
 
@@ -2487,7 +2412,7 @@ See `org-clock-special-range' for KEY."
     ))
 
 (defun cashpw/clocktable-by-tag--update-default-properties ()
-  "Return default clocktable-by-tag properties"
+  "Update default clocktable-by-tag properties for the current date."
   (setq
    clocktable-by-tag--default-properties (cashpw/clocktable-by-tag--properties)))
 
@@ -2904,7 +2829,7 @@ Reference: `org-gcal--update-entry'."
 
 #+begin_src emacs-lisp :tangle config-personal.el :results none
 (defun cashpw/org-gcal--get-attendee-by-email (event email)
-  "Return attendee object from EVENT matched by EMAIL
+  "Return attendee object from EVENT matched by EMAIL.
 
 Return nil if no attendee exists with that EMAIL."
   (--first (string= (plist-get it :email) email) (plist-get event :attendees)))
@@ -3465,7 +3390,7 @@ https://gitlab.com/OlMon/org-multi-clock
 This package provides a query language for Org files. It offers two syntax styles: Lisp-like sexps and search engine-like keywords.
 #+end_quote
 
-I spent a few hours on [2024-05-26 Sun] experimenting with =org-ql= with the goal of speeding up my agendas. Unfortunately, I couldn't get feature parity (no support for time grid) and the queries were slower than =org-agenda=.
+I spent a few hours on [2024-05-26 Sun] experimenting with =org-ql= with the goal of speeding up my agendas. Unfortunately, I couldn't get feature parity (no support for time grid) and the queries were slower than =org-agenda=. Kept installed because =SPC d .= (=cashpw/select-from-todays-todos-and-go-to=) still relies on =org-ql-query=.
 
 *** Package
 

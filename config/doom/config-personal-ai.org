@@ -67,7 +67,7 @@ Example: https://www.youtube.com/watch?v=xzseFskewlE"
     (buffer-string)))
 
 (defun llm-prompts-prompt-extract-wisdom-yt (youtube-url)
-  "Return prompt."
+  "Return a summarization prompt containing the transcript for YOUTUBE-URL."
   (format "%s
 
 %s"

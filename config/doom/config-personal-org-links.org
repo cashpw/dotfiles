@@ -506,32 +506,6 @@ The derived ='cashpw-hugo= backend in =lisp/cashpw-blog.el= transcodes =epigraph
 
 * Links Packages
 
-
-** =org-link-beautify= :disabled:
-
-Disabled because (1) it slowed down agenda view and (2) it wasn't that useful.
-
-*** Package
-
-#+begin_src emacs-lisp :tangle packages-personal.el
-;; (package! org-link-beautify
-;;   :recipe (:host nil
-;;            :repo "https://repo.or.cz/org-link-beautify.git"
-;;            :branch "v1.2.3"))
-#+end_src
-
-*** Config
-
-#+begin_src emacs-lisp :tangle config-personal.el :results none
-;; (use-package! org-link-beautify
-;;   :after org
-;;   ;; :custom
-;;   ;; (org-link-beautify-async-preview t)
-;;   :config
-;;   (set-face-attribute 'org-link-beautify-link-icon-face nil :weight 'normal)
-;;   (org-link-beautify-mode 1))
-#+end_src
-
 ** =org-notmuch=
 
 #+begin_quote

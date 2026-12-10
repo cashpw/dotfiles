@@ -9,11 +9,7 @@
 * Packages
 ** =protobuf-mode=
 
-#+begin_quote
-This package adds =XOAuth2= authentication capabilities to =auth-source=.
-
-/[[github:ccrusius/auth-source-xoauth2][ccrusius/auth-source-xoauth2]]/
-#+end_quote
+Major mode for editing Protocol Buffers (=.proto=) files.
 
 *** Package
 

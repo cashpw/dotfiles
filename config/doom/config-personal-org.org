@@ -196,12 +196,6 @@ Point B (the target) is an Emacs org-mode buffer where the inline link will be i
       (completing-read "Select gallery: " options-alist nil t) options-alist
       nil nil #'string=))))
 
-(defun cashpw/foo ()
-  "TODO."
-  (interactive)
-  (universal-argument)
-  (message "url %s" (url-encode-url (shr-url-at-point current-prefix-arg))))
-
 (defun cashpw/eww-download-image-add-to-gallery ()
   "Download image at point and add to selected gallery."
   (interactive)
@@ -322,56 +316,6 @@ I've customized org-noter to [[github:cashpw/org-noter/commit/e18a4314308d5dd211
 
 #+begin_src emacs-lisp :tangle config-personal.el :results none
 (use-package! org-recipes
-  :after org)
-#+end_src
-
-** =org-roam-bibtex= :disabled:
-
-I've disabled the package because it's in alpha and has not updated in 11 months or had a meaningful release in three years as of [2026-01-10 Sat].
-
-#+begin_quote
-Org Roam BibTeX (ORB) is an Org Roam extension that integrates [Org Roam](https://github.com/jethrokuan/org-roam) with bibliography/citation management software: [Org Ref](https://github.com/jkitchin/org-ref), [Helm and Ivy BibTeX](https://github.com/tmalsburg/helm-bibtex) and [Citar](https://github.com/bdarcus/citar).
-
-It allows users to manage their bibliographical notes using Org Roam and access the notes in `org-roam-directory` via `helm-bibtex`, `ivy-bibtex`, `citar-open-notes` or by activation Org-ref `cite:` links and Org-cite citations.
-Org-roam is a plain-text knowledge management system. It brings some of Roam's more powerful features into the Org-mode ecosystem.
-
-[[github:org-roam/org-roam-bibtex][org-roam/org-roam-bibtex]]
-#+end_quote
-
-*** Package
-
-#+begin_src emacs-lisp :tangle packages-personal.el
-;; (package! org-roam-bibtex)
-#+end_src
-
-*** Config
-
-#+begin_src emacs-lisp :tangle config-personal.el :results none
-;; (use-package! org-roam-bibtex)
-#+end_src
-
-** =org-defblock= (=org-special-block-extras=)
-
-#+begin_quote
-A unified interface for Emacs' Org-mode block & link types
-
-[cite:@al-hassyUnifiedInterfaceEmacsOrgmodeBlockLinkTypes2023]
-#+end_quote
-
-*** Package
-
-#+begin_src emacs-lisp :tangle packages-personal.el
-(package! org-defblock
-  :recipe (:host github :repo "cashpw/org-defblock"))
-#+end_src
-
-Disabled because it slows down in org files.
-
-*** Config
-
-#+begin_src emacs-lisp :tangle config-personal.el :results none
-(use-package!
-    org-defblock
   :after org)
 #+end_src
 

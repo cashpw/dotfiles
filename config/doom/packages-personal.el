@@ -26,10 +26,6 @@
 
 (package! openwith)
 
-;; (package! electric-case
-;;   :recipe (:host github
-;;            :repo "zk-phi/electric-case"))
-
 (package! elmacro)
 
 (package! command-log-mode)
@@ -77,8 +73,6 @@
 (package! scheduled-alert
   :recipe (:host github
            :repo "cashpw/scheduled-alert"))
-
-;; (package! sunshine)
 
 ;; -*- no-byte-compile: t; -*-
 ;;; $DOOMDIR/packages.el
@@ -131,8 +125,6 @@
 ;; ...Or *all* packages (NOT RECOMMENDED; will likely break things)
 ;(unpin! t)
 
-;; (package! svg-tag-mode)
-
 (package! nerd-icons)
 
 (when (cashpw/machine-p 'personal)
@@ -145,20 +137,11 @@
   ;; :recipe (:host github :repo "lmartel/emacs-asana"))
   :recipe (:host github :repo "cashpw/asana.el"))
 
-;; (package! go
-;;   :recipe (:host github
-;;            :repo "cashpw/el-go"
-;;            :branch "feat/missing-backends"))
-
 (package! search-engine
   :recipe (:host github
            :repo "cashpw/search-engine.el"))
 
-;; (package! w3m)
-
 (package! nov)
-
-;; (package! org-remark)
 
 (package! casual)
 
@@ -167,8 +150,6 @@
 (package! gnus-alias)
 
 (package! org-mime)
-
-(package! org-msg)
 
 (package! elfeed-protocol)
 
@@ -187,8 +168,6 @@
 (package! eglot-booster
   :recipe (:host github
            :repo "jdtsmith/eglot-booster"))
-
-;; (package! treesit-auto)
 
 (package! elisp-autofmt)
 
@@ -222,11 +201,6 @@
 (package! org-recipes
   :recipe (:host github
            :repo "cashpw/org-recipes"))
-
-;; (package! org-roam-bibtex)
-
-(package! org-defblock
-  :recipe (:host github :repo "cashpw/org-defblock"))
 
 (package! org-superstar
   :disable t)
@@ -313,20 +287,12 @@
   :recipe (:host github
            :repo "cashpw/deflink"))
 
-;; (package! org-link-beautify
-;;   :recipe (:host nil
-;;            :repo "https://repo.or.cz/org-link-beautify.git"
-;;            :branch "v1.2.3"))
-
 (package! ol-notmuch)
 
 (package! org-fc
   :recipe (:host github
            :repo "l3kn/org-fc"
-           ;; :repo "cashpw/org-fc"
-           ;; :branch "feat/classes"
-           :files (:defaults "awk" "python")
-           ))
+           :files (:defaults "awk" "python")))
 
 (package! protobuf-mode)
 
@@ -339,14 +305,6 @@
 ;;            :repo "jkitchin/emacs-rag-libsql" :files ("emacs-rag/*.el")))
 
 (package! pomm)
-
-(package! toml
-  :recipe (:host github
-           :repo "gongo/emacs-toml"))
-
-;; (package! org-window-habit
-;;   :recipe (:host github
-;;            :repo "colonelpanic8/org-window-habit"))
 
 (package! font-lock-profiler
   :recipe (:host github
