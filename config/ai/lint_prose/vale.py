@@ -5,6 +5,7 @@ import contextlib
 import dataclasses
 import json
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -20,6 +21,7 @@ _VALE_ENV_STRIP: frozenset[str] = frozenset(
 _VALE_SEVERITY_MAP: Mapping[str, models.Severity] = types.MappingProxyType(
     {'error': 'error', 'warning': 'warning', 'suggestion': 'info'}
 )
+_VALE_REGEX_META_RE = re.compile(r'([\\.+*?()|[\]{}^$])')
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -202,12 +204,54 @@ def _link_vocab_dirs(
   return tuple(linked_names)
 
 
+def _stage_glossary_vocab(
+    dest_root: str,
+    glossary_terms: Sequence[str],
+    existing_names: Sequence[str],
+) -> str | None:
+  """Writes an ephemeral Vale vocabulary `accept.txt` for `glossary_terms`.
+
+  Args:
+    dest_root: Temporary `config/vocabularies` directory inside the Vale stage.
+    glossary_terms: Raw user and CLI glossary terms to escape into `accept.txt`.
+    existing_names: Already-linked vocabulary directory names to avoid colliding
+      with.
+
+  Returns:
+    Staged vocabulary directory name (choosing the first unused name starting
+    from `'glossary'`, then `'lint_prose_glossary'`, then numbered suffixes so
+    symlinked caller vocabularies are never overwritten), or `None` when
+    `glossary_terms` contains no non-empty terms.
+  """
+  escaped_lines = sorted({
+      _VALE_REGEX_META_RE.sub(r'\\\1', term) for term in glossary_terms if term
+  })
+  if not escaped_lines:
+    return None
+  used_names = set(existing_names)
+  vocab_name = 'glossary'
+  if vocab_name in used_names:
+    vocab_name = 'lint_prose_glossary'
+    suffix = 2
+    while vocab_name in used_names:
+      vocab_name = f'lint_prose_glossary_{suffix}'
+      suffix += 1
+  vocab_dir = os.path.join(dest_root, vocab_name)
+  os.makedirs(vocab_dir, exist_ok=False)
+  with open(
+      os.path.join(vocab_dir, 'accept.txt'), 'w', encoding='utf-8'
+  ) as accept_file:
+    accept_file.write('\n'.join(escaped_lines) + '\n')
+  return vocab_name
+
+
 @contextlib.contextmanager
 def stage_vale_workspace(
     *,
     base_dir: str,
     overlay_dir: str | None,
     disabled_rules: Sequence[str],
+    glossary_terms: Sequence[str] = (),
     vale_bin: str | None = None,
 ) -> Iterator[ValeSession | models.ValeSkipReason]:
   """Stages one ephemeral `.vale.ini` and style symlink tree for a batch.
@@ -217,6 +261,8 @@ def stage_vale_workspace(
     overlay_dir: Optional overlay directory for extra `work` styles and
       vocabularies, or None to use only base styles.
     disabled_rules: Vale rule names disabled in the generated `.vale.ini`.
+    glossary_terms: Optional extra glossary terms written to an ephemeral Vale
+      vocabulary `accept.txt`.
     vale_bin: Explicit `vale` binary path, or None to auto-discover via
       `resolve_vale_binary`.
 
@@ -248,11 +294,12 @@ def stage_vale_workspace(
         )
         enabled_styles.append('work')
 
-    vocab_names = _link_vocab_dirs(
-        os.path.join(styles_dir, 'config', 'vocabularies'),
-        base_styles,
-        overlay_dir,
-    )
+    vocab_root = os.path.join(styles_dir, 'config', 'vocabularies')
+    vocab_names = list(_link_vocab_dirs(vocab_root, base_styles, overlay_dir))
+    if glossary_vocab := _stage_glossary_vocab(
+        vocab_root, glossary_terms, vocab_names
+    ):
+      vocab_names.append(glossary_vocab)
     ini_path = os.path.join(tmp_dir, '.vale.ini')
     with open(ini_path, 'w', encoding='utf-8') as ini_file:
       ini_file.write(

@@ -216,6 +216,8 @@ class Finding:
     message: Human-readable explanation of the issue.
     fix: Optional suggested remediation text.
     non_overridable: True if inline disable/keep comments cannot suppress it.
+    syntax_error: Internal marker for broken-rendering syntax findings that
+      remain at `'error'` severity under `--style-as-info` (excluded from JSON).
   """
 
   file: str
@@ -228,6 +230,71 @@ class Finding:
   message: str
   fix: str = ''
   non_overridable: bool = False
+  syntax_error: bool = dataclasses.field(
+      default=False, compare=False, repr=False
+  )
+
+  def to_dict(self) -> dict[str, object]:
+    """Serializes public JSON v1 finding fields (omitting internal flags)."""
+    return {
+        'file': self.file,
+        'line': self.line,
+        'col': self.col,
+        'rule': self.rule,
+        'severity': self.severity,
+        'backend': self.backend,
+        'match': self.match,
+        'message': self.message,
+        'fix': self.fix,
+        'non_overridable': self.non_overridable,
+    }
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class DocProseMetrics:
+  """Per-document prose metrics used to aggregate `DocumentStats`.
+
+  Attributes:
+    words: Eligible body-prose word count (excluding inline code spans).
+    code_spans: Eligible body-prose inline code span count.
+    sentence_word_counts: Word count per prose sentence (counting each inline
+      code span as one word).
+  """
+
+  words: int
+  code_spans: int
+  sentence_word_counts: tuple[int, ...]
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class DocumentStats:
+  """Aggregate prose and diagnostic statistics across linted inputs.
+
+  Attributes:
+    files: Number of linted input documents.
+    words: Total eligible body-prose word count (excluding inline code spans).
+    code_spans: Total eligible body-prose inline code spans.
+    backticks_per_100w: Inline code spans per 100 body-prose words.
+    sentences: Total prose sentences counted across inputs.
+    sentence_words_p50: Median sentence length in words, counting each inline
+      code span as one word (0 when no sentences).
+    sentence_words_p90: 90th-percentile sentence length in words, counting each
+      inline code span as one word (0 when none).
+    errors: Count of reported error findings.
+    warnings: Count of reported warning findings.
+    info: Count of reported info findings.
+  """
+
+  files: int
+  words: int
+  code_spans: int
+  backticks_per_100w: float
+  sentences: int
+  sentence_words_p50: int
+  sentence_words_p90: int
+  errors: int
+  warnings: int
+  info: int
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -240,6 +307,7 @@ class LintResult:
     skipped_backends: Read-only mapping from skipped backend name to reason.
     findings: Deterministically sorted tuple of non-suppressed findings.
     ok: True when no finding exceeds the active failure threshold.
+    stats: Optional aggregate prose and diagnostic statistics when requested.
   """
 
   profile: ProfileName
@@ -247,6 +315,7 @@ class LintResult:
   skipped_backends: Mapping[str, str]
   findings: tuple[Finding, ...]
   ok: bool
+  stats: DocumentStats | None = None
 
 
 @dataclasses.dataclass(frozen=True, slots=True)

@@ -71,6 +71,11 @@ usage, configuration, or I/O errors.
 | `--no-vale` | Skips the Vale subprocess and runs only Python structural and safety checks. |
 | `--safety-only` | Runs non-overridable safety rules (plus required footers on `cl-desc` unless `--no-required-footers` is set). |
 | `--strict` | Exits with status 1 on warnings in addition to errors. |
+| `--style-as-info` | Downgrades advisory voice and style findings to `info` while keeping safety, leak, and broken-rendering syntax findings at `error` severity. |
+| `--baseline=N` | Allows up to `N` overridable failing findings (non-overridable safety errors always fail). |
+| `--disable=RULES` | Suppresses overridable rule IDs (comma-separated or repeatable; non-overridable safety rules cannot be disabled). |
+| `--glossary=TERMS_OR_FILE` | Supplies a custom project glossary file or comma-separated terms (repeatable; `LINT_PROSE_GLOSSARY_PATH` or `~/.config/lint_prose/glossary.txt` is also loaded when present). |
+| `--stats` | Prints a one-line summary (`words`, `backticks/100w`, `sentence P50/P90`, and finding counts) in text output and adds `stats` to JSON output. |
 | `--format=text\|json` | Prints human-readable diagnostics or version-1 JSON output with `skipped_backends` metadata. |
 | `--overlay=DIR` | Overrides overlay auto-discovery; pass an existing empty directory (not `""`) to run without any overlay. |
 
@@ -90,6 +95,14 @@ match:
 | 2 | `LINT_PROSE_OVERLAY_DIR` | Environment variable pointing to an overlay directory. |
 | 3 | `work_overlay/` | Sibling directory next to the package (contains optional `overlay.json` and `vale_styles/`). |
 | 4 | `~/.config/lint_prose/overlay` | Host-local user overlay directory. |
+
+## Personal glossary
+
+Place machine-local approved terms and acronyms (one per line; blank lines and
+`#` comments are ignored) in `~/.config/lint_prose/glossary.txt` (or override
+its location with `LINT_PROSE_GLOSSARY_PATH`). The linter auto-loads that file
+on every run alongside any explicit `--glossary` flags and stages those terms
+into an ephemeral Vale vocabulary.
 
 ## Testing
 

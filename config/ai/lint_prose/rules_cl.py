@@ -17,6 +17,7 @@ def _cl_finding(
     rule: str = 'cl-hygiene',
     severity: models.Severity = 'error',
     non_overridable: bool = False,
+    syntax_error: bool = False,
 ) -> models.Finding:
   """Builds a structural CL description `Finding` with shared defaults."""
   return models.Finding(
@@ -30,6 +31,7 @@ def _cl_finding(
       message,
       fix,
       non_overridable=non_overridable,
+      syntax_error=syntax_error,
   )
 
 
@@ -245,6 +247,7 @@ def check_cl_markdown_tag(
           f'Markdown formatting requires "{require_markdown_tag}" '
           'in the footer block.',
           f'Add "{require_markdown_tag}" to the CL description footer.',
+          syntax_error=True,
       ),
   )
 

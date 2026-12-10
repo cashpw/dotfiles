@@ -49,6 +49,7 @@ SCHEMA_VERSION = models.SCHEMA_VERSION
 SUPPORTED_PROFILES = models.SUPPORTED_PROFILES
 SUPPORTED_SYNTAXES = models.SUPPORTED_SYNTAXES
 DEFAULT_VALE_TIMEOUT_S = models.DEFAULT_VALE_TIMEOUT_S
+DocumentStats = models.DocumentStats
 Finding = models.Finding
 LintResult = models.LintResult
 CompiledConfig = models.CompiledConfig
@@ -59,6 +60,8 @@ mask_markdown = mask_inline.mask_markdown
 mask_org = mask_org_lib.mask_org
 parse_config = config.parse_config
 load_config = config.load_config
+load_glossary_terms = config.load_glossary_terms
+parse_disabled_rules = config.parse_disabled_rules
 lint_text = engine.lint_text
 lint_files = engine.lint_files
 format_result_json = engine.format_result_json
@@ -100,6 +103,52 @@ def _build_arg_parser() -> 'argparse.ArgumentParser':
       '--strict',
       action='store_true',
       help='Exit 1 on warnings as well as errors.',
+  )
+  parser.add_argument(
+      '--style-as-info',
+      action='store_true',
+      help=(
+          'Downgrade advisory voice and style findings to info while keeping '
+          'safety, leak, and broken-rendering syntax errors strict.'
+      ),
+  )
+  parser.add_argument(
+      '--baseline',
+      type=int,
+      default=None,
+      metavar='N',
+      help=(
+          'Allow up to N overridable failing findings '
+          '(non-overridable safety errors always fail).'
+      ),
+  )
+  parser.add_argument(
+      '--disable',
+      action='append',
+      default=[],
+      metavar='RULES',
+      help=(
+          'Rule ID(s) to suppress (comma-separated or repeatable; '
+          'non-overridable safety rules cannot be disabled).'
+      ),
+  )
+  parser.add_argument(
+      '--glossary',
+      action='append',
+      default=[],
+      metavar='TERMS_OR_FILE',
+      help=(
+          'Custom glossary file or comma-separated terms (repeatable; '
+          '~/.config/lint_prose/glossary.txt is also loaded when present).'
+      ),
+  )
+  parser.add_argument(
+      '--stats',
+      action='store_true',
+      help=(
+          'Include a summary of words, backticks/100w, sentence P50/P90, '
+          'and finding counts.'
+      ),
   )
   parser.add_argument(
       '--safety-only',
@@ -175,6 +224,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         require_footers=not args.no_required_footers,
         use_vale=not args.no_vale,
         overlay_dir=args.overlay,
+        disabled_rules=args.disable,
+        baseline=args.baseline,
+        glossary=args.glossary,
+        include_stats=args.stats,
+        style_as_info=args.style_as_info,
     )
   except (OSError, ValueError) as err:
     sys.stderr.write(f'lint_prose: error: {err}\n')

@@ -2,6 +2,7 @@
 
 from collections.abc import Iterable, Sequence
 import dataclasses
+import math
 import re
 
 from . import mask_blocks
@@ -83,9 +84,19 @@ def _finding(
     fix: str = '',
     *,
     severity: models.Severity = 'error',
+    syntax_error: bool = False,
 ) -> models.Finding:
   return models.Finding(
-      doc.filename, line, col, rule, severity, 'structural', match, message, fix
+      doc.filename,
+      line,
+      col,
+      rule,
+      severity,
+      'structural',
+      match,
+      message,
+      fix,
+      syntax_error=syntax_error,
   )
 
 
@@ -97,6 +108,7 @@ def _scan_prose_regex(
     fix: str,
     *,
     needle: str = '',
+    syntax_error: bool = False,
 ) -> list[models.Finding]:
   """Scans `doc.prose_text` with `pattern` and emits structural findings."""
   if needle and needle not in doc.prose_text:
@@ -108,7 +120,16 @@ def _scan_prose_regex(
     token = match.group(0)
     rendered = message.format(token=token) if has_placeholder else message
     findings.append(
-        _finding(doc, line_number, column, rule, token, rendered, fix)
+        _finding(
+            doc,
+            line_number,
+            column,
+            rule,
+            token,
+            rendered,
+            fix,
+            syntax_error=syntax_error,
+        )
     )
   return findings
 
@@ -154,10 +175,10 @@ def _is_emoji_zwj(line: str, index: int) -> bool:
   )
 
 
-def _check_block_sentence_crowding(
-    doc: models.MaskedDocument, block: Sequence[int], max_per_sentence: int
-) -> list[models.Finding]:
-  """Flags sentences inside one paragraph block with too many code spans."""
+def _join_paragraph_with_span_offsets(
+    doc: models.MaskedDocument, block: Sequence[int]
+) -> tuple[str, list[tuple[int, models.CodeSpan]]]:
+  """Joins paragraph prose lines and maps code spans to joined offsets."""
   positioned_spans: list[tuple[int, models.CodeSpan]] = []
   prose_parts: list[str] = []
   offset = 0
@@ -167,11 +188,19 @@ def _check_block_sentence_crowding(
     prose_line = doc.prose_lines[line_index]
     prose_parts.append(prose_line)
     offset += len(prose_line) + 1
+  return (' '.join(prose_parts), positioned_spans)
+
+
+def _check_block_sentence_crowding(
+    doc: models.MaskedDocument, block: Sequence[int], max_per_sentence: int
+) -> list[models.Finding]:
+  """Flags sentences inside one paragraph block with too many code spans."""
+  joined, positioned_spans = _join_paragraph_with_span_offsets(doc, block)
   if len(positioned_spans) < max_per_sentence:
     return []
 
   findings: list[models.Finding] = []
-  for sent_start, sent_end in _split_sentence_spans(' '.join(prose_parts)):
+  for sent_start, sent_end in _split_sentence_spans(joined):
     in_sentence = [
         span for pos, span in positioned_spans if sent_start <= pos < sent_end
     ]
@@ -298,6 +327,7 @@ def check_invisible_unicode(
             'U+FEFF',
             'Unexpected UTF-8 BOM (U+FEFF) at start of document.',
             'Remove the leading byte-order mark.',
+            syntax_error=True,
         )
     )
 
@@ -320,6 +350,7 @@ def check_invisible_unicode(
             codepoint_hex,
             f'Invisible or non-standard Unicode character {codepoint_hex}.',
             'Replace with a standard ASCII space or delete it.',
+            syntax_error=True,
         )
     )
   return tuple(findings)
@@ -344,6 +375,7 @@ def check_markdown_typography(
           'Raw LaTeX command "{token}" found in prose.',
           'Write the math symbol or phrase in plain prose.',
           needle='\\',
+          syntax_error=True,
       )
   )
 
@@ -366,6 +398,7 @@ def check_markdown_typography(
                   match.group(0)[:40],
                   'Raw LaTeX display math ($$...$$) found in prose.',
                   'Write the expression in plain text or a fenced block.',
+                  syntax_error=True,
               )
           )
     if not (doc.zones[line_index] & emoji_skip_zones):
@@ -394,6 +427,7 @@ def check_markdown_typography(
             '$$',
             'Raw LaTeX display math block ($$...$$) found in prose.',
             'Write the formula in plain prose or a code block.',
+            syntax_error=True,
         )
     )
   return tuple(findings)
@@ -656,6 +690,7 @@ def _emit_footnote_findings(
               token,
               message,
               fix,
+              syntax_error=True,
           )
       )
   return findings
@@ -697,6 +732,7 @@ def check_banned_footnotes(
             f'{label} inline footnote "[fn::...]" is not supported on this '
             'surface.',
             'Inline the note directly or move details into a section.',
+            syntax_error=True,
         )
     )
   return tuple(findings)
@@ -773,6 +809,7 @@ def _check_summary_plain_text(
       summary_match.group(1)[:40],
       '<summary> must be plain text without Markdown, HTML, or entities.',
       'Use plain words inside <summary>...</summary>.',
+      syntax_error=True,
   )
 
 
@@ -798,6 +835,7 @@ def _check_details_tags_and_summaries(
               '<details> and <summary> must be on separate lines with a blank '
               'line between them.',
               'Put <details> and <summary> on their own lines with blanks.',
+              syntax_error=True,
           )
       )
       if summary_finding := _check_summary_plain_text(
@@ -837,6 +875,7 @@ def _check_details_tags_and_summaries(
                   uncommented.strip()[:40],
                   f'Missing blank line immediately {side} {tag}.',
                   f'Insert a blank line {side} {tag}.',
+                  syntax_error=True,
               )
           )
   return findings
@@ -879,4 +918,84 @@ def check_details_layer(
       + _check_above_details_backtick_cap(
           doc, cfg.max_backticks_per_paragraph_above_details
       )
+  )
+
+
+def compute_doc_prose_metrics(
+    doc: models.MaskedDocument,
+) -> models.DocProseMetrics:
+  """Computes body-prose word, code-span, and sentence-length metrics."""
+  eligible_lines: set[int] = set()
+  total_words = 0
+  total_spans = 0
+  for line_index, zone in enumerate(doc.zones):
+    if zone & _DENSITY_SKIP:
+      continue
+    eligible_lines.add(line_index)
+    total_words += len(mask_blocks.WORD_RE.findall(doc.prose_lines[line_index]))
+    total_spans += len(doc.spans_by_line.get(line_index, ()))
+
+  sentence_counts: list[int] = []
+  for block in mask_blocks.iter_prose_paragraphs(
+      doc, skip_zones=_DENSITY_SKIP, eligible_lines=eligible_lines
+  ):
+    joined, positioned_spans = _join_paragraph_with_span_offsets(doc, block)
+    for sent_start, sent_end in _split_sentence_spans(joined):
+      prose_words = len(
+          mask_blocks.WORD_RE.findall(joined[sent_start:sent_end])
+      )
+      inline_spans = sum(
+          1 for pos, _ in positioned_spans if sent_start <= pos < sent_end
+      )
+      word_count = prose_words + inline_spans
+      if word_count > 0:
+        sentence_counts.append(word_count)
+  return models.DocProseMetrics(
+      words=total_words,
+      code_spans=total_spans,
+      sentence_word_counts=tuple(sentence_counts),
+  )
+
+
+def _nearest_rank_percentile(
+    sorted_values: Sequence[int], percentile: float
+) -> int:
+  if not sorted_values:
+    return 0
+  index = max(
+      0,
+      min(
+          math.ceil(percentile * len(sorted_values)) - 1, len(sorted_values) - 1
+      ),
+  )
+  return sorted_values[index]
+
+
+def summarize_stats(
+    per_doc_metrics: Sequence[models.DocProseMetrics],
+    findings: Sequence[models.Finding],
+) -> models.DocumentStats:
+  """Aggregates per-document prose metrics and final finding counts."""
+  total_words = sum(metric.words for metric in per_doc_metrics)
+  total_spans = sum(metric.code_spans for metric in per_doc_metrics)
+  all_sentences: list[int] = []
+  for metric in per_doc_metrics:
+    all_sentences.extend(metric.sentence_word_counts)
+  all_sentences.sort()
+
+  errors = sum(1 for finding in findings if finding.severity == 'error')
+  warnings = sum(1 for finding in findings if finding.severity == 'warning')
+  info = sum(1 for finding in findings if finding.severity == 'info')
+  rate = round((total_spans / total_words) * 100.0, 2) if total_words else 0.0
+  return models.DocumentStats(
+      files=len(per_doc_metrics),
+      words=total_words,
+      code_spans=total_spans,
+      backticks_per_100w=rate,
+      sentences=len(all_sentences),
+      sentence_words_p50=_nearest_rank_percentile(all_sentences, 0.50),
+      sentence_words_p90=_nearest_rank_percentile(all_sentences, 0.90),
+      errors=errors,
+      warnings=warnings,
+      info=info,
   )

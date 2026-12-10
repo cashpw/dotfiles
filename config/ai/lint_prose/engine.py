@@ -286,12 +286,46 @@ def lint_document(
   )
 
 
+def _filter_disabled_rules(
+    findings: Sequence[models.Finding],
+    disabled_lower: frozenset[str],
+) -> Sequence[models.Finding]:
+  """Drops overridable findings matching any rule ID in `disabled_lower`."""
+  if not disabled_lower:
+    return tuple(findings)
+  return tuple(
+      finding
+      for finding in findings
+      if finding.non_overridable or finding.rule.lower() not in disabled_lower
+  )
+
+
+def _is_strict_syntax_or_safety(finding: models.Finding) -> bool:
+  """Returns True for safety, leak, or broken-rendering syntax findings."""
+  return finding.non_overridable or finding.syntax_error
+
+
+def _apply_style_as_info(
+    findings: Sequence[models.Finding],
+) -> Sequence[models.Finding]:
+  """Downgrades style findings to `'info'`, keeping safety and syntax errors."""
+  return tuple(
+      finding
+      if _is_strict_syntax_or_safety(finding) or finding.severity == 'info'
+      else dataclasses.replace(finding, severity='info')
+      for finding in findings
+  )
+
+
 def _make_result(
     profile: models.ProfileName,
     strict: bool,
     findings: Sequence[models.Finding],
     backends: Sequence[str],
     skipped: Mapping[str, str],
+    *,
+    baseline: int | None = None,
+    stats: models.DocumentStats | None = None,
 ) -> models.LintResult:
   """Sorts findings deterministically and builds an immutable `LintResult`."""
   sorted_findings = tuple(
@@ -308,12 +342,24 @@ def _make_result(
       )
   )
   failing = ('error', 'warning') if strict else ('error',)
+  non_overridable_failing = sum(
+      1
+      for finding in sorted_findings
+      if finding.non_overridable and finding.severity in failing
+  )
+  overridable_failing = sum(
+      1
+      for finding in sorted_findings
+      if not finding.non_overridable and finding.severity in failing
+  )
+  limit = 0 if baseline is None else baseline
   return models.LintResult(
       profile=profile,
       backends=tuple(backends),
       skipped_backends=types.MappingProxyType(dict(skipped)),
       findings=sorted_findings,
-      ok=not any(finding.severity in failing for finding in sorted_findings),
+      ok=non_overridable_failing == 0 and overridable_failing <= limit,
+      stats=stats,
   )
 
 
@@ -368,6 +414,7 @@ def _run_vale_batch(
     base_dir: str,
     overlay_dir: str | None,
     disabled_rules: Sequence[str],
+    glossary_terms: Sequence[str],
     vale_bin: str | None,
     vale_timeout_s: float,
 ) -> tuple[list[models.Finding], bool, str | None]:
@@ -379,6 +426,7 @@ def _run_vale_batch(
       base_dir=base_dir,
       overlay_dir=overlay_dir,
       disabled_rules=disabled_rules,
+      glossary_terms=glossary_terms,
       vale_bin=vale_bin,
   ) as staged:
     if not isinstance(staged, vale.ValeSession):
@@ -422,11 +470,28 @@ def _lint_sources(
     vale_bin: str | None,
     vale_timeout_s: float,
     config: models.CompiledConfig | None,
+    disabled_rules: Sequence[str] = (),
+    baseline: int | None = None,
+    glossary: Sequence[str] = (),
+    include_stats: bool = False,
+    style_as_info: bool = False,
+    use_user_glossary: bool = True,
 ) -> models.LintResult:
   """Resolves config once and lints all `(filename, text)` pairs in a batch."""
   validated_profile = config_loader.validate_profile(profile)
   validated_syntax = validate_syntax(syntax)
+  if baseline is not None and (isinstance(baseline, bool) or baseline < 0):
+    raise ValueError('--baseline must be a non-negative integer.')
+  parsed_disabled = config_loader.parse_disabled_rules(disabled_rules)
+  disabled_lower = frozenset(rule.lower() for rule in parsed_disabled)
   needs_vale = use_vale and not safety_only
+  load_user_glossary = needs_vale and use_user_glossary
+  if glossary or load_user_glossary:
+    glossary_terms = config_loader.load_glossary_terms(
+        glossary, use_user_glossary=load_user_glossary
+    )
+  else:
+    glossary_terms = ()
   compiled, base_dir, resolved_overlay = _resolve_lint_config(
       config=config, overlay_dir=overlay_dir, needs_vale=needs_vale
   )
@@ -462,11 +527,18 @@ def _lint_sources(
     prepared_docs.append((doc, cl_spans))
 
   if needs_vale:
+    vale_disabled = list(profile_config.vale_disabled_rules)
+    seen_vale = {rule.lower() for rule in vale_disabled}
+    for rule in parsed_disabled:
+      if '.' in rule and rule.lower() not in seen_vale:
+        vale_disabled.append(rule)
+        seen_vale.add(rule.lower())
     vale_findings, vale_ran, skip_diagnostic = _run_vale_batch(
         prepared_docs,
         base_dir=base_dir,
         overlay_dir=resolved_overlay,
-        disabled_rules=profile_config.vale_disabled_rules,
+        disabled_rules=vale_disabled,
+        glossary_terms=glossary_terms,
         vale_bin=vale_bin,
         vale_timeout_s=vale_timeout_s,
     )
@@ -476,8 +548,27 @@ def _lint_sources(
     if skip_diagnostic is not None:
       skipped['vale'] = skip_diagnostic
 
+  filtered = _filter_disabled_rules(all_findings, disabled_lower)
+  final_findings = _apply_style_as_info(filtered) if style_as_info else filtered
+
+  stats: models.DocumentStats | None = None
+  if include_stats:
+    from . import rules_structure  # pylint: disable=g-import-not-at-top
+
+    per_doc_metrics = [
+        rules_structure.compute_doc_prose_metrics(doc)
+        for doc, _ in prepared_docs
+    ]
+    stats = rules_structure.summarize_stats(per_doc_metrics, final_findings)
+
   return _make_result(
-      validated_profile, strict, all_findings, backends, skipped
+      validated_profile,
+      strict,
+      final_findings,
+      backends,
+      skipped,
+      baseline=baseline,
+      stats=stats,
   )
 
 
@@ -495,6 +586,12 @@ def lint_text(
     vale_bin: str | None = None,
     vale_timeout_s: float = models.DEFAULT_VALE_TIMEOUT_S,
     config: models.CompiledConfig | None = None,
+    disabled_rules: Sequence[str] = (),
+    baseline: int | None = None,
+    glossary: Sequence[str] = (),
+    include_stats: bool = False,
+    style_as_info: bool = False,
+    use_user_glossary: bool = True,
 ) -> models.LintResult:
   """Lints a single text buffer using structural, safety, and Vale checks.
 
@@ -515,15 +612,29 @@ def lint_text(
     vale_bin: Explicit `vale` binary path, or None to auto-discover.
     vale_timeout_s: Per-invocation Vale subprocess timeout in seconds.
     config: Pre-loaded `CompiledConfig` to reuse, or None to load from disk.
+    disabled_rules: Rule IDs (or comma-separated strings) to suppress; ignored
+      for non-overridable safety rules.
+    baseline: Optional maximum count of overridable failing findings allowed
+      while keeping `LintResult.ok` True (non-overridable safety errors always
+      fail), or None to require zero failing findings.
+    glossary: Repeatable glossary file paths or comma-separated inline terms.
+    include_stats: When True, populates `LintResult.stats`.
+    style_as_info: When True, downgrades advisory voice and style findings to
+      `'info'` while keeping safety, leak, and broken-rendering syntax errors at
+      `'error'`.
+    use_user_glossary: When True with `use_vale=True` and `safety_only=False`,
+      auto-loads `~/.config/lint_prose/glossary.txt` (or
+      `LINT_PROSE_GLOSSARY_PATH`) if present.
 
   Returns:
     Aggregated immutable `LintResult`.
 
   Raises:
-    FileNotFoundError: If `profiles.json` or an explicit `overlay_dir` is
-      missing.
-    ValueError: If `profile`, `syntax`, or configuration JSON is invalid, or if
-      both `config` and a non-empty `overlay_dir` are provided.
+    FileNotFoundError: If `profiles.json`, an explicit `overlay_dir`, or a
+      specified glossary file is missing.
+    ValueError: If `profile`, `syntax`, `baseline`, `disabled_rules`,
+      `glossary`, or configuration JSON is invalid, or if both `config` and a
+      non-empty `overlay_dir` are provided.
   """
   return _lint_sources(
       ((filename, text),),
@@ -537,6 +648,12 @@ def lint_text(
       vale_bin=vale_bin,
       vale_timeout_s=vale_timeout_s,
       config=config,
+      disabled_rules=disabled_rules,
+      baseline=baseline,
+      glossary=glossary,
+      include_stats=include_stats,
+      style_as_info=style_as_info,
+      use_user_glossary=use_user_glossary,
   )
 
 
@@ -553,6 +670,12 @@ def lint_files(
     overlay_dir: str | None = None,
     vale_bin: str | None = None,
     config: models.CompiledConfig | None = None,
+    disabled_rules: Sequence[str] = (),
+    baseline: int | None = None,
+    glossary: Sequence[str] = (),
+    include_stats: bool = False,
+    style_as_info: bool = False,
+    use_user_glossary: bool = True,
 ) -> models.LintResult:
   """Lints one or more file paths (`'-'` reads stdin), batching Vale staging.
 
@@ -574,15 +697,29 @@ def lint_files(
     overlay_dir: Explicit overlay directory path, or None to auto-discover.
     vale_bin: Explicit `vale` binary path, or None to auto-discover.
     config: Pre-loaded `CompiledConfig` to reuse, or None to load from disk.
+    disabled_rules: Rule IDs (or comma-separated strings) to suppress; ignored
+      for non-overridable safety rules.
+    baseline: Optional maximum count of overridable failing findings allowed
+      while keeping `LintResult.ok` True (non-overridable safety errors always
+      fail), or None to require zero failing findings.
+    glossary: Repeatable glossary file paths or comma-separated inline terms.
+    include_stats: When True, populates `LintResult.stats`.
+    style_as_info: When True, downgrades advisory voice and style findings to
+      `'info'` while keeping safety, leak, and broken-rendering syntax errors at
+      `'error'`.
+    use_user_glossary: When True with `use_vale=True` and `safety_only=False`,
+      auto-loads `~/.config/lint_prose/glossary.txt` (or
+      `LINT_PROSE_GLOSSARY_PATH`) if present.
 
   Returns:
     Aggregated immutable `LintResult` across all inputs.
 
   Raises:
-    OSError: If any input file or explicit overlay directory cannot be read.
-    ValueError: If `profile`, `syntax`, `stdin_filename`, or configuration JSON
-      is invalid, or if both `config` and a non-empty `overlay_dir` are
-      provided.
+    OSError: If any input file, explicit overlay directory, or glossary file
+      cannot be read.
+    ValueError: If `profile`, `syntax`, `stdin_filename`, `baseline`,
+      `disabled_rules`, `glossary`, or configuration JSON is invalid, or if both
+      `config` and a non-empty `overlay_dir` are provided.
   """
   effective_paths = tuple(paths) or ('-',)
   if stdin_filename is not None:
@@ -604,6 +741,12 @@ def lint_files(
       vale_bin=vale_bin,
       vale_timeout_s=models.DEFAULT_VALE_TIMEOUT_S,
       config=config,
+      disabled_rules=disabled_rules,
+      baseline=baseline,
+      glossary=glossary,
+      include_stats=include_stats,
+      style_as_info=style_as_info,
+      use_user_glossary=use_user_glossary,
   )
 
 
@@ -620,20 +763,18 @@ def format_result_json(result: models.LintResult) -> str:
   severity_keys = {'error': 'errors', 'warning': 'warnings', 'info': 'info'}
   for finding in result.findings:
     counts[severity_keys.get(finding.severity, 'info')] += 1
-  return json.dumps(
-      {
-          'version': models.SCHEMA_VERSION,
-          'profile': result.profile,
-          'backends': list(result.backends),
-          'skipped_backends': dict(result.skipped_backends),
-          'ok': result.ok,
-          'counts': counts,
-          'findings': [
-              dataclasses.asdict(finding) for finding in result.findings
-          ],
-      },
-      indent=2,
-  )
+  payload: dict[str, object] = {
+      'version': models.SCHEMA_VERSION,
+      'profile': result.profile,
+      'backends': list(result.backends),
+      'skipped_backends': dict(result.skipped_backends),
+      'ok': result.ok,
+      'counts': counts,
+      'findings': [finding.to_dict() for finding in result.findings],
+  }
+  if result.stats is not None:
+    payload['stats'] = dataclasses.asdict(result.stats)
+  return json.dumps(payload, indent=2)
 
 
 def format_result_text(result: models.LintResult) -> str:
@@ -643,7 +784,9 @@ def format_result_text(result: models.LintResult) -> str:
     result: Aggregated lint result.
 
   Returns:
-    Newline-separated diagnostic lines, or empty string when clean.
+    Newline-separated diagnostic lines (plus an optional `stats:` line when
+    `result.stats` is populated), or empty string when clean and stats were not
+    requested.
   """
   lines: list[str] = []
   for finding in result.findings:
@@ -654,4 +797,13 @@ def format_result_text(result: models.LintResult) -> str:
     )
     if finding.fix:
       lines.append(f'  fix: {finding.fix}')
+  if result.stats is not None:
+    stats = result.stats
+    lines.append(
+        f'stats: {stats.words} words, '
+        f'{stats.backticks_per_100w:.2f} backticks/100w, '
+        f'sentence P50/P90 {stats.sentence_words_p50}/'
+        f'{stats.sentence_words_p90}w, '
+        f'{stats.errors} errors, {stats.warnings} warnings, {stats.info} info'
+    )
   return '\n'.join(lines)

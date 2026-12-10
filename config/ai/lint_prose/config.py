@@ -13,6 +13,8 @@ from typing import TypeAlias
 from . import models
 
 _OVERLAY_ENV_VAR = 'LINT_PROSE_OVERLAY_DIR'
+_USER_GLOSSARY_ENV_VAR = 'LINT_PROSE_GLOSSARY_PATH'
+_GLOSSARY_FILE_SUFFIXES: tuple[str, ...] = ('.txt', '.lst', '.glossary')
 _DEFAULT_BACKTICK_MSG = 'Avoid backticking plain prose token.'
 _DEFAULT_BACKTICK_FIX = 'Remove backticks around the plain prose term.'
 _MAX_CACHE_ENTRIES = 32
@@ -94,6 +96,146 @@ def resolve_overlay_dir(
     if os.path.isdir(expanded := os.path.expanduser(candidate)):
       return os.path.realpath(expanded)
   return None
+
+
+def resolve_user_glossary_path(
+    glossary_path: str | None = None,
+) -> str | None:
+  """Resolves an explicit or auto-discovered user glossary file, or None.
+
+  Args:
+    glossary_path: Explicit user glossary path, or None to check
+      `LINT_PROSE_GLOSSARY_PATH` and then `~/.config/lint_prose/glossary.txt`.
+
+  Returns:
+    Real path to an existing user glossary file, or None when no default file
+    exists.
+
+  Raises:
+    FileNotFoundError: If an explicit `glossary_path` or a non-empty
+      `LINT_PROSE_GLOSSARY_PATH` points to a missing file.
+    ValueError: If an explicit `glossary_path` or a non-empty
+      `LINT_PROSE_GLOSSARY_PATH` is a directory rather than a regular file.
+  """
+  explicit = glossary_path or os.environ.get(_USER_GLOSSARY_ENV_VAR, '')
+  if explicit:
+    expanded = os.path.expanduser(explicit)
+    if os.path.isdir(expanded):
+      raise ValueError(f'Glossary path is a directory: {expanded}')
+    if not os.path.isfile(expanded):
+      raise FileNotFoundError(f'Glossary file not found: {expanded}')
+    return os.path.realpath(expanded)
+  default_path = os.path.expanduser(
+      os.path.join('~', '.config', 'lint_prose', 'glossary.txt')
+  )
+  if os.path.isfile(default_path):
+    return os.path.realpath(default_path)
+  return None
+
+
+def parse_glossary_lines(text: str) -> tuple[str, ...]:
+  """Parses newline-separated glossary terms, skipping blanks and comments."""
+  seen: dict[str, None] = {}
+  for raw_line in text.splitlines():
+    stripped = raw_line.strip()
+    if not stripped or stripped.startswith('#'):
+      continue
+    seen[stripped] = None
+  return tuple(seen)
+
+
+def _looks_like_glossary_path(spec: str) -> bool:
+  return (
+      '/' in spec
+      or os.sep in spec
+      or spec.startswith('~')
+      or spec.lower().endswith(_GLOSSARY_FILE_SUFFIXES)
+  )
+
+
+def load_glossary_terms(
+    specs: Sequence[str] = (),
+    *,
+    use_user_glossary: bool = True,
+    user_glossary_path: str | None = None,
+) -> tuple[str, ...]:
+  """Loads deduplicated glossary terms from user defaults and CLI specs.
+
+  Each item in `specs` may be either an existing newline-delimited file path
+  (ignoring empty lines and `#` comments) or a comma-separated list of inline
+  terms. Specs that resemble file paths (contain a path separator, start with
+  `~`, or end in `.txt`, `.lst`, or `.glossary`) raise `FileNotFoundError` when
+  missing so typos fail loudly.
+
+  Args:
+    specs: Ordered CLI `--glossary` values (files or inline comma lists).
+    use_user_glossary: When True, auto-loads `~/.config/lint_prose/glossary.txt`
+      (or `LINT_PROSE_GLOSSARY_PATH`) if present.
+    user_glossary_path: Optional explicit user glossary file path overriding
+      auto-discovery when `use_user_glossary` is True.
+
+  Returns:
+    Deduplicated tuple of glossary terms in discovery order.
+
+  Raises:
+    FileNotFoundError: If a glossary file path does not exist.
+    ValueError: If a spec is empty or points to a directory.
+  """
+  seen: dict[str, None] = {}
+  if use_user_glossary:
+    resolved_user = resolve_user_glossary_path(user_glossary_path)
+    if resolved_user is not None:
+      with open(resolved_user, encoding='utf-8') as file_obj:
+        for term in parse_glossary_lines(file_obj.read()):
+          seen[term] = None
+
+  for raw_spec in specs:
+    spec = raw_spec.strip()
+    if not spec:
+      raise ValueError('--glossary value must not be empty.')
+    expanded = os.path.expanduser(spec)
+    if os.path.isfile(expanded):
+      with open(expanded, encoding='utf-8') as file_obj:
+        for term in parse_glossary_lines(file_obj.read()):
+          seen[term] = None
+      continue
+    if _looks_like_glossary_path(spec):
+      if os.path.isdir(expanded):
+        raise ValueError(f'Glossary path is a directory: {expanded}')
+      raise FileNotFoundError(f'Glossary file not found: {expanded}')
+    inline_terms = [part.strip() for part in spec.split(',') if part.strip()]
+    if not inline_terms:
+      raise ValueError('--glossary value must contain at least one term.')
+    for term in inline_terms:
+      seen[term] = None
+  return tuple(seen)
+
+
+def parse_disabled_rules(specs: Sequence[str] = ()) -> tuple[str, ...]:
+  """Parses repeatable or comma-separated `--disable` rule specifications.
+
+  Args:
+    specs: Sequence of rule IDs or comma-separated rule ID strings.
+
+  Returns:
+    Deduplicated tuple of trimmed rule IDs preserving first-seen casing.
+
+  Raises:
+    ValueError: If any specification is empty or yields no rule names.
+  """
+  seen_lower: dict[str, str] = {}
+  for raw_spec in specs:
+    spec = raw_spec.strip()
+    if not spec:
+      raise ValueError('--disable value must not be empty.')
+    items = [part.strip() for part in spec.split(',') if part.strip()]
+    if not items:
+      raise ValueError('--disable value must contain at least one rule ID.')
+    for item in items:
+      lower = item.lower()
+      if lower not in seen_lower:
+        seen_lower[lower] = item
+  return tuple(seen_lower.values())
 
 
 def deep_merge(

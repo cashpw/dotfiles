@@ -184,6 +184,7 @@ def check_shortlink_collisions(
               ),
               fix=f'Wrap `{token}` in backticks or move it inside <details>.',
               non_overridable=collision_config.non_overridable,
+              syntax_error=True,
           )
       )
   return tuple(findings)

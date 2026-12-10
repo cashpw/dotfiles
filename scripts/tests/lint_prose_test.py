@@ -155,6 +155,9 @@ class CliPackagingAndSymlinkTest(unittest.TestCase):
         ('stdin_filename_with_file', ['--stdin-filename=a.org', 'a.md']),
         ('stdin_filename_multi', ['--stdin-filename=a.org', '-', 'a.md']),
         ('unknown_syntax', ['--syntax=rst', '-']),
+        ('negative_baseline', ['--baseline=-1', '-']),
+        ('missing_glossary', ['--glossary=/nonexistent/glossary.txt', '-']),
+        ('empty_disable', ['--disable=', '-']),
     )
     for name, argv in cases:
       with self.subTest(case=name):
@@ -226,6 +229,52 @@ class CliPackagingAndSymlinkTest(unittest.TestCase):
       commit_payload = json.loads(commit_proc.stdout)
       self.assertTrue(commit_payload['ok'])
       self.assertEqual(commit_payload['findings'], [])
+
+  def test_cli_subprocess_ergonomic_flags_stats_and_style_as_info(self):
+    cli_path = os.path.join(_LINT_PROSE_DIR, 'lint_prose.py')
+    doc = 'First — dash.\nSecond — dash.\n'
+    proc = subprocess.run(
+        [
+            sys.executable,
+            '-S',
+            '-B',
+            cli_path,
+            '--no-vale',
+            '--baseline=2',
+            '--stats',
+            '--format=json',
+            '-',
+        ],
+        input=doc,
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    self.assertEqual(proc.returncode, 0, msg=proc.stderr)
+    payload = json.loads(proc.stdout)
+    self.assertTrue(payload['ok'])
+    self.assertEqual(payload['stats']['errors'], 2)
+
+    soft_proc = subprocess.run(
+        [
+            sys.executable,
+            '-S',
+            '-B',
+            cli_path,
+            '--no-vale',
+            '--style-as-info',
+            '--strict',
+            '--stats',
+            '-',
+        ],
+        input=doc,
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    self.assertEqual(soft_proc.returncode, 0, msg=soft_proc.stderr)
+    self.assertIn('INFO [em-dash]', soft_proc.stdout)
+    self.assertIn('stats: ', soft_proc.stdout)
 
 
 @unittest.skipUnless(shutil.which('vale'), 'vale binary not installed on PATH')
@@ -381,9 +430,7 @@ class HostValeCanaryTest(unittest.TestCase):
     )
     self.assertIn('vale', result.backends)
     vale_lines = sorted({
-        finding.line
-        for finding in result.findings
-        if finding.backend == 'vale'
+        finding.line for finding in result.findings if finding.backend == 'vale'
     })
     self.assertEqual(vale_lines, [33], msg=str(result.findings))
 
@@ -409,9 +456,7 @@ class HostValeCanaryTest(unittest.TestCase):
     )
     self.assertIn('vale', result.backends)
     vale_lines = sorted({
-        finding.line
-        for finding in result.findings
-        if finding.backend == 'vale'
+        finding.line for finding in result.findings if finding.backend == 'vale'
     })
     self.assertEqual(vale_lines, [11], msg=str(result.findings))
 
@@ -446,9 +491,30 @@ class HostValeCanaryTest(unittest.TestCase):
         {3},
         msg=str(result.findings),
     )
-    self.assertNotIn(
-        'cashpw.Headings', [rule for _, rule in vale_findings]
+    self.assertNotIn('cashpw.Headings', [rule for _, rule in vale_findings])
+
+  def test_vale_glossary_disable_and_style_as_info(self):
+    doc = '# Using AcmeTerm cleanly\n\nWe leverage tools.\n'
+    result = lint_prose.lint_text(
+        doc,
+        glossary=('AcmeTerm',),
+        disabled_rules=('cashpw.Slop',),
+        use_vale=True,
+        use_user_glossary=False,
     )
+    self.assertIn('vale', result.backends)
+    self.assertEqual(result.findings, ())
+
+    soft = lint_prose.lint_text(
+        'We leverage tools.\n',
+        style_as_info=True,
+        strict=True,
+        use_vale=True,
+        use_user_glossary=False,
+    )
+    self.assertTrue(soft.ok)
+    self.assertTrue(any(f.rule == 'cashpw.Slop' for f in soft.findings))
+    self.assertTrue(all(f.severity == 'info' for f in soft.findings))
 
 
 if __name__ == '__main__':

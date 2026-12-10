@@ -2632,5 +2632,604 @@ class ValeAndEngineTest(unittest.TestCase):
     )
 
 
+class CliErgonomicsAndStyleAsInfoTest(unittest.TestCase):
+
+  def _personal_lint(self, text: str, **kwargs):
+    with tempfile.TemporaryDirectory() as empty_dir:
+      return lint_prose.lint_text(
+          text,
+          overlay_dir=empty_dir,
+          use_vale=False,
+          use_user_glossary=False,
+          **kwargs,
+      )
+
+  def test_disable_suppresses_overridable_but_not_safety(self):
+    text = (
+        'Line — dash and `HTTP 403` plus missing [^1] and oaicite:123 leak.\n'
+    )
+    result = self._personal_lint(
+        text,
+        disabled_rules=(
+            'EM-DASH,backticked-prose',
+            'footnote-integrity',
+            'ai-citation-leak',
+        ),
+    )
+    self.assertFalse(result.ok)
+    self.assertEqual(
+        [finding.rule for finding in result.findings],
+        ['ai-citation-leak'],
+    )
+
+  def test_disable_invalid_empty_raises_value_error(self):
+    for bad in (('',), (' , ',)):
+      with self.subTest(bad=bad):
+        with self.assertRaisesRegex(ValueError, '--disable'):
+          config.parse_disabled_rules(bad)
+
+  def test_baseline_gates_overridable_and_never_masks_safety(self):
+    two_dashes = 'First — dash.\nSecond — dash.\n'
+    self.assertFalse(self._personal_lint(two_dashes, baseline=1).ok)
+    self.assertTrue(self._personal_lint(two_dashes, baseline=2).ok)
+
+    strict_text = 'First — dash.\nStatus `HTTP 403`.\n'
+    self.assertTrue(self._personal_lint(strict_text, baseline=1).ok)
+    self.assertFalse(
+        self._personal_lint(strict_text, strict=True, baseline=1).ok
+    )
+    self.assertTrue(
+        self._personal_lint(strict_text, strict=True, baseline=2).ok
+    )
+
+    # Broken-rendering syntax errors are overridable under --baseline.
+    syntax_text = 'Missing footnote [^1].\n'
+    self.assertFalse(self._personal_lint(syntax_text, baseline=0).ok)
+    self.assertTrue(self._personal_lint(syntax_text, baseline=1).ok)
+
+    leak_text = 'Clean line with oaicite:999 leak.\n'
+    self.assertFalse(self._personal_lint(leak_text, baseline=10).ok)
+
+    with self.assertRaisesRegex(ValueError, '--baseline'):
+      self._personal_lint('Clean.\n', baseline=-1)
+
+  def test_style_as_info_downgrades_style_and_keeps_syntax_and_safety(self):
+    md_doc = (
+        'Curly \u201cquote\u201d and em\u2014dash plus `HTTP 403`.\n\n'
+        'Footnote [^1] and duplicate [^1].\n\n'
+        '[^1]: Definition.\n\n'
+        'Raw math \\frac{1}{2}, inline $$x + y$$, and invisible\u200bspace.\n\n'
+        '$$\n'
+        'a = b\n'
+        '$$\n\n'
+        'Leak oaicite:42.\n'
+    )
+    result = self._personal_lint(md_doc, style_as_info=True, strict=True)
+    self.assertFalse(result.ok)
+    by_rule = {}
+    for finding in result.findings:
+      by_rule.setdefault(finding.rule, []).append(finding)
+    self.assertEqual(
+        [finding.severity for finding in by_rule['em-dash']], ['info']
+    )
+    self.assertEqual(
+        [finding.severity for finding in by_rule['backticked-prose']], ['info']
+    )
+    self.assertEqual(
+        [finding.severity for finding in by_rule['footnote-integrity']],
+        ['error'],
+    )
+    self.assertEqual(
+        [finding.severity for finding in by_rule['ai-citation-leak']],
+        ['error'],
+    )
+    typo_sevs = {
+        (finding.match, finding.severity) for finding in by_rule['typography']
+    }
+    self.assertIn(('\u201c', 'info'), typo_sevs)
+    self.assertIn(('\\frac', 'error'), typo_sevs)
+    self.assertIn(('$$x + y$$', 'error'), typo_sevs)
+    self.assertIn(('$$', 'error'), typo_sevs)
+    self.assertIn(('U+200B', 'error'), typo_sevs)
+
+    style_only = 'Curly \u201cquote\u201d and em\u2014dash and `HTTP 403`.\n'
+    soft_result = self._personal_lint(
+        style_only, style_as_info=True, strict=True
+    )
+    self.assertTrue(soft_result.ok)
+    self.assertTrue(soft_result.findings)
+    self.assertTrue(
+        all(finding.severity == 'info' for finding in soft_result.findings)
+    )
+
+  def test_style_as_info_distinguishes_details_and_cl_syntax(self):
+    bug_style_only = (
+        'Paragraph with `one` and `two` spans above fold.\n\n'
+        '<details>\n\n'
+        '<summary>Details</summary>\n\n'
+        'Inside fold.\n\n'
+        '</details>\n'
+    )
+    soft_bug = self._personal_lint(
+        bug_style_only, profile='bug', style_as_info=True
+    )
+    self.assertTrue(soft_bug.ok)
+    self.assertEqual(
+        [(finding.rule, finding.severity) for finding in soft_bug.findings],
+        [('details-layer', 'info')],
+    )
+
+    bug_broken_tags = '<details><summary>Bad</summary>\nBody\n</details>\n'
+    broken_bug = self._personal_lint(
+        bug_broken_tags, profile='bug', style_as_info=True
+    )
+    self.assertFalse(broken_bug.ok)
+    self.assertTrue(broken_bug.findings)
+    self.assertTrue(
+        all(finding.severity == 'error' for finding in broken_bug.findings)
+    )
+
+    cl_style_only = 'Add parser support.\n\nWhat?\n\nDetails.\n'
+    soft_cl = self._personal_lint(
+        cl_style_only, profile='cl-desc', style_as_info=True
+    )
+    self.assertTrue(soft_cl.ok)
+    self.assertEqual(
+        [(finding.rule, finding.severity) for finding in soft_cl.findings],
+        [('cl-hygiene', 'info'), ('cl-hygiene', 'info')],
+    )
+
+    cl_missing_md_tag = 'Add `code` support\n\nBody with `token`.\n'
+    broken_cl = self._personal_lint(
+        cl_missing_md_tag, profile='cl-desc', style_as_info=True
+    )
+    self.assertFalse(broken_cl.ok)
+    sevs = {finding.message: finding.severity for finding in broken_cl.findings}
+    self.assertEqual(
+        sevs['Subject line must be plain text without backticks.'], 'info'
+    )
+    self.assertEqual(
+        sevs[
+            'Markdown formatting requires "MARKDOWN=true" in the footer block.'
+        ],
+        'error',
+    )
+
+  def test_glossary_loading_inline_file_and_user_default(self):
+    with tempfile.TemporaryDirectory() as tmp_dir:
+      proj_file = os.path.join(tmp_dir, 'project.txt')
+      with open(proj_file, 'w', encoding='utf-8') as file_obj:
+        file_obj.write('# Project glossary\n\nLAP\n  MTR  \nLAP\n')
+      user_file = os.path.join(tmp_dir, 'user.txt')
+      with open(user_file, 'w', encoding='utf-8') as file_obj:
+        file_obj.write('Pathfinder\nLAP\n')
+
+      terms = config.load_glossary_terms(
+          (proj_file, 'CustomFoo, MTR, BarBaz'),
+          use_user_glossary=True,
+          user_glossary_path=user_file,
+      )
+      self.assertEqual(
+          terms, ('Pathfinder', 'LAP', 'MTR', 'CustomFoo', 'BarBaz')
+      )
+
+      with self.assertRaisesRegex(FileNotFoundError, 'Glossary file not found'):
+        config.load_glossary_terms(
+            (os.path.join(tmp_dir, 'missing.txt'),),
+            use_user_glossary=False,
+        )
+      with self.assertRaisesRegex(FileNotFoundError, 'Glossary file not found'):
+        config.load_glossary_terms(
+            (os.path.join(tmp_dir, 'missing.glossary'),),
+            use_user_glossary=False,
+        )
+      with self.assertRaisesRegex(FileNotFoundError, 'Glossary file not found'):
+        config.load_glossary_terms(
+            (os.path.join(tmp_dir, 'sub', 'terms'),),
+            use_user_glossary=False,
+        )
+      with self.assertRaisesRegex(ValueError, 'Glossary path is a directory'):
+        config.load_glossary_terms((tmp_dir,), use_user_glossary=False)
+      # Bare inline terms matching a CWD directory name stay inline terms,
+      # while explicit path-shaped directories still raise ValueError.
+      os.makedirs(os.path.join(tmp_dir, 'maps'))
+      orig_cwd = os.getcwd()
+      os.chdir(tmp_dir)
+      try:
+        self.assertEqual(
+            config.load_glossary_terms(('maps',), use_user_glossary=False),
+            ('maps',),
+        )
+        with self.assertRaisesRegex(ValueError, 'Glossary path is a directory'):
+          config.load_glossary_terms(('./maps',), use_user_glossary=False)
+      finally:
+        os.chdir(orig_cwd)
+      with self.assertRaisesRegex(ValueError, '--glossary'):
+        config.load_glossary_terms(('',), use_user_glossary=False)
+      with self.assertRaisesRegex(ValueError, '--glossary'):
+        config.load_glossary_terms((' , ',), use_user_glossary=False)
+
+      # Env var and default ~/.config/lint_prose/glossary.txt discovery paths.
+      with mock.patch.dict(
+          os.environ, {'LINT_PROSE_GLOSSARY_PATH': user_file}, clear=False
+      ):
+        self.assertEqual(
+            config.resolve_user_glossary_path(None), os.path.realpath(user_file)
+        )
+        self.assertEqual(
+            config.load_glossary_terms(
+                (), use_user_glossary=False, user_glossary_path=user_file
+            ),
+            (),
+        )
+      with mock.patch.dict(
+          os.environ,
+          {'LINT_PROSE_GLOSSARY_PATH': os.path.join(tmp_dir, 'missing.txt')},
+          clear=False,
+      ):
+        with self.assertRaisesRegex(
+            FileNotFoundError, 'Glossary file not found'
+        ):
+          config.resolve_user_glossary_path(None)
+        # Python-only and safety-only paths skip host glossary auto-loading.
+        no_vale_res = lint_prose.lint_text(
+            'Clean line.\n', overlay_dir=tmp_dir, use_vale=False
+        )
+        self.assertTrue(no_vale_res.ok)
+        safety_res = lint_prose.lint_text(
+            'Clean line.\n',
+            overlay_dir=tmp_dir,
+            safety_only=True,
+            use_vale=True,
+        )
+        self.assertTrue(safety_res.ok)
+
+      with mock.patch.dict(
+          os.environ, {'LINT_PROSE_GLOSSARY_PATH': tmp_dir}, clear=False
+      ):
+        with self.assertRaisesRegex(ValueError, 'Glossary path is a directory'):
+          config.resolve_user_glossary_path(None)
+
+      fake_home = os.path.join(tmp_dir, 'home')
+      default_dir = os.path.join(fake_home, '.config', 'lint_prose')
+      os.makedirs(default_dir)
+      default_file = os.path.join(default_dir, 'glossary.txt')
+      with mock.patch.dict(
+          os.environ,
+          {'HOME': fake_home, 'LINT_PROSE_GLOSSARY_PATH': ''},
+          clear=False,
+      ):
+        self.assertIsNone(config.resolve_user_glossary_path(None))
+        # A directory at the default path is silently ignored.
+        os.makedirs(default_file)
+        self.assertIsNone(config.resolve_user_glossary_path(None))
+        os.rmdir(default_file)
+        with open(default_file, 'w', encoding='utf-8') as file_obj:
+          file_obj.write('DefaultTerm\n')
+        self.assertEqual(
+            config.resolve_user_glossary_path(None),
+            os.path.realpath(default_file),
+        )
+
+  def test_vale_staging_writes_escaped_glossary_vocab_and_avoids_collisions(
+      self,
+  ):
+    with tempfile.TemporaryDirectory() as tmp_dir:
+      fake_vale = os.path.join(tmp_dir, 'vale')
+      with open(fake_vale, 'w', encoding='utf-8') as file_obj:
+        file_obj.write('#!/bin/sh\nexit 0\n')
+      os.chmod(fake_vale, 0o755)
+
+      with vale.stage_vale_workspace(
+          base_dir=config.resolve_base_dir(),
+          overlay_dir=None,
+          disabled_rules=(),
+          glossary_terms=('C++', 'Acme.Tool', 'LAP'),
+          vale_bin=fake_vale,
+      ) as session:
+        self.assertIsInstance(session, vale.ValeSession)
+        with open(session.ini_path, encoding='utf-8') as ini_obj:
+          ini_text = ini_obj.read()
+        self.assertIn('Vocab = glossary', ini_text)
+        accept_path = os.path.join(
+            os.path.dirname(session.ini_path),
+            'styles',
+            'config',
+            'vocabularies',
+            'glossary',
+            'accept.txt',
+        )
+        with open(accept_path, encoding='utf-8') as acc_obj:
+          self.assertEqual(
+              acc_obj.read().splitlines(),
+              ['Acme\\.Tool', 'C\\+\\+', 'LAP'],
+          )
+
+      # Existing `glossary` vocab falls back to `lint_prose_glossary`.
+      overlay_one = os.path.join(tmp_dir, 'overlay_one')
+      vocab_one = os.path.join(overlay_one, 'vale_styles', 'vocab', 'glossary')
+      os.makedirs(vocab_one)
+      orig_one = os.path.join(vocab_one, 'accept.txt')
+      with open(orig_one, 'w', encoding='utf-8') as file_obj:
+        file_obj.write('OriginalOne\n')
+      with vale.stage_vale_workspace(
+          base_dir=config.resolve_base_dir(),
+          overlay_dir=overlay_one,
+          disabled_rules=(),
+          glossary_terms=('LAP',),
+          vale_bin=fake_vale,
+      ) as session:
+        self.assertIsInstance(session, vale.ValeSession)
+        with open(session.ini_path, encoding='utf-8') as ini_obj:
+          ini_text = ini_obj.read()
+        self.assertIn('Vocab = glossary, lint_prose_glossary', ini_text)
+        staged = os.path.join(
+            os.path.dirname(session.ini_path),
+            'styles',
+            'config',
+            'vocabularies',
+            'lint_prose_glossary',
+            'accept.txt',
+        )
+        self.assertTrue(os.path.isfile(staged))
+      with open(orig_one, encoding='utf-8') as file_obj:
+        self.assertEqual(file_obj.read(), 'OriginalOne\n')
+
+      # Both `glossary` and `lint_prose_glossary` present -> numbered suffix
+      # without overwriting either symlinked caller file.
+      vocab_two = os.path.join(
+          overlay_one, 'vale_styles', 'vocab', 'lint_prose_glossary'
+      )
+      os.makedirs(vocab_two)
+      orig_two = os.path.join(vocab_two, 'accept.txt')
+      with open(orig_two, 'w', encoding='utf-8') as file_obj:
+        file_obj.write('OriginalTwo\n')
+      with vale.stage_vale_workspace(
+          base_dir=config.resolve_base_dir(),
+          overlay_dir=overlay_one,
+          disabled_rules=(),
+          glossary_terms=('MTR',),
+          vale_bin=fake_vale,
+      ) as session:
+        self.assertIsInstance(session, vale.ValeSession)
+        with open(session.ini_path, encoding='utf-8') as ini_obj:
+          ini_text = ini_obj.read()
+        self.assertIn(
+            'Vocab = glossary, lint_prose_glossary, lint_prose_glossary_2',
+            ini_text,
+        )
+      with open(orig_two, encoding='utf-8') as file_obj:
+        self.assertEqual(file_obj.read(), 'OriginalTwo\n')
+
+  def test_vale_disabled_rules_and_style_as_info_with_stubbed_subprocess(self):
+    with tempfile.TemporaryDirectory() as tmp_dir:
+      fake_vale = os.path.join(tmp_dir, 'vale')
+      with open(fake_vale, 'w', encoding='utf-8') as file_obj:
+        file_obj.write('#!/bin/sh\nexit 0\n')
+      os.chmod(fake_vale, 0o755)
+
+      captured_ini: list[str] = []
+      fake_alerts = json.dumps({
+          'stdin.md': [
+              {
+                  'Check': 'cashpw.Slop',
+                  'Severity': 'error',
+                  'Line': 1,
+                  'Span': [1, 8],
+                  'Match': 'leverage',
+                  'Message': 'Avoid hype verb.',
+              },
+              {
+                  'Check': 'cashpw.Weasel',
+                  'Severity': 'warning',
+                  'Line': 1,
+                  'Span': [10, 16],
+                  'Match': 'various',
+                  'Message': 'Be specific.',
+              },
+          ]
+      })
+
+      def _fake_run(cmd, **kwargs):
+        del kwargs
+        ini_flag = next(arg for arg in cmd if arg.startswith('--config='))
+        with open(ini_flag.split('=', 1)[1], encoding='utf-8') as ini_obj:
+          captured_ini.append(ini_obj.read())
+        return subprocess.CompletedProcess(
+            cmd, 0, stdout=fake_alerts, stderr=''
+        )
+
+      with mock.patch.object(
+          subprocess, 'run', side_effect=_fake_run, autospec=True
+      ):
+        res_disabled = lint_prose.lint_text(
+            'Leverage various tools.\n',
+            profile='bug',
+            overlay_dir=tmp_dir,
+            use_vale=True,
+            vale_bin=fake_vale,
+            use_user_glossary=False,
+            disabled_rules=(
+                'cashpw.Slop',
+                'CASHPW.ACRONYMS',
+                'em-dash',
+            ),
+            style_as_info=True,
+        )
+      self.assertEqual(len(captured_ini), 1)
+      ini_text = captured_ini[0]
+      self.assertIn('cashpw.Slop = NO', ini_text)
+      self.assertEqual(ini_text.lower().count('cashpw.acronyms = no'), 1)
+      self.assertNotIn('em-dash = NO', ini_text)
+      self.assertEqual(
+          [
+              (finding.rule, finding.severity)
+              for finding in res_disabled.findings
+          ],
+          [('cashpw.Weasel', 'info')],
+      )
+      self.assertTrue(res_disabled.ok)
+
+  def test_stats_flag_text_and_json_output(self):
+    doc = (
+        'Short one. '
+        'A slightly longer sentence with `token` inside it here.\n\n'
+        'Line — dash.\n'
+    )
+    result = self._personal_lint(doc, include_stats=True)
+    stats = result.stats
+    self.assertIsNotNone(stats)
+    self.assertEqual(stats.files, 1)
+    self.assertEqual(stats.words, 12)
+    self.assertEqual(stats.code_spans, 1)
+    self.assertEqual(stats.backticks_per_100w, 8.33)
+    self.assertEqual(stats.sentences, 3)
+    self.assertEqual(stats.sentence_words_p50, 2)
+    self.assertEqual(stats.sentence_words_p90, 9)
+    self.assertEqual(stats.errors, 1)
+    self.assertEqual(stats.warnings, 0)
+    self.assertEqual(stats.info, 0)
+
+    rendered = lint_prose.format_result_text(result)
+    self.assertTrue(
+        rendered.endswith(
+            'stats: 12 words, 8.33 backticks/100w, sentence P50/P90 2/9w, '
+            '1 errors, 0 warnings, 0 info'
+        )
+    )
+
+    payload = json.loads(lint_prose.format_result_json(result))
+    self.assertNotIn('syntax_error', payload['findings'][0])
+    self.assertEqual(
+        payload['stats'],
+        {
+            'files': 1,
+            'words': 12,
+            'code_spans': 1,
+            'backticks_per_100w': 8.33,
+            'sentences': 3,
+            'sentence_words_p50': 2,
+            'sentence_words_p90': 9,
+            'errors': 1,
+            'warnings': 0,
+            'info': 0,
+        },
+    )
+
+    clean_stats = self._personal_lint('Clean prose.\n', include_stats=True)
+    self.assertTrue(
+        lint_prose.format_result_text(clean_stats).startswith('stats: ')
+    )
+    clean_no_stats = self._personal_lint('Clean prose.\n', include_stats=False)
+    self.assertNotIn(
+        'stats', json.loads(lint_prose.format_result_json(clean_no_stats))
+    )
+
+  def test_stats_edge_cases_and_final_finding_counts(self):
+    # Empty and code-fence-only docs produce zero words and 0.0 rate.
+    empty_res = self._personal_lint('', include_stats=True)
+    empty_stats = empty_res.stats
+    self.assertIsNotNone(empty_stats)
+    self.assertEqual(empty_stats.words, 0)
+    self.assertEqual(empty_stats.backticks_per_100w, 0.0)
+    self.assertEqual(empty_stats.sentences, 0)
+    self.assertEqual(empty_stats.sentence_words_p50, 0)
+    self.assertEqual(empty_stats.sentence_words_p90, 0)
+
+    fence_only = self._personal_lint(
+        '```python\nx = 1\n```\n', include_stats=True
+    )
+    fence_stats = fence_only.stats
+    self.assertIsNotNone(fence_stats)
+    self.assertEqual(fence_stats.words, 0)
+    self.assertEqual(fence_stats.backticks_per_100w, 0.0)
+
+    # Multi-line wrapped paragraph with inline code span on continuation line.
+    wrapped = (
+        'First sentence here.\n'
+        'Second line has `code_span` inside it.\n'
+    )
+    wrapped_res = self._personal_lint(wrapped, include_stats=True)
+    wrapped_stats = wrapped_res.stats
+    self.assertIsNotNone(wrapped_stats)
+    self.assertEqual(wrapped_stats.sentences, 2)
+    self.assertEqual(wrapped_stats.sentence_words_p50, 3)
+    self.assertEqual(wrapped_stats.sentence_words_p90, 6)
+
+    # Multi-file aggregation computes percentiles over combined sentences.
+    with tempfile.TemporaryDirectory() as tmp_dir:
+      path_a = os.path.join(tmp_dir, 'a.md')
+      path_b = os.path.join(tmp_dir, 'b.md')
+      with open(path_a, 'w', encoding='utf-8') as file_obj:
+        file_obj.write('One. Two.\n')
+      with open(path_b, 'w', encoding='utf-8') as file_obj:
+        file_obj.write(
+            'One two three four five six seven eight nine ten.\n'
+        )
+      multi_res = lint_prose.lint_files(
+          [path_a, path_b],
+          overlay_dir=tmp_dir,
+          use_vale=False,
+          use_user_glossary=False,
+          include_stats=True,
+      )
+      multi_stats = multi_res.stats
+      self.assertIsNotNone(multi_stats)
+      self.assertEqual(multi_stats.files, 2)
+      self.assertEqual(multi_stats.sentences, 3)
+      self.assertEqual(multi_stats.sentence_words_p50, 1)
+      self.assertEqual(multi_stats.sentence_words_p90, 10)
+
+    # Stats reflect post-filter/post-style-as-info findings.
+    mixed = 'Line — dash and `HTTP 403` status.\n'
+    disabled_res = self._personal_lint(
+        mixed, disabled_rules=('em-dash',), include_stats=True
+    )
+    disabled_stats = disabled_res.stats
+    self.assertIsNotNone(disabled_stats)
+    self.assertEqual(disabled_stats.errors, 0)
+    self.assertEqual(disabled_stats.warnings, 1)
+    self.assertEqual(disabled_stats.info, 0)
+
+    soft_res = self._personal_lint(
+        mixed, style_as_info=True, include_stats=True
+    )
+    soft_stats = soft_res.stats
+    self.assertIsNotNone(soft_stats)
+    self.assertEqual(soft_stats.errors, 0)
+    self.assertEqual(soft_stats.warnings, 0)
+    self.assertEqual(soft_stats.info, 2)
+
+  def test_cli_main_ergonomic_flags_and_exit_code_2_errors(self):
+    with tempfile.TemporaryDirectory() as tmp_dir:
+      doc_path = os.path.join(tmp_dir, 'sample.md')
+      with open(doc_path, 'w', encoding='utf-8') as file_obj:
+        file_obj.write('Line — dash and `HTTP 403`.\n')
+      glossary_path = os.path.join(tmp_dir, 'glossary.txt')
+      with open(glossary_path, 'w', encoding='utf-8') as file_obj:
+        file_obj.write('AcmeTool\n')
+
+      base_args = [
+          '--no-vale',
+          f'--overlay={tmp_dir}',
+          doc_path,
+      ]
+      for label, extra_args, want_rc in (
+          ('disable-all', ['--disable=em-dash,backticked-prose'], 0),
+          ('style-as-info', ['--style-as-info', '--strict'], 0),
+          ('glossary-file', [f'--glossary={glossary_path}', '--baseline=2'], 0),
+          ('bad-baseline', ['--baseline=-1'], 2),
+          ('empty-disable', ['--disable='], 2),
+          ('missing-glossary', [f'--glossary={tmp_dir}/missing.txt'], 2),
+      ):
+        with self.subTest(case=label):
+          out_buf = io.StringIO()
+          err_buf = io.StringIO()
+          with mock.patch.object(sys, 'stdout', out_buf):
+            with mock.patch.object(sys, 'stderr', err_buf):
+              rc = lint_prose.main([*extra_args, *base_args])
+          self.assertEqual(rc, want_rc, msg=f'stderr={err_buf.getvalue()!r}')
+
+
 if __name__ == '__main__':
   unittest.main()
