@@ -3059,11 +3059,6 @@ TODO")))))
 
 ;; (eglot)
 
-(unless (cashpw/machine-p 'personal-phone)
-  (if (executable-find "emacs-lsp-booster")
-      (use-package! eglot-booster :after eglot :config (eglot-booster-mode))
-    (display-warning 'doom "Cannot find 'emacs-lsp-booster' executable; skipping eglot-booster." :warning)))
-
 (defun cashpw/eglot-pause ()
   "Pause eglot; see `cashpw/eglot-unpause'."
   (interactive)

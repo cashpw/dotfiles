@@ -1951,29 +1951,6 @@ LSP client setup (Eglot) for code completion, diagnostics, and refactoring.
 ;; (eglot)
 #+end_src
 
-**** Packages
-
-***** =eglot-booster=
-
-#+begin_quote
-The [[https://github.com/blahgeek/emacs-lsp-booster][emacs-lsp-booster]] project provides a rust-based wrapper program which substantially speeds up emacs' interactions with lsp servers. This small package enables [[https://github.com/joaotavora/eglot][eglot]] to use it.
-
-[[github:jdtsmith/eglot-booster]]
-#+end_quote
-
-#+begin_src emacs-lisp :tangle packages-personal.el
-(package! eglot-booster
-  :recipe (:host github
-           :repo "jdtsmith/eglot-booster"))
-#+end_src
-
-#+begin_src emacs-lisp :tangle config-personal.el :results none
-(unless (cashpw/machine-p 'personal-phone)
-  (if (executable-find "emacs-lsp-booster")
-      (use-package! eglot-booster :after eglot :config (eglot-booster-mode))
-    (display-warning 'doom "Cannot find 'emacs-lsp-booster' executable; skipping eglot-booster." :warning)))
-#+end_src
-
 **** Helper functions
 
 #+begin_src emacs-lisp :tangle config-personal.el :results none

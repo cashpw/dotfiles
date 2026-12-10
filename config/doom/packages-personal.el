@@ -163,10 +163,6 @@
 
 (package! speed-type)
 
-(package! eglot-booster
-  :recipe (:host github
-           :repo "jdtsmith/eglot-booster"))
-
 (package! elisp-autofmt)
 
 (unpin! org)
