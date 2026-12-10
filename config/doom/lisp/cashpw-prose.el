@@ -95,10 +95,14 @@ Set to nil to invoke `cashpw-prose-lint-prose-program' directly via shebang."
 (defcustom cashpw-prose-harper-config
   '(:dialect "American"
     :diagnosticSeverity "hint"
-    :linters (:UseTitleCase :json-false))
+    :linters (:UseTitleCase :json-false
+              :UseEllipsisCharacter :json-false
+              :Dashes :json-false
+              :NumericRangeEnDash :json-false))
   "Default `:harper-ls' settings merged into `eglot-workspace-configuration'.
 Intentionally omits `:userDictPath' so Harper keeps its local untracked
-user dictionary (`~/.config/harper-ls/dictionary.txt')."
+user dictionary (`~/.config/harper-ls/dictionary.txt'), and disables
+Unicode punctuation replacements so plain ASCII authoring stays clean."
   :type 'plist
   :group 'cashpw-prose)
 
@@ -366,6 +370,18 @@ or table rows being concatenated into one sentence."
           (setq more nil)))
       found)))
 
+(defun cashpw-prose--leading-indent-span-p (beg end)
+  "Return non-nil when BEG..END is leading horizontal indentation on a line.
+Suppresses false `Spaces' diagnostics Harper emits on nested list indentation
+while keeping mid-line repeated-space diagnostics active."
+  (and (< beg end)
+       (save-excursion
+         (goto-char beg)
+         (and (= beg (line-beginning-position))
+              (<= end (line-end-position))
+              (string-match-p "\\`[ \t]+\\'"
+                              (buffer-substring-no-properties beg end))))))
+
 (defun cashpw-prose--suppress-harper-diag-p (diag)
   "Return non-nil when Harper LSP diagnostic plist DIAG should be suppressed.
 Must be called with the target buffer current."
@@ -379,6 +395,8 @@ Must be called with the target buffer current."
       (or (cashpw-prose--org-non-prose-at-p beg)
           (and (equal code "LongSentences")
                (cashpw-prose--list-or-table-span-p beg end))
+          (and (equal code "Spaces")
+               (cashpw-prose--leading-indent-span-p beg end))
           (and (equal code "SpellCheck")
                (cashpw-prose--code-identifier-at-p beg end))))))
 

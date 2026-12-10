@@ -295,11 +295,16 @@
   "Verify `:harper-ls' merges cleanly with nil, alist, plist, and function configs."
   (let ((cfg cashpw-prose-harper-config)
         (cashpw-prose--workspace-config-wrapper nil))
-    ;; Default config never injects `:userDictPath' and disables `UseTitleCase'.
+    ;; Default config never injects `:userDictPath' and disables title-case
+    ;; and Unicode punctuation rewrites.
     (should-not (plist-member cfg :userDictPath))
     (should (equal (plist-get cfg :dialect) "American"))
     (should (equal (plist-get cfg :diagnosticSeverity) "hint"))
-    (should (eq (plist-get (plist-get cfg :linters) :UseTitleCase) :json-false))
+    (let ((linters (plist-get cfg :linters)))
+      (should (eq (plist-get linters :UseTitleCase) :json-false))
+      (should (eq (plist-get linters :UseEllipsisCharacter) :json-false))
+      (should (eq (plist-get linters :Dashes) :json-false))
+      (should (eq (plist-get linters :NumericRangeEnDash) :json-false)))
     ;; Merging into nil yields an alist compatible with downstream `add-to-list'.
     (let* ((from-nil (cashpw-prose--merge-workspace-config nil cfg))
            (after-cc (cons '((:ccls . ((:clang . (:extraArgs ["-I/foo"]))))) from-nil))
@@ -518,6 +523,7 @@
             "\n"
             "Here are items:\n"
             "- First bullet point with several words and no period\n"
+            "  - Nested bullet point with leading spaces and  double spaces\n"
             "- Second bullet point with several more words and no period\n"
             "\n"
             "| HeadA | HeadB |\n"
@@ -567,6 +573,16 @@
            (tbl-end (save-excursion (goto-char (point-min)) (search-forward "Paragraph with") (match-beginning 0))))
       (should (cashpw-prose--suppress-harper-diag-p
                (cashpw-prose-test--make-lsp-diag "LongSentences" tbl-beg tbl-end))))
+    ;; `Spaces' on leading nested-bullet indentation is suppressed, while
+    ;; mid-line double spaces stay active.
+    (let* ((indent-beg (save-excursion (goto-char (point-min)) (search-forward "  - Nested") (match-beginning 0)))
+           (indent-end (+ indent-beg 2))
+           (mid-beg (save-excursion (goto-char (point-min)) (search-forward "and  double") (+ (match-beginning 0) 3)))
+           (mid-end (+ mid-beg 2)))
+      (should (cashpw-prose--suppress-harper-diag-p
+               (cashpw-prose-test--make-lsp-diag "Spaces" indent-beg indent-end)))
+      (should-not (cashpw-prose--suppress-harper-diag-p
+                   (cashpw-prose-test--make-lsp-diag "Spaces" mid-beg mid-end))))
     ;; `LongSentences' on a genuine ordinary Org paragraph stays active.
     (let* ((para-beg (save-excursion (goto-char (point-min)) (search-forward "This is a genuinely") (match-beginning 0)))
            (para-end (save-excursion (goto-char (point-min)) (search-forward "active.") (match-end 0))))
