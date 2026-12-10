@@ -2,7 +2,7 @@
 name: cashpw-doc-alternatives
 description: >-
   Aligns on 1-3 ranked candidate options upfront, then batch-drafts a Solution
-  Alternatives document following ~/.config/ai/doc-templates/alternatives.md
+  Alternatives document following ~/.config/ai/doc-templates/alternatives.org
   with a fresh critic pass against raw sources. Use when comparing candidate
   technical directions before a detailed design. Don't use for detailed design
   docs (cashpw-doc-design), doc reviews (cashpw-doc-review), or prose editing
@@ -19,15 +19,17 @@ check before human review.
 
 ## Template and guides
 
-Read `~/.config/ai/doc-templates/alternatives.md` and
+Read `~/.config/ai/doc-templates/alternatives.org` and
 `~/.config/ai/prompts/writing/docs.md` (plus
 `~/.config/ai/prompts/writing/non-technical.md` when approvers include PMs, EMs,
 or TPMs) via `read_file` before asking questions or drafting.
 
--   Treat the template as the canonical source for metadata, section structure,
-    comparison criteria, effort-range rules, and deferred-scope boundaries.
--   Follow the `>` blockquotes as instructions and omit them from the drafted
-    output.
+-   Treat the template as the canonical source for metadata, Org-mode syntax,
+    section structure, comparison criteria, effort-range rules, and
+    deferred-scope boundaries.
+-   Keep and tailor the template's `#+begin_quote` scope banner below the
+    metadata list in the drafted output, follow the `#+begin_comment` ...
+    `#+end_comment` blocks as instructions, and omit all comment blocks.
 
 ## Research, spikes, and collaboration
 
@@ -45,23 +47,23 @@ or TPMs) via `read_file` before asking questions or drafting.
         code afterward, and carry only verified seams and measurements into the
         draft.
 -   Batch-draft the complete document into
-    `<appDataDir>/brain/<conversation-id>/scratch/<slug>-draft.md` in one pass
+    `<appDataDir>/brain/<conversation-id>/scratch/<slug>-draft.org` in one pass
     once aligned (switch to section-by-section pacing only when the Human Lead
     explicitly requests it).
 -   Insert `[NEEDS HUMAN INPUT: ...]` whenever research cannot verify a system
     capability or quota limit instead of guessing.
--   Write to or modify the target Markdown file only after explicit Human Lead
+-   Write to or modify the target Org file only after explicit Human Lead
     approval, and remind the Human Lead to link the document from the project
-    hub (`README.md` or rich-text `Overview` tab) and root tracking issue.
+    hub (`README.org` or rich-text `Overview` tab) and root tracking issue.
 
 ## Execution steps
 
-1.  Read `~/.config/ai/doc-templates/alternatives.md` and
+1.  Read `~/.config/ai/doc-templates/alternatives.org` and
     `~/.config/ai/prompts/writing/docs.md` (plus
     `~/.config/ai/prompts/writing/non-technical.md` for leadership approvers)
     via `read_file` without modifying target files.
 2.  Ask only for missing initial context (skip items already provided inline):
-    -   Paths or links to the project hub (`README.md` or `Overview` tab) and
+    -   Paths or links to the project hub (`README.org` or `Overview` tab) and
         Problem statement.
     -   Target output path and root tracking issue.
     -   Candidate approaches in mind and specific research questions.
@@ -71,18 +73,19 @@ or TPMs) via `read_file` before asking questions or drafting.
     any minimalist or status quo baseline), differentiating criteria, and any
     throwaway spike worth running before drafting; wait for approval.
 5.  Batch-draft the full document to
-    `<appDataDir>/brain/<conversation-id>/scratch/<slug>-draft.md` in one pass
+    `<appDataDir>/brain/<conversation-id>/scratch/<slug>-draft.org` in one pass
     following the template and writing guide(s), marking unverified facts with
     `[NEEDS HUMAN INPUT: ...]`. Run `lint_prose --profile=human-doc` on the
     scratch draft and fix deterministic findings before dispatching the critic.
 6.  Dispatch one clean-session `Critic` subagent (`TypeName: "self"`,
     `Role: "Critic"`, `Model: "inherit"`) passing the draft, template, and
     writing guide(s) to verify claims against raw sources, enforce template
-    rules (including full-strength rejected alternatives and P50-P90 ranges),
-    and flag cross-section repetition qualitatively (output zero findings if
-    clean).
+    rules (including retaining the visible scope banner, keeping low-level
+    schemas and rollout mechanics deferred, full-strength rejected alternatives,
+    and P50-P90 ranges), and flag cross-section repetition qualitatively (output
+    zero findings if clean).
 7.  Patch real defects in the scratch draft, run `cashpw-edit`
     (`~/.config/ai/skills/cashpw-edit/SKILL.md`) with the loaded writing
     guide(s), and present the draft plus open `[NEEDS HUMAN INPUT: ...]` items
     for Human Lead review.
-8.  Write to the target Markdown file only on explicit approval.
+8.  Write to the target Org file only on explicit approval.

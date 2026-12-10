@@ -1,7 +1,7 @@
 # Writing for agents
 
 Use this guide for persistent repo rules, issue-tracker `Agent instructions`, AI
-working specs (`ai-spec.md`), and subagent or handoff briefs.
+working specs (`ai-spec.org`), and subagent or handoff briefs.
 
 ## Four agent artifact types
 
@@ -11,7 +11,7 @@ working specs (`ai-spec.md`), and subagent or handoff briefs.
 | :--- | :--- | :--- |
 | Persistent rules (`AGENTS.md`, `GEMINI.md`, rule files) | Every session (always-on; months) | Thin hub under 24 KB: scope, toolchain commands, cross-file traps (cause, failure, and rule), and conditional spoke links (no symbol catalogs or topic guides). |
 | Issue-tracker `Agent instructions` | Single-commit implementer | `<details><summary>Agent instructions</summary>` with observable `## Acceptance criteria` (`- [ ]`) and `## Invariants and boundaries`. |
-| AI working specs (`ai-spec.md`) | Orchestrators, task planners, and workers | AI-only banner, starting target floor, pinned contracts, concurrency and rollback invariants, canary gates, and 80/20 deferrals. |
+| AI working specs (`ai-spec.org`) | Orchestrators, task planners, and workers | Org-mode doc with AI-only quote banner, starting target floor, pinned contracts, concurrency and rollback invariants, canary gates, and 80/20 deferrals. |
 | Subagent and handoff briefs | Leaf subagent or next session (`scratch/state.md`) | Pointer-based brief (no pasted files): write scope, `scratch/` paths, verified vs. inferred state, dead ends, and `<= 5` line status reply. |
 
 <!-- mdformat on -->
@@ -92,13 +92,16 @@ caller discovery and private mechanics open.
 ## Citations and channel fences
 
 -   Verify file paths and symbols at `HEAD` before citing them:
-    -   Wrap linked symbols with backticks inside brackets
+    -   In Org docs (`ai-spec.org`), use Org links with verbatim labels
+        (`[[path/file.h#Symbol][=Symbol=]]`).
+    -   In Markdown agent files (`AGENTS.md`, issue tracker, briefs), wrap
+        linked symbols with backticks inside brackets
         (``[`Symbol`](path/file.h#Symbol)``).
--   Keep citations one-way: `ai-spec.md` may link human design docs
-    (`design.md`), never vice versa (the sole allowed inbound link lives under a
-    bottom `## For agents` heading in the project hub `README.md`).
+-   Keep citations one-way: `ai-spec.org` may link human design docs
+    (`design.org`), never vice versa (the sole allowed inbound link lives under
+    a bottom `* For agents` heading in the project hub `README.org`).
 -   Keep agent prose out of human surfaces:
-    -   Leave `ai-spec.md`, draft scratch docs, internal task IDs (`T1`, `W1`),
+    -   Leave `ai-spec.org`, draft scratch docs, internal task IDs (`T1`, `W1`),
         and prompt mechanics out of human docs, PRs, team chat, status updates,
         and top-level issue text.
 

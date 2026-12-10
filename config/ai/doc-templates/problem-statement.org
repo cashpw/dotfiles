@@ -1,0 +1,87 @@
+#+title: [Project name]: Problem statement
+#+author: @author
+
+#+begin_comment
+Keep this document brief enough to scan in a single sitting. Focus on the
+problem and required outcomes, not technical solutions. Keep and tailor the
+Scope quote banner below the metadata list in the finished file (linking any
+sibling docs that exist and phrasing unlinked ones so the wording works before
+and after linking), treat the comment blocks below as starting prompts rather
+than a checklist, and delete all comment blocks as you write.
+#+end_comment
+
+- Approvers: @approver-1, @approver-2
+- Impacted partner teams: [Team names, or "None"]
+- Status: =draft= | =review= | =current= | =needs update= | =obsolete=
+- Project hub: [[file:README.org][README.org]] /(omit if standalone; link all active project docs from the hub)/
+- Tracking issue: =<issue-id>= /(link this doc in the root issue description so all project docs are discoverable in one place)/
+- Last updated: YYYY-MM-DD
+
+#+begin_quote
+Scope: This document defines the problem, non-scope, stakes, and measurable
+success criteria only. It intentionally omits candidate solutions,
+architecture, and schedules, which belong in separate Alternatives, Design,
+and Project plan documents.
+#+end_quote
+
+* Problem summary
+
+** Problem description
+
+#+begin_comment
+Describe what is broken, slow, or missing today without proposing a fix. Link
+to evidence showing how the problem appears in practice (bugs, postmortems,
+dashboards, or user research).
+#+end_comment
+
+** Out-of-scope problems
+
+#+begin_comment
+List adjacent problems, workflows, or systems this project will not solve.
+Save rejected technical designs for the Solution alternatives document.
+#+end_comment
+
+* Significance
+
+** Reach and cost of inaction
+
+#+begin_comment
+State who or what is hurt by this problem, how often it happens, and the cost
+of doing nothing (such as outages, on-call toil, lost revenue, or blocked
+OKRs).
+#+end_comment
+
+** Urgency and deadlines
+
+#+begin_comment
+Explain why we must solve this now rather than later. Note any hard deadlines,
+upcoming traffic growth, deprecations, or blocked partner teams.
+#+end_comment
+
+* Solution requirements
+
+** Definition of done
+
+#+begin_comment
+State the measurable exit criteria that prove the problem is solved (such as
+moving a metric from baseline X to target Y, or delivering verifiable
+capability Z). Link to the dashboard or query that measures baseline X today;
+if baseline X is not yet instrumented, note that Milestone 1 of the Project
+plan must establish it before locking target Y.
+#+end_comment
+
+** Essential solution qualities
+
+#+begin_comment
+List the external properties that separate an acceptable solution from an
+unacceptable one (such as caller ergonomics, backwards compatibility, or
+zero-downtime rollout), without prescribing internal code or infrastructure.
+#+end_comment
+
+** Constraints and invariants
+
+#+begin_comment
+List the hard limits any solution must obey (such as SLO targets, hardware or
+QPS quotas, privacy and data-retention rules, or partner team capacity). If
+existing limits do not change, state that in a single sentence.
+#+end_comment

@@ -3,9 +3,10 @@ name: cashpw-doc-design
 description: >-
   Aligns on direction and architectural touchpoints upfront, then batch-drafts
   a self-contained Senior/Staff-grade Design document following
-  ~/.config/ai/doc-templates/design.md with a fresh critic pass against raw
+  ~/.config/ai/doc-templates/design.org with a fresh critic pass against raw
   sources. Use when authoring a human design doc. Don't use for AI working specs
-  (ai-spec.md), doc reviews (cashpw-doc-review), or prose editing (cashpw-edit).
+  (ai-spec.org), doc reviews (cashpw-doc-review), or prose editing
+  (cashpw-edit).
 ---
 
 # Design document drafting
@@ -15,20 +16,22 @@ so a cold engineer or tech lead can evaluate architectural soundness, ownership,
 data flow, reuse, trade-offs, failure modes, and rollout safety. Align on
 direction and touchpoints upfront in chat, batch-draft the full document to
 `scratch/` in one pass, and run a clean-session source check before human
-review. Keep internal AI working specs in a separate `ai-spec.md`, never here.
+review. Keep internal AI working specs in a separate `ai-spec.org`, never here.
 
 ## Template and guides
 
-Read `~/.config/ai/doc-templates/design.md` and
+Read `~/.config/ai/doc-templates/design.org` and
 `~/.config/ai/prompts/writing/docs.md` via `read_file` before asking questions
 or drafting.
 
--   Treat `design.md` and `writing/docs.md` as the canonical sources for
-    metadata, document outline, high-to-low detail ordering, big-picture reuse
-    granularity, one-way `ai-spec.md` citations, and the `T1`-`T8` touchpoint
-    checklist.
--   Delete all `>` prompt blockquotes and the removable touchpoint checklist
-    block from the drafted output before sharing.
+-   Treat `design.org` and `writing/docs.md` as the canonical sources for
+    metadata, Org-mode syntax, document outline, high-to-low detail ordering,
+    big-picture reuse granularity, one-way `ai-spec.org` citations, and the
+    `T1`-`T8` touchpoint checklist.
+-   Keep and tailor the template's `#+begin_quote` scope banner below the
+    metadata list in the drafted output, and delete all `#+begin_comment` ...
+    `#+end_comment` instruction blocks and the removable touchpoint checklist
+    block before sharing.
 
 ## Research, touchpoint triage, and collaboration
 
@@ -52,24 +55,24 @@ or drafting.
         workspace, discard its code afterward, and update the triage record with
         verified seams, constraints, and measurements before drafting.
 -   Batch-draft the complete document into
-    `<appDataDir>/brain/<conversation-id>/scratch/<slug>-draft.md` in one pass
+    `<appDataDir>/brain/<conversation-id>/scratch/<slug>-draft.org` in one pass
     once aligned (switch to section-by-section pacing only when the Human Lead
     explicitly requests it for an unusually contested document).
 -   Insert `[NEEDS HUMAN INPUT: ...]` wherever research cannot verify a
     behavior, quota, or subjective choice instead of guessing, and use the
     template's `[UNVERIFIED: ...]` tag for intentionally deferred triggered
     measurements.
--   Write to or modify the target Markdown file only after explicit Human Lead
+-   Write to or modify the target Org file only after explicit Human Lead
     approval, and remind the Human Lead to link it from the project hub
-    (`README.md` or rich-text `Overview` tab) and root tracking issue.
+    (`README.org` or rich-text `Overview` tab) and root tracking issue.
 
 ## Execution steps
 
-1.  Read `~/.config/ai/doc-templates/design.md` and
+1.  Read `~/.config/ai/doc-templates/design.org` and
     `~/.config/ai/prompts/writing/docs.md` via `read_file` without modifying
     target files.
 2.  Ask only for missing initial context (skip items already provided inline):
-    -   Paths or links to the project hub (`README.md` or rich-text `Overview`
+    -   Paths or links to the project hub (`README.org` or rich-text `Overview`
         tab), Problem statement, and Solution alternatives.
     -   Target output file path and root tracking issue.
     -   Specific technical questions or suspected risks to inspect first.
@@ -83,22 +86,23 @@ or drafting.
     architecture), big-picture reuse candidates, and the `T1`-`T8` touchpoint
     triage; wait for Human Lead approval before running any spike or drafting.
 5.  Batch-draft the complete document into
-    `<appDataDir>/brain/<conversation-id>/scratch/<slug>-draft.md` in one pass
-    following `design.md` and `writing/docs.md`, stripping prompt blockquotes
-    and the touchpoint checklist block, and marking unverified items with
-    `[NEEDS HUMAN INPUT: ...]` or `[UNVERIFIED: ...]`. Run
+    `<appDataDir>/brain/<conversation-id>/scratch/<slug>-draft.org` in one pass
+    following `design.org` and `writing/docs.md`, stripping `#+begin_comment`
+    instruction blocks and the touchpoint checklist block, and marking
+    unverified items with `[NEEDS HUMAN INPUT: ...]` or `[UNVERIFIED: ...]`. Run
     `lint_prose --profile=human-doc` on the scratch draft and fix deterministic
     findings before dispatching the critic.
 6.  Dispatch one clean-session `Critic` subagent (`TypeName: "self"`,
-    `Role: "Critic"`, `Model: "inherit"`) passing `scratch/<slug>-draft.md`,
-    `scratch/<slug>-triage.md`, `design.md`, and `writing/docs.md` to verify
-    claims against raw sources, audit `T1`-`T8` independently for silent
-    omissions or unverified skip adjectives, challenge speculative scope or
-    overly granular helper inventories, and flag cross-section repetition
-    qualitatively (output zero findings if clean).
+    `Role: "Critic"`, `Model: "inherit"`) passing `scratch/<slug>-draft.org`,
+    `scratch/<slug>-triage.md`, `design.org`, and `writing/docs.md` to verify
+    claims against raw sources, confirm the visible scope banner is retained and
+    milestone schedules or task lists stay out of the design doc, audit
+    `T1`-`T8` independently for silent omissions or unverified skip adjectives,
+    challenge speculative scope or overly granular helper inventories, and flag
+    cross-section repetition qualitatively (output zero findings if clean).
 7.  Patch real defects in the scratch draft, run `cashpw-edit`
     (`~/.config/ai/skills/cashpw-edit/SKILL.md`) with
     `~/.config/ai/prompts/writing/docs.md`, and present the draft plus open
     `[NEEDS HUMAN INPUT: ...]` and deferred `[UNVERIFIED: ...]` items for Human
     Lead review.
-8.  Write to the target Markdown file only on explicit approval.
+8.  Write to the target Org file only on explicit approval.

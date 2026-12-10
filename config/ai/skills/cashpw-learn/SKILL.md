@@ -81,7 +81,8 @@ Spawn 2 parallel `Reader` subagents (`TypeName: "self"`, `Role: "Reader"`,
     -   Follow linked internal docs, issue tickets, pull requests or change
         histories, prior RFCs, and shared design docs.
     -   Check author and package history in version control for related docs
-        (`retrospective.md`, `alternatives.md`, ownership files).
+        (`retrospective.org`, `alternatives.org`, neighboring `.md` docs,
+        ownership files).
 -   Subagent B (codebase contract and reality auditor):
     -   Search the repository for live contracts: schema or proto definitions,
         RPC or API signatures, and build configuration files.

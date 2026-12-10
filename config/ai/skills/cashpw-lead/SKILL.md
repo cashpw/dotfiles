@@ -156,7 +156,7 @@ Send pointer-based prompts (rather than pasted file dumps) containing:
 
 1.  Task question or slice goal.
 2.  `scratch/goal.md` and `scratch/state.md` pointers (plus relevant
-    `scratch/notes-*.md` links and `ai-spec.md` or `design.md` when reconciling
+    `scratch/notes-*.md` links and `ai-spec.org` or `design.org` when reconciling
     project specs).
 3.  Seed inputs and scope boundaries:
     -   Target files anchored to symbol names or headings instead of line
@@ -166,7 +166,7 @@ Send pointer-based prompts (rather than pasted file dumps) containing:
     -   Prompt guides under `~/.config/ai/prompts/`: `prompts.md`, `reviews.md`,
         `writing/docs.md`, and `writing/for-agents.md` (pass `programming.md` or
         `writing_style.md` only where `rules/` are absent).
-    -   AI spec template at `~/.config/ai/doc-templates/ai-spec.md` when
+    -   AI spec template at `~/.config/ai/doc-templates/ai-spec.org` when
         authoring AI working specs.
     -   Pre-code budget for Tier 2+ code: have `Author` log a brief pre-code
         budget at the top of its `scratch/` report before editing covering core
@@ -345,7 +345,7 @@ passing only the task contract, `scratch/goal.md` constraints,
 -   Follow `~/.config/ai/prompts/writing/docs.md` for scope checks before
     drafting and reviews by a cold reader, and run `cashpw-edit`
     (`~/.config/ai/skills/cashpw-edit/SKILL.md`) for bounded cold editing passes
-    (skip on `ai-spec.md`).
+    (skip on `ai-spec.org`).
 
 ### 6. Verification and loop caps
 

@@ -17,9 +17,9 @@ chat pings.
     -   Replace code classes, structs, fields, schemas, and filenames with plain
         domain roles (*"the offline routing fallback"*, *"the billing
         checker"*).
-    -   Backtick only a user-visible flag or exact error string when a human
-        must recognize or type that literal token (`DEADLINE_EXCEEDED`).
-    -   Leave environments, status numbers, and products unbackticked.
+    -   Mark as inline code only a user-visible flag or exact error string when
+        a human must recognize or type that literal token (`DEADLINE_EXCEEDED`).
+    -   Leave environments, status numbers, and products unformatted.
 -   Quantify delivery and rollout clearly:
     -   Give schedule estimates as P50-P90 bounds.
     -   Distinguish "code complete" (checked in) from "rolled out" (serving live
@@ -45,7 +45,7 @@ meetings gets the ask, status, metrics, and trade-offs in under 60 seconds.
     -   Cover Metric or milestone, Target, Current, and Delta vs. target (or
         categorical Status values `ON TRACK`, `AT RISK`, `BLOCKED`).
     -   State units once in column headers, right-align numbers, and leave
-        metric values unbackticked.
+        metric values unformatted.
     -   Use pinned header rows and subtle status highlighting when rendering in
         rich-text docs.
 -   Compare choices in a 2D options table across Option, Schedule impact, Risk,
@@ -56,8 +56,8 @@ meetings gets the ask, status, metrics, and trade-offs in under 60 seconds.
 
 -   Keep lists and status updates flat, and leave decorative emojis out of
     headings.
--   Leave raw HTML tags (including `<details>`) and `[^id]` footnotes out of
-    rich-text doc drafts.
+-   Leave raw HTML tags (including `<details>`) and footnotes (`[fn:id]` or
+    `[^id]`) out of rich-text doc drafts.
 -   Keep decisive numbers inline, and move supporting links, deep dives, or
     agent details to a bottom section or a separate rich-text doc or tab (one
     topic per block).

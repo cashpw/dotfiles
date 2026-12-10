@@ -80,33 +80,42 @@ Evidence, candor, and labels:
     grammatical and clear if the link or aside vanishes.
 -   Keep punctuation and visuals minimal:
     -   Omit `U+2014` em-dashes and hyphenate ranges (8.8-15.8).
+    -   Omit trailing periods on bullet and numbered list items unless the item
+        already contains a sentence-ending period (for example: `- Foo`, not
+        `- Foo.`; `- Foo. Bar.`, not `- Foo. Bar`).
     -   Omit diagrams unless asked (ask first in interactive sessions, and leave
         them out in headless runs).
 
-## Backticks, links, and audience fences
+## Inline code, links, and audience fences
+
+Use Org `=verbatim=` (in `.org` docs) or Markdown backticks (in `.md`, issues,
+PRs, and chat) sparingly according to the audience:
 
 Audience fences:
 
 -   For non-technical prose, leadership prose, and issue prose above
-    `<details>`, use plain roles and zero internal code names, backticking only
-    literal flags or errors humans match (`DEADLINE_EXCEEDED`).
+    `<details>`, use plain roles and zero internal code names, marking only
+    literal flags or errors humans match (`DEADLINE_EXCEEDED`). Single-commit
+    engineering task issues may include at most one disambiguating public flag
+    or contract name above `<details>` when plain English would stay ambiguous.
 -   For engineering prose (docs, PRs, reviews, peer chat), lead with plain
-    roles, backtick only copy-paste tokens, pairwise disambiguation, or 1-2
-    boundary anchors, and move 3+ names to a table or `<details>`.
+    roles, mark only copy-paste tokens, pairwise disambiguation, or 1-2 boundary
+    anchors, and move 3+ names to a table or `<details>`.
 -   For agent specs, briefs, and symbol tables, pin exact public contracts and
-    anchor links by symbol or heading with backticks inside brackets
-    (``[`Symbol`](...)``).
+    anchor links by symbol or heading (`[[url][=Symbol=]]` in Org `ai-spec.org`;
+    ``[`Symbol`](...)`` in Markdown).
 
 Links, tokens, and surface guides:
 
 -   Leave systems (Postgres, Envoy), environments (prod, staging, canary, dev),
     status codes (HTTP 403, P50), commit titles, issue summaries, and issue or
-    PR links, @user handles, or raw URLs unbackticked:
-    -   Link repo paths by symbol or heading instead of bare line numbers (or
-        use pinned commit links for snapshots).
+    PR links, @user handles, or raw URLs unformatted:
+    -   Link repo paths by symbol, Markdown heading (`#<heading>`), or Org
+        in-file anchor instead of bare line numbers (or use pinned commit links
+        for snapshots).
     -   Escape raw angle brackets and underscores in Markdown.
-    -   Backtick local paths (`/tmp/...`).
--   Keep `ai-spec.md` out of human surfaces.
+    -   Mark local paths (`/tmp/...`) as inline code.
+-   Keep `ai-spec.org` out of human surfaces.
 -   Fold deep-dive details per surface guide, keeping one topic per block.
 -   Load surface guides from `~/.config/ai/prompts/` (interactive) or staged
     `config/prompts/` / a local overlay.

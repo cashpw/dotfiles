@@ -1,0 +1,125 @@
+#+title: [Project name]: Solution alternatives
+#+author: @author
+
+#+begin_comment
+Keep this document concise and scannable in one sitting. Use it to align
+stakeholders on a high-level technical direction before writing a detailed
+Design document. Because readers rarely click through a chain of prior
+documents, make this document self-contained: briefly summarize the problem
+upfront, highlight any requirements that changed since the Problem statement,
+and compare high-level system boundaries rather than low-level code schemas.
+Keep and tailor the Scope quote banner below the metadata list in the finished
+file (linking existing sibling docs in place and phrasing unlinked ones so the
+wording works before and after linking), and delete all comment blocks as you
+write.
+#+end_comment
+
+- Approvers: @approver-1, @approver-2
+- Impacted partner teams: [Team names, or "None"]
+- Status: =draft= | =review= | =current= | =needs update= | =obsolete=
+- Project hub: [[file:README.org][README.org]] /(omit if standalone; link all active project docs from the hub)/
+- Tracking issue: =<issue-id>= /(link this doc in the root issue description so all project docs are discoverable in one place)/
+- Last updated: YYYY-MM-DD
+
+#+begin_quote
+Scope: This document compares candidate high-level directions to align on an
+approach before detailed design. It is not a Design document or Project plan;
+low-level schemas, APIs, rollout mechanics, and implementation schedules belong
+in separate Design and Project plan documents.
+#+end_quote
+
+* Context and requirements
+
+** Problem summary
+
+#+begin_comment
+Summarize what is broken, slow, or missing today, why it matters, and the
+required outcome in a short paragraph, then link to the Problem statement.
+#+end_comment
+
+For full background and problem details, see the
+[[link-to-problem-statement][Problem statement]].
+
+** Solution requirements and updates
+
+#+begin_comment
+List the key criteria and hard limits (Definition of done, SLO targets, QPS or
+hardware quotas, and privacy rules) that differentiate the candidate options
+below. Explicitly call out any requirements or constraints added, modified, or
+removed since the Problem statement.
+#+end_comment
+
+* Comparison
+
+#+begin_comment
+Compare the candidate approaches across the differentiating criteria from the
+Solution requirements and updates section, steady-state resource cost,
+engineering effort (P50-P90), and cross-team coupling. Include a minimalist or
+extend-existing option and "Status quo / Do nothing" (or a non-engineering
+workaround) when relevant, and omit rows where all options perform identically.
+#+end_comment
+
+| Criterion / requirement            | (Recommended) [Approach name]        | [Alternative name]                   | [Alternative name / Status quo]      |
+|------------------------------------+--------------------------------------+--------------------------------------+--------------------------------------|
+| [Key requirement 1]                | <How it meets/misses>                | <How it meets/misses>                | <How it meets/misses>                |
+| [Key constraint / SLO]             | <Impact>                             | <Impact>                             | <Impact>                             |
+| Steady-state resource / quota cost | <Compute, storage, or quota impact>  | <Compute, storage, or quota impact>  | <Compute, storage, or quota impact>  |
+| Partner team coupling              | <None / Low / High>                  | <None / Low / High>                  | <None / Low / High>                  |
+| Estimated effort (P50-P90)         | <e.g., 3w - 5w>                      | <e.g., 6w - 10w>                     | <e.g., 0w (or ongoing toil)>         |
+
+* Recommended solution: [Descriptive approach name]
+
+** High-level approach
+
+#+begin_comment
+Describe the high-level architecture, component boundaries, and data flow in
+1-2 short paragraphs of plain prose (omit diagrams by default; ask the reader
+first with a single-sentence reason only if a diagram materially clarifies
+complex boundaries). Include any prototype results, benchmark numbers, or
+throwaway spikes specific to this option (or refer to the Shared empirical
+findings and prototypes section if shared across options).
+#+end_comment
+
+** Why we recommend this solution
+
+#+begin_comment
+Explain why this approach beats the options in Rejected alternatives, how it
+meets the requirements in Solution requirements and updates, and the primary
+trade-offs or risks we accept by choosing it.
+#+end_comment
+
+* Rejected alternatives
+
+** [Descriptive alternative name, e.g., Extend existing system X]
+
+#+begin_comment
+Present the strongest version of this alternative at the same level of detail
+as the recommended solution. Summarize its pros, cons, and prototype or
+capacity findings against Solution requirements and updates, and state the
+specific dealbreaker or trade-off that ruled it out.
+#+end_comment
+
+** [Descriptive alternative name]
+
+#+begin_comment
+Describe how this approach works, its empirical trade-offs, and why it was
+rejected in favor of the Recommended solution.
+#+end_comment
+
+* Shared findings and deferred scope
+
+** Shared empirical findings and prototypes
+
+#+begin_comment
+Detail any baseline measurements, system investigations, capacity math, or
+throwaway prototypes that apply to more than one option above. Delete this
+subsection if all evidence is specific to individual options.
+#+end_comment
+
+** Questions deferred to the design document
+
+#+begin_comment
+List lower-level implementation questions (such as exact API or RPC field
+names, retry tuning, or rollout steps) that do not affect which high-level
+approach wins and will be resolved in the Design document.
+#+end_comment

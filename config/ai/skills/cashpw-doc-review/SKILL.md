@@ -22,15 +22,16 @@ of inventing filler nits.
 1.  Ask the Human Lead for the path or content of the document to review (skip
     if already provided inline).
 2.  Match the document to its template under `~/.config/ai/doc-templates/`
-    (`problem-statement.md`, `alternatives.md`, `design.md`, `project-plan.md`,
-    `retrospective.md`, or `ai-spec.md`) and read it via `read_file` alongside
-    `~/.config/ai/prompts/writing_style.md` and the matching audience guide:
+    (`problem-statement.org`, `alternatives.org`, `design.org`,
+    `project-plan.org`, `retrospective.org`, or `ai-spec.org`) and read it via
+    `read_file` alongside `~/.config/ai/prompts/writing_style.md` and the
+    matching audience guide:
     -   Human docs: `~/.config/ai/prompts/writing/docs.md`
-    -   `project-plan.md`, `retrospective.md`, or leadership approvers:
+    -   `project-plan.org`, `retrospective.org`, or leadership approvers:
         `~/.config/ai/prompts/writing/non-technical.md`
-    -   `ai-spec.md`: `~/.config/ai/prompts/writing/for-agents.md`
+    -   `ai-spec.org`: `~/.config/ai/prompts/writing/for-agents.md`
 
-    For human docs (skip on `ai-spec.md`), run
+    For human docs (skip on `ai-spec.org`), run
     `lint_prose --profile=human-doc --style-as-info` (passing `--syntax=org` or
     `--stdin-filename=<name>.org` when piping inline Org content over stdin) to
     surface deterministic leaks, broken syntax, and advisory style notes
@@ -59,7 +60,7 @@ of inventing filler nits.
     guidelines:
     -   Recommend `cashpw-edit` (`~/.config/ai/skills/cashpw-edit/SKILL.md`)
         after content gaps close only for complete human docs with recurring
-        prose issues (skip on `ai-spec.md`).
+        prose issues (skip on `ai-spec.org`).
 
 ## Review perspectives
 
@@ -79,9 +80,9 @@ from its text and links alone, evaluating prose and audience altitude against
     without forcing readers through linked chains.
 -   Audit qualitatively for cross-section repetition (restated rationale,
     repeated caveats, or duplicated tables), walls of bullets with bold labels,
-    and audience-fence leaks (human docs must never link `ai-spec.md`, which
-    belongs only under a bottom `## For agents` heading in the project hub
-    `README.md`).
+    and audience-fence leaks (human docs must never link `ai-spec.org`, which
+    belongs only under a bottom `* For agents` heading in the project hub
+    `README.org`).
 
 ### 2. Heilmeier soundness, proportionality, and reuse
 
@@ -107,7 +108,7 @@ Apply a proportionality and reuse-first check alongside those five questions:
 -   Flag speculative features, unrequested flags or runtime tuning knobs,
     strawman alternatives, and empty or superficial reuse discussions (and in
     human design docs, flag overly granular helper-by-helper reuse inventories
-    that belong in `ai-spec.md`).
+    that belong in `ai-spec.org`).
 -   Flag both premature unification (caller-specific flag forks across divergent
     callers) and overdue unification (duplicating shared logic that evolves
     together).
@@ -115,14 +116,20 @@ Apply a proportionality and reuse-first check alongside those five questions:
 ### 3. Template alignment and stage-specific readiness
 
 Evaluate the document directly against the matched template in
-`~/.config/ai/doc-templates/<template>.md` as the canonical source of truth for
-required sections, status metadata, content rules, and removed prompt
-blockquotes, plus these adversarial stage gates:
+`~/.config/ai/doc-templates/<template>.org` as the canonical source of truth for
+required sections, status metadata, content rules, and removed `#+begin_comment`
+instruction blocks, plus these adversarial stage gates:
 
+-   Confirm the template's retained `#+begin_quote` scope banner is present
+    below the metadata list (plus the top `Audience:` banner on `ai-spec.org`)
+    and accurately states what the doc covers and defers, flagging content that
+    bleeds past its declared stage (such as solution proposals in a Problem
+    statement, detailed wire schemas in Solution alternatives, milestone
+    schedules in a Design document, or per-change task lists in a Project plan).
 -   Confirm multi-change human docs carry a project hub reference (or live as
-    sibling tabs under a rich-text `Overview` tab with `ai-spec.md` in a
+    sibling tabs under a rich-text `Overview` tab with `ai-spec.org` in a
     separate document).
--   For `design.md`, verify detail subsections flow naturally from high-level
+-   For `design.org`, verify detail subsections flow naturally from high-level
     concepts down to low-level specifics without forcing readers to jump around,
     and run an independent `T1`-`T8` touchpoint audit against the proposed
     change rather than relying on the draft's own scope claims:
@@ -136,7 +143,7 @@ blockquotes, plus these adversarial stage gates:
         `[UNVERIFIED: measure via <command> before <milestone>]`, zero `"N/A"`
         placeholders remain, and the removable touchpoint checklist block is
         stripped.
--   For `ai-spec.md`, confirm it pins public contracts, ownership seams, and
+-   For `ai-spec.org`, confirm it pins public contracts, ownership seams, and
     non-obvious verification floors paired with open caller/target discovery per
     `writing/for-agents.md`, without prescribing private helper recipes or
     closed target lists.

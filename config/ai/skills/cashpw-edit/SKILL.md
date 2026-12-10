@@ -4,7 +4,7 @@ description: >-
   Runs staged content editing, copy editing, and prose simplification on
   human-facing writing while preserving voice and intent. Use when editing or
   tightening design docs, proposals, memos, blog posts, or notes. Don't use for
-  code, AI working specs (ai-spec.md), prompts or skills (use cashpw-prompt), or
+  code, AI working specs (ai-spec.org), prompts or skills (use cashpw-prompt), or
   template compliance reviews (use cashpw-doc-review).
 ---
 
@@ -12,7 +12,7 @@ description: >-
 
 Improve writing meant for human readers across any medium (for example: design
 docs, proposals, memos, blog posts, or notes). Skip this workflow for code or
-agent-only docs such as `ai-spec.md` (follow
+agent-only docs such as `ai-spec.org` (follow
 `~/.config/ai/prompts/writing/for-agents.md` instead).
 
 Run an inline check against the matching stage below instead of spawning
@@ -36,10 +36,12 @@ for user approval before overwriting an existing file on disk.
     voice and style findings stay `info` while safety and syntax findings stay
     at `error` severity; falling back to
     `python3 -S -B ~/.config/ai/lint_prose/lint_prose.py`) alongside available
-    formatters and mechanical checks (for example: `mdformat` or Markdown
-    linters), and fix deterministic findings before calling the cold copy
-    editor. Pass `-` to pipe prose snippets over standard input without writing
-    a temporary file.
+    formatters and mechanical checks (for example: Vale on Org docs, or
+    `mdformat` and Markdown linters on Markdown files), and fix deterministic
+    findings before calling the cold copy editor. Pass `-` (or omit file
+    arguments) to pipe prose snippets extracted from non-prose files (such as
+    `.cc` comments or docstrings) over standard input without writing a
+    temporary file.
 4.  Run copy editing in a fresh cold subagent (`TypeName: "self"`,
     `Model: "inherit"`), passing the draft, the Copy editing section below,
     `~/.config/ai/prompts/writing_style.md`, the matching audience guide, and

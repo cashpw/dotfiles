@@ -1,20 +1,20 @@
 # 1-2 pagers and human design documents
 
 Use this guide for 1-2 pagers and human design documents (for example: senior
-architecture reviews). Keep internal AI working specs (`ai-spec.md`) separate
-under `writing/for-agents.md`.
+architecture reviews), authored in Org mode (`.org`). Keep internal AI working
+specs (`ai-spec.org`) separate under `writing/for-agents.md`.
 
 ## Choose the smallest document
 
 -   Start every multi-change project (skip for single-change fixes) with a brief
-    `README.md` hub linking its active sub-docs instead of one monolith:
+    `README.org` hub linking its active sub-docs instead of one monolith:
     -   Include goal, status, tracking issue, links to active human sub-docs
         (problem statement, alternatives, design, project plan, retrospective),
-        and a bottom `## For agents` pointer to `ai-spec.md` so human design
-        docs never link `ai-spec.md`.
-    -   When collaborating in tabbed rich-text docs (outside Markdown repos),
-        map the hub to the opening `Overview` tab and each human sub-doc to a
-        sibling tab, keeping `ai-spec.md` in a separate document to preserve the
+        and a bottom `* For agents` pointer to `ai-spec.org` so human design
+        docs never link `ai-spec.org`.
+    -   When collaborating in tabbed rich-text docs (outside Org repos), map the
+        hub to the opening `Overview` tab and each human sub-doc to a sibling
+        tab, keeping `ai-spec.org` in a separate document to preserve the
         one-way citation fence.
 -   Design note or 1-2 pager: focused feature, finding, or single-component
     change that a reader can scan in one sitting.
@@ -22,27 +22,32 @@ under `writing/for-agents.md`.
 -   Full design doc: cross-team or multi-milestone architecture; split sprawling
     sub-problems into linked sub-documents or tabs when one doc grows hard to
     scan.
+-   Keep each template's 1-2 sentence `#+begin_quote` scope banner below the top
+    metadata list so reviewers see what the document decides and what it
+    intentionally defers before reading (link existing sibling docs in place and
+    avoid words like "future" or "follow-up" so the wording stays valid in Org
+    and rich-text docs before and after links are added).
 
 ## Plain roles before code symbols
 
-Roles and backtick discipline:
+Roles and inline-code (`=verbatim=`) discipline:
 
 -   Frame human docs around roles, boundaries, and failure modes so an engineer
     on an adjacent team follows the causal chain quickly without package names.
 -   Re-read overviews skipping code identifiers; if the logic breaks, rewrite in
     plain words first.
--   Backtick a code symbol only for three reasons:
-    -   Copy-paste tokens (for example: `--enable_retry_jitter`).
-    -   Pairwise disambiguation (for example: `RouteCacheOptions` vs.
-        `CacheOptions`).
+-   Wrap a code symbol in Org verbatim (`=symbol=`) only for three reasons:
+    -   Copy-paste tokens (for example: `=--enable_retry_jitter=`).
+    -   Pairwise disambiguation (for example: `=RouteCacheOptions=` vs.
+        `=CacheOptions=`).
     -   One or two primary public boundaries after plain prose.
--   Keep prose free of backtick chains; move three or more symbol names to a
+-   Keep prose free of inline-code chains; move three or more symbol names to a
     table or appendix.
 
 Scope and common traps:
 
 -   Move file lists, private helpers, build wiring, and routine tests to an
-    appendix, task tickets, or `ai-spec.md`.
+    appendix, task tickets, or `ai-spec.org`.
 -   Avoid four common traps:
     -   Narrating files in the order you discovered them (open with the verdict
         instead).
@@ -53,32 +58,32 @@ Scope and common traps:
 
 ### Example: plain roles with one public boundary
 
-Bad (backtick soup):
+Bad (inline-code soup):
 
-```markdown
-`RemoteMultiplexer` in `remote/multiplexer.go` splits `core.Multiplexer`,
-`RemoteSessionMultiplexer`, and `WithSessionContext` across `core/BUILD` and
-`cli/BUILD`, pulling `internal_rpc` into `cli:local-runner`.
+```org
+=RemoteMultiplexer= in =remote/multiplexer.go= splits =core.Multiplexer=,
+=RemoteSessionMultiplexer=, and =WithSessionContext= across =core/BUILD= and
+=cli/BUILD=, pulling =internal_rpc= into =cli:local-runner=.
 ```
 
 Bad (over-redacted, unclear which seam survives):
 
-```markdown
+```org
 The remote backend splits three interfaces across core, pulling internal RPC
 deps into the local binary.
 ```
 
 Good:
 
-```markdown
-The remote backend implements three multiplexer interfaces[^multiplexer-ifaces]
-today, leaking internal RPC dependencies into core. Unifying behind
-`core.Multiplexer` lets the open-source runner swap in the local terminal
-backend without internal RPC packages.
+```org
+The remote backend implements three multiplexer
+interfaces[fn:multiplexer-ifaces] today, leaking internal RPC dependencies into
+core. Unifying behind =core.Multiplexer= lets the open-source runner swap in the
+local terminal backend without internal RPC packages.
 
-[^multiplexer-ifaces]: Session lifecycle (`core.Multiplexer`), remote stream
-management (`RemoteSessionMultiplexer`), and session context binding
-(`WithSessionContext`).
+[fn:multiplexer-ifaces] Session lifecycle (=core.Multiplexer=), remote stream
+management (=RemoteSessionMultiplexer=), and session context binding
+(=WithSessionContext=).
 ```
 
 ## Common 1-2 pager shapes
@@ -103,16 +108,22 @@ Make each 1-2 pager self-contained and match one purpose:
 
 Headings, prose, lists, and wording:
 
--   Prefer H2 and H3 headings in 1-2 pagers and custom sections:
-    -   When a section needs H4+ headings, flatten it, convert repeated
-        sub-items into a 2D table, or split sub-problems into linked 1-pagers.
+-   Use unnumbered Org headings (`*`, `**`, `***`) with `#+title:` and
+    `#+author:` keywords at the top (Org export numbers headings automatically),
+    preferring level-1 (`*`) and level-2 (`**`) headings in 1-2 pagers and
+    custom sections:
+    -   When a section needs level-4+ (`****`) headings, flatten it, convert
+        repeated sub-items into a 2D Org table, or split sub-problems into
+        linked 1-pagers.
 -   Match structure to the relationship between ideas:
     -   Write short connected prose paragraphs for causal reasoning (because,
         but, trade-offs).
-    -   Use a 2D table for compact metric comparisons or multi-attribute
-        trade-offs, pushing bulk datasets to an appendix.
-    -   Use bulleted or numbered lists for parallel items, steps, or checklists,
-        keeping nested lists to at most two levels with scannable parents.
+    -   Use a 2D Org table (`| ... |` with a `|---+---|` header rule) for
+        compact metric comparisons or multi-attribute trade-offs, pushing bulk
+        datasets to an appendix.
+    -   Use bulleted (`-`) or numbered (`1.`) lists for parallel items, steps,
+        or checklists, keeping nested lists to at most two levels with scannable
+        parents.
 -   Use lists instead of inline enumerations:
     -   Put three or more parallel items in a bulleted or numbered list instead
         of listing them after a colon or writing
@@ -126,26 +137,27 @@ Headings, prose, lists, and wording:
         shorthand phrases.
     -   Define domain terms or dichotomies before relying on them.
 
-Evidence, footnotes, and doc sync:
+Evidence, footnotes, and doc export:
 
 -   Place evidence at the right level of detail:
     -   State one or two decisive quantities and their measured baseline (for
         example: 412ms vs. 450ms SLO) right in the claim.
-    -   Link inline directly to the source for cited numbers, limits, and
-        measurements (or mark unmeasured baselines `[UNVERIFIED]`).
+    -   Link inline (`[[url][label]]`) directly to the source for cited numbers,
+        limits, and measurements (or mark unmeasured baselines `[UNVERIFIED]`).
     -   Put compact sets of related metrics in an immediate table with units
-        once in headers, right-aligned numbers, and zero metric backticks.
+        once in headers, right-aligned numbers, and zero inline-code markup on
+        metrics.
     -   Push bulk file manifests, corpus slices, and links pinned to line
         numbers to a bottom appendix.
--   Use unique `[^id]` footnotes selectively in Markdown-only docs for brief
-    definitions and scope caveats:
+-   Use unique `[fn:id]` footnotes selectively in Org docs for brief definitions
+    and scope caveats (omit them when drafting directly for rich-text docs):
     -   Keep each footnote to 1-3 sentences in a single paragraph with no nested
         blocks or lists.
     -   Limit footnotes to 1-2 per paragraph, omit them from table headers, and
         never bury core claims or primary links inside them.
--   When syncing Markdown to rich-text docs, keep backticks outside link labels
-    and leave blank lines between stacked metadata lines (for example:
-    `Author:`, `Status:`).
+-   When exporting Org docs to rich-text docs (for example via `ox-pandoc` or
+    Pandoc `.docx`), keep `=verbatim=` outside link labels, avoid raw HTML tags,
+    and keep stacked metadata items as a clean top list.
 
 Candor, attribution, and deep dives:
 
@@ -158,34 +170,35 @@ Candor, attribution, and deep dives:
         of candid attempts that did not work.
     -   In reference digests, keep a neutral summary separate from first-person
         thoughts.
--   Place human deep dives in a bottom appendix (Markdown docs) or a sibling tab
+-   Place human deep dives in a bottom appendix (Org docs) or a sibling tab
     (rich-text docs), one topic per block.
--   Keep agent specs (`ai-spec.md`) and agent-only details separate: link them
-    only under a bottom `## For agents` heading in the project hub `README.md`,
+-   Keep agent specs (`ai-spec.org`) and agent-only details separate: link them
+    only under a bottom `* For agents` heading in the project hub `README.org`,
     or place them in a separate rich-text document.
 
 ### Example: key numbers inline, bulk data in an appendix
 
 Bad (stat dump):
 
-```markdown
-Across 6 projects (#104, #105), `foo/design.md` (947L, 4,918w) hit 775 backticks
-(15.8/100w) while doc `1abc...` had 2 (0.1/100w).
+```org
+Across 6 projects (#104, #105), =foo/design.org= (947L, 4,918w) hit 775
+inline-code spans (15.8/100w) while doc =1abc...= had 2 (0.1/100w).
 ```
 
 Bad (hiding the key number in a footnote):
 
-```markdown
-AI design docs use more code tokens than human docs[^1].
+```org
+AI design docs use more code tokens than human docs[fn:1].
 ```
 
 Good:
 
-```markdown
-AI design docs average 8.8-15.8 backticks per 100 words compared with 0.0-2.3 in
-human team docs[^sample-scope]. See Appendix A for per-project counts and links.
+```org
+AI design docs average 8.8-15.8 inline-code spans per 100 words compared with
+0.0-2.3 in human team docs[fn:sample-scope]. See Appendix A for per-project
+counts and links.
 
-[^sample-scope]: Measured across 6 AI-drafted design docs and 8 human team docs
+[fn:sample-scope] Measured across 6 AI-drafted design docs and 8 human team docs
 audited in Q4.
 ```
 
@@ -193,15 +206,15 @@ audited in Q4.
 
 Bad:
 
-```markdown
-- **Latency overhead:** The extra hop adds 12ms at p99.
-- **Fail-open fallback:** If the cache times out, the reader queries the primary store.
-- **Clear ownership split:** Serving owns the cache fleet while storage owns the primary.
+```org
+- *Latency overhead:* The extra hop adds 12ms at p99.
+- *Fail-open fallback:* If the cache times out, the reader queries the primary store.
+- *Clear ownership split:* Serving owns the cache fleet while storage owns the primary.
 ```
 
 Good (plain bullet list):
 
-```markdown
+```org
 - Adding a cache hop costs 12ms at p99.
 - Cache timeouts fall back directly to the primary store.
 - Serving owns the cache fleet, and storage owns the primary.
@@ -209,7 +222,7 @@ Good (plain bullet list):
 
 Good (connected prose):
 
-```markdown
+```org
 Adding a cache hop costs 12ms at p99, and cache timeouts fall back directly to
 the primary store. Serving owns the cache fleet while storage owns the primary.
 ```
@@ -241,7 +254,7 @@ the primary store. Serving owns the cache fleet while storage owns the primary.
 
 Bad:
 
-```markdown
+```org
 - Migrate the config loader to read from disk and add retry backoff and emit
   timeout metrics.
 - Update the CLI parser to accept JSON input and validate schema versions.
@@ -253,7 +266,7 @@ Bad:
 
 Good:
 
-```markdown
+```org
 Runtime changes:
 
 - Read configs from disk with bounded retry backoff.
@@ -315,10 +328,10 @@ Verification and cleanup:
 
 Structure, overview, and objectives:
 
--   Follow `~/.config/ai/doc-templates/design.md` for the document outline,
-    status metadata, and touchpoint checklist, ordering detail subsections from
-    high-level concepts down to low-level specifics so readers do not jump
-    around.
+-   Follow `~/.config/ai/doc-templates/design.org` for the document outline,
+    Org-mode syntax, status metadata, and touchpoint checklist, ordering detail
+    subsections from high-level concepts down to low-level specifics so readers
+    do not jump around.
 -   Distill the overview to the concrete mechanism in plain roles and its
     load-bearing tensions (for example: ownership, failure boundaries, or
     rollback safety) before any code contract.
@@ -360,19 +373,21 @@ Non-goals, alternatives, and verification:
     -   Runtime probes verify live enforcement (for example: sending
         unauthenticated and authenticated probes to confirm HTTP 403 vs. HTTP
         200).
--   Keep citations one-way: human `design.md` docs never link `ai-spec.md` (the
-    sole inbound pointer belongs under `## For agents` at the bottom of the
-    project hub `README.md`).
+-   Keep citations one-way: human `design.org` docs never link `ai-spec.org`
+    (the sole inbound pointer belongs under `* For agents` at the bottom of the
+    project hub `README.org`).
 
 ### Example: two-dimensional rule table
 
-Use a 2D table when rules vary across two dimensions:
+Use a 2D Org table when rules vary across two dimensions:
 
-Called function | Calling context   | Allowed?
-:-------------- | :---------------- | :------:
-`[pure]`        | `[pure]` function | Yes
-`[pure]`        | Impure function   | Yes
-Impure          | `[pure]` function | No
+```org
+| Called function | Calling context   | Allowed? |
+|-----------------+-------------------+----------|
+| =[pure]=        | =[pure]= function | Yes      |
+| =[pure]=        | Impure function   | Yes      |
+| Impure          | =[pure]= function | No       |
+```
 
 ### Example: separating build-time and runtime verification
 

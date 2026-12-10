@@ -35,6 +35,7 @@ and records the skipped backend in JSON metadata.
 | `engine.py` | Syntax resolution, rule composition root, Vale input blanking, and text or JSON formatters. |
 | `profiles.json` | Base profile thresholds (`human-doc`, `bug`, `cl-desc`) and generic non-overridable safety rules. |
 | `core_test.py` | Pure standard-library unit tests covering masking, rules, overlays, and CLI behavior. |
+| `testdata/*` | Generic golden regression corpus fixtures and precision/recall manifest. |
 
 ## Supported syntaxes
 
