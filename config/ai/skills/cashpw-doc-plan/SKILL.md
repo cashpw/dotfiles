@@ -77,8 +77,8 @@ or drafting.
     `<appDataDir>/brain/<conversation-id>/scratch/<slug>-draft.org` in one pass
     following the template and writing guides, marking unknown dates or
     allocations with `[NEEDS HUMAN INPUT: ...]`. Run
-    `lint_prose --profile=human-doc` on the scratch draft and fix deterministic
-    findings before dispatching the critic.
+    `lint_prose --profile=non-technical` on the scratch draft and fix
+    deterministic findings before dispatching the critic.
 6.  Dispatch one clean-session `Critic` subagent (`TypeName: "self"`,
     `Role: "Critic"`, `Model: "inherit"`) passing the draft, template, and
     writing guides to verify dependency claims against raw sources, check

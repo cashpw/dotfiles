@@ -114,6 +114,180 @@
       "acronyms": {
         "enabled": false
       }
+    },
+    "non-technical": {
+      "backtick_density": {
+        "enabled": true,
+        "min_words": 10,
+        "warn_per_100w": 0.5,
+        "error_per_100w": 1.0,
+        "max_per_sentence": 2
+      },
+      "bold_colon_wall": {
+        "enabled": true,
+        "error_consecutive": 4,
+        "warn_min_list_items": 4,
+        "warn_ratio": 0.5,
+        "warn_whole_paragraph": true
+      },
+      "bold_label_echo": {
+        "enabled": true
+      },
+      "nested_list": {
+        "enabled": true,
+        "max_depth": 1
+      },
+      "footnote_integrity": {
+        "enabled": true,
+        "ban_all": true
+      },
+      "details_layer": {
+        "enabled": false
+      },
+      "cl_hygiene": {
+        "enabled": false
+      },
+      "vale_disabled_rules": [],
+      "acronyms": {
+        "enabled": true,
+        "min_count": 1
+      }
+    },
+    "chat": {
+      "backtick_density": {
+        "enabled": false
+      },
+      "bold_colon_wall": {
+        "enabled": true,
+        "error_consecutive": 4,
+        "warn_min_list_items": 4,
+        "warn_ratio": 0.5,
+        "warn_whole_paragraph": true
+      },
+      "bold_label_echo": {
+        "enabled": true
+      },
+      "nested_list": {
+        "enabled": true,
+        "max_depth": 1
+      },
+      "footnote_integrity": {
+        "enabled": true,
+        "ban_all": true
+      },
+      "details_layer": {
+        "enabled": false
+      },
+      "cl_hygiene": {
+        "enabled": false
+      },
+      "vale_disabled_rules": [
+        "cashpw.Headings"
+      ],
+      "acronyms": {
+        "enabled": false
+      }
+    },
+    "review": {
+      "backtick_density": {
+        "enabled": false
+      },
+      "bold_colon_wall": {
+        "enabled": true,
+        "error_consecutive": 4,
+        "warn_min_list_items": 4,
+        "warn_ratio": 0.5,
+        "warn_whole_paragraph": true
+      },
+      "bold_label_echo": {
+        "enabled": true
+      },
+      "nested_list": {
+        "enabled": true,
+        "max_depth": 1
+      },
+      "footnote_integrity": {
+        "enabled": true,
+        "ban_all": true
+      },
+      "details_layer": {
+        "enabled": false
+      },
+      "cl_hygiene": {
+        "enabled": false
+      },
+      "vale_disabled_rules": [
+        "cashpw.Headings"
+      ],
+      "acronyms": {
+        "enabled": false
+      }
+    },
+    "agent-spec": {
+      "backtick_density": {
+        "enabled": false
+      },
+      "bold_colon_wall": {
+        "enabled": true,
+        "error_consecutive": 4,
+        "warn_min_list_items": 4,
+        "warn_ratio": 0.5,
+        "warn_whole_paragraph": true
+      },
+      "bold_label_echo": {
+        "enabled": true
+      },
+      "nested_list": {
+        "enabled": false
+      },
+      "footnote_integrity": {
+        "enabled": true,
+        "ban_all": false
+      },
+      "details_layer": {
+        "enabled": false
+      },
+      "cl_hygiene": {
+        "enabled": false
+      },
+      "vale_disabled_rules": [],
+      "acronyms": {
+        "enabled": false
+      }
+    },
+    "notes": {
+      "backtick_density": {
+        "enabled": false
+      },
+      "bold_colon_wall": {
+        "enabled": true,
+        "error_consecutive": 4,
+        "warn_min_list_items": 4,
+        "warn_ratio": 0.5,
+        "warn_whole_paragraph": true
+      },
+      "bold_label_echo": {
+        "enabled": true
+      },
+      "nested_list": {
+        "enabled": false
+      },
+      "footnote_integrity": {
+        "enabled": true,
+        "ban_all": false
+      },
+      "details_layer": {
+        "enabled": false
+      },
+      "cl_hygiene": {
+        "enabled": false
+      },
+      "vale_disabled_rules": [
+        "cashpw.Headings"
+      ],
+      "acronyms": {
+        "enabled": false
+      }
     }
   },
   "backticked_prose_patterns": [
@@ -122,10 +296,9 @@
       "message": "Write HTTP status codes as plain prose without backticks.",
       "fix": "Remove backticks around the HTTP status code.",
       "severity": "warning",
-      "profiles": [
-        "human-doc",
-        "bug",
-        "cl-desc"
+      "exclude_profiles": [
+        "agent-spec",
+        "notes"
       ]
     },
     {
@@ -133,10 +306,9 @@
       "message": "Write percentile labels as plain prose without backticks.",
       "fix": "Remove backticks around the percentile label.",
       "severity": "warning",
-      "profiles": [
-        "human-doc",
-        "bug",
-        "cl-desc"
+      "exclude_profiles": [
+        "agent-spec",
+        "notes"
       ]
     },
     {
@@ -144,10 +316,9 @@
       "message": "Write percentages as plain prose without backticks.",
       "fix": "Remove backticks around the percentage.",
       "severity": "warning",
-      "profiles": [
-        "human-doc",
-        "bug",
-        "cl-desc"
+      "exclude_profiles": [
+        "agent-spec",
+        "notes"
       ]
     }
   ],
@@ -212,6 +383,50 @@
       "scope": "prose",
       "ignorecase": true,
       "multiline": true
+    },
+    {
+      "rule": "banned-details-tag",
+      "pattern": "<details\\b|</details>",
+      "message": "Avoid <details> blocks on this surface.",
+      "fix": "Remove the <details> wrapper and state the point directly in plain prose.",
+      "severity": "error",
+      "non_overridable": false,
+      "syntax_error": true,
+      "scope": "prose",
+      "ignorecase": true,
+      "profiles": [
+        "chat",
+        "review",
+        "non-technical"
+      ]
+    },
+    {
+      "rule": "banned-heading",
+      "pattern": "^[ \\t]*#{1,6}[ \\t]+\\S",
+      "message": "Avoid Markdown section headings on this surface.",
+      "fix": "Write direct prose without # headings.",
+      "severity": "warning",
+      "non_overridable": false,
+      "scope": "prose",
+      "multiline": true,
+      "profiles": [
+        "chat",
+        "review"
+      ]
+    },
+    {
+      "rule": "prefer-nit-prefix",
+      "pattern": "^[ \\t]*minor:",
+      "message": "Prefer 'nit:' over 'minor:' for optional review feedback.",
+      "fix": "Replace 'minor:' with 'nit:' or state the suggestion directly.",
+      "severity": "warning",
+      "non_overridable": false,
+      "scope": "prose",
+      "ignorecase": true,
+      "multiline": true,
+      "profiles": [
+        "review"
+      ]
     }
   ],
   "known_acronyms": [

@@ -91,6 +91,7 @@ def check_pattern_rules(
               message=rule.message,
               fix=rule.fix,
               non_overridable=rule.non_overridable,
+              syntax_error=rule.syntax_error,
           )
       )
   return tuple(findings)

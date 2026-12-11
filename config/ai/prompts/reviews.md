@@ -16,9 +16,10 @@ Writing review comments:
         leaving ordinary terms (API, PR, RPC, SQL, UI, prod, schema)
         unbackticked.
 -   Keep optional feedback lightweight and factual:
-    -   Frame non-blocking improvements as direct questions or plain advisory
+    -   Frame non-blocking improvements as direct questions, plain advisory
         suggestions (for example: `"Consider..."` or asking directly whether a
-        simpler option works) without artificial prefixes (`nit:`, `minor:`).
+        simpler option works), or as a `nit:` comment (preferring `nit:` over
+        `minor:`).
     -   State directly when an issue blocks approval.
     -   State concrete invariants, risk, or follow-up issues (issue links)
         neutrally rather than dismissing findings as noise, trivial, harmless,

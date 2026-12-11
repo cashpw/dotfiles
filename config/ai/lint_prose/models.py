@@ -9,7 +9,16 @@ import types
 from typing import Literal, TypeAlias
 
 SCHEMA_VERSION = '1'
-SUPPORTED_PROFILES: frozenset[str] = frozenset({'human-doc', 'cl-desc', 'bug'})
+SUPPORTED_PROFILES: frozenset[str] = frozenset({
+    'human-doc',
+    'cl-desc',
+    'bug',
+    'non-technical',
+    'chat',
+    'review',
+    'agent-spec',
+    'notes',
+})
 SUPPORTED_SYNTAXES: frozenset[str] = frozenset(
     {'auto', 'markdown', 'org', 'email', 'commit'}
 )
@@ -17,7 +26,7 @@ DEFAULT_VALE_TIMEOUT_S = 5.0
 
 Severity: TypeAlias = Literal['error', 'warning', 'info']
 Backend: TypeAlias = Literal['structural', 'vale']
-ProfileName: TypeAlias = Literal['human-doc', 'cl-desc', 'bug']
+ProfileName: TypeAlias = str
 DocSyntax: TypeAlias = Literal['markdown', 'org', 'email', 'commit']
 SyntaxOption: TypeAlias = Literal['auto', 'markdown', 'org', 'email', 'commit']
 JsonObject: TypeAlias = Mapping[str, object]
@@ -471,6 +480,8 @@ class CompiledPatternRule:
     non_overridable: True if inline disable/keep comments cannot suppress it.
     scope: Document view scanned by this rule.
     profiles: Profiles where the rule runs, or None to match all profiles.
+    syntax_error: True if broken-rendering syntax findings should remain at
+      `'error'` severity under `--style-as-info`.
   """
 
   rule: str
@@ -481,6 +492,7 @@ class CompiledPatternRule:
   non_overridable: bool
   scope: PatternScope
   profiles: frozenset[ProfileName] | None
+  syntax_error: bool = False
 
 
 @dataclasses.dataclass(frozen=True, slots=True)

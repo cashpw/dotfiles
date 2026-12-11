@@ -4432,5 +4432,400 @@ class GoldenRegressionCorpusTest(unittest.TestCase):
           )
 
 
+class SurfaceProfilesAndOverlayRegistrationTest(unittest.TestCase):
+
+  def _lint_base(
+      self,
+      text: str,
+      *,
+      profile: str,
+      strict: bool = False,
+      safety_only: bool = False,
+      style_as_info: bool = False,
+  ) -> models.LintResult:
+    compiled = config.parse_config(_load_base_data())
+    return lint_prose.lint_text(
+        text,
+        filename='sample.md',
+        profile=profile,
+        strict=strict,
+        safety_only=safety_only,
+        style_as_info=style_as_info,
+        use_vale=False,
+        use_user_glossary=False,
+        config=compiled,
+    )
+
+  def test_all_base_profiles_compile_and_expose_expected_settings(self):
+    compiled = config.parse_config(_load_base_data())
+    self.assertEqual(
+        frozenset(compiled.profiles),
+        models.SUPPORTED_PROFILES,
+    )
+    non_tech = compiled.profiles['non-technical']
+    self.assertTrue(non_tech.backtick_density.enabled)
+    self.assertEqual(non_tech.backtick_density.min_words, 10)
+    self.assertEqual(non_tech.backtick_density.warn_per_100w, 0.5)
+    self.assertEqual(non_tech.backtick_density.error_per_100w, 1.0)
+    self.assertEqual(non_tech.backtick_density.max_per_sentence, 2)
+    self.assertTrue(non_tech.nested_list.enabled)
+    self.assertEqual(non_tech.nested_list.max_depth, 1)
+    self.assertIs(
+        non_tech.footnote_integrity.mode, models.FootnoteMode.BAN_ALL
+    )
+    self.assertTrue(non_tech.acronyms.enabled)
+
+    for profile in ('chat', 'review'):
+      with self.subTest(profile=profile):
+        cfg = compiled.profiles[profile]
+        self.assertFalse(cfg.backtick_density.enabled)
+        self.assertTrue(cfg.nested_list.enabled)
+        self.assertEqual(cfg.nested_list.max_depth, 1)
+        self.assertIs(cfg.footnote_integrity.mode, models.FootnoteMode.BAN_ALL)
+        self.assertEqual(cfg.vale_disabled_rules, ('cashpw.Headings',))
+        self.assertFalse(cfg.acronyms.enabled)
+
+    for profile in ('agent-spec', 'notes'):
+      with self.subTest(profile=profile):
+        cfg = compiled.profiles[profile]
+        self.assertFalse(cfg.backtick_density.enabled)
+        self.assertFalse(cfg.nested_list.enabled)
+        self.assertIs(cfg.footnote_integrity.mode, models.FootnoteMode.VALIDATE)
+        self.assertFalse(cfg.acronyms.enabled)
+    self.assertEqual(compiled.profiles['agent-spec'].vale_disabled_rules, ())
+    self.assertEqual(
+        compiled.profiles['notes'].vale_disabled_rules, ('cashpw.Headings',)
+    )
+
+  def test_non_technical_density_nested_list_footnotes_and_acronyms(self):
+    single_token = 'The service returned `DEADLINE_EXCEEDED` once.\n'
+    res_single = self._lint_base(single_token, profile='non-technical')
+    self.assertNotIn('backtick-density', _rules(res_single))
+
+    crowded = (
+        'The rollout updates `alpha` and `beta` across the fleet for users.\n'
+    )
+    res_crowded = self._lint_base(crowded, profile='non-technical')
+    self.assertIn('backtick-density', _rules(res_crowded))
+
+    nested = '- Top item\n  - Nested item\n'
+    res_nested = self._lint_base(nested, profile='non-technical')
+    self.assertIn('nested-bullet-depth', _rules(res_nested))
+
+    footnote = 'See note[^1].\n\n[^1]: Footnote text.\n'
+    res_footnote = self._lint_base(footnote, profile='non-technical')
+    self.assertIn('footnote-integrity', _rules(res_footnote))
+
+    acronym = 'The ZQX metric rose last quarter.\n'
+    res_acronym = self._lint_base(acronym, profile='non-technical')
+    self.assertIn('unexpanded-acronym', _rules(res_acronym))
+
+  def test_banned_details_tag_on_chat_review_and_non_technical(self):
+    snippet = (
+        'Summary.\n\n<details>\n\n<summary>More</summary>\n\n'
+        'Body.\n\n</details>\n'
+    )
+    for profile in ('chat', 'review', 'non-technical'):
+      with self.subTest(profile=profile):
+        res = self._lint_base(snippet, profile=profile)
+        self.assertFalse(res.ok)
+        details_findings = _by_rule(res, 'banned-details-tag')
+        self.assertTrue(details_findings)
+        self.assertTrue(
+            all(not finding.non_overridable for finding in details_findings)
+        )
+
+        res_safety = self._lint_base(
+            snippet, profile=profile, safety_only=True
+        )
+        self.assertNotIn('banned-details-tag', _rules(res_safety))
+
+        res_info = self._lint_base(
+            snippet, profile=profile, style_as_info=True
+        )
+        self.assertFalse(res_info.ok)
+        info_findings = _by_rule(res_info, 'banned-details-tag')
+        self.assertTrue(info_findings)
+        self.assertTrue(
+            all(finding.severity == 'error' for finding in info_findings)
+        )
+
+    for profile in ('bug', 'human-doc', 'agent-spec', 'notes'):
+      with self.subTest(allowed_profile=profile):
+        res = self._lint_base(snippet, profile=profile)
+        self.assertNotIn('banned-details-tag', _rules(res))
+
+    fenced = 'Example:\n\n```html\n<details>\n</details>\n```\n'
+    res_fenced = self._lint_base(fenced, profile='review')
+    self.assertNotIn('banned-details-tag', _rules(res_fenced))
+
+    inline_code = 'Please remove the `<details>` wrapper here.\n'
+    res_inline = self._lint_base(inline_code, profile='review')
+    self.assertNotIn('banned-details-tag', _rules(res_inline))
+
+  def test_banned_heading_on_chat_and_review(self):
+    heading = '## Context\n\nDirect explanation.\n'
+    for profile in ('chat', 'review'):
+      with self.subTest(profile=profile):
+        res_non_strict = self._lint_base(heading, profile=profile)
+        self.assertTrue(res_non_strict.ok)
+        heading_findings = _by_rule(res_non_strict, 'banned-heading')
+        self.assertEqual(len(heading_findings), 1)
+        self.assertEqual(heading_findings[0].severity, 'warning')
+
+        res = self._lint_base(heading, profile=profile, strict=True)
+        self.assertFalse(res.ok)
+        self.assertIn('banned-heading', _rules(res))
+
+    for profile in ('human-doc', 'non-technical', 'agent-spec', 'notes'):
+      with self.subTest(allowed_profile=profile):
+        res = self._lint_base(heading, profile=profile)
+        self.assertNotIn('banned-heading', _rules(res))
+
+    fenced = '```python\n# comment\nx = 1\n```\n'
+    res_fenced = self._lint_base(fenced, profile='chat')
+    self.assertNotIn('banned-heading', _rules(res_fenced))
+
+  def test_review_prefix_prefer_nit_over_minor_and_bare_done_clean(self):
+    res_done = self._lint_base('Done.\n', profile='review', strict=True)
+    self.assertTrue(res_done.ok, msg=str(res_done.findings))
+    self.assertEqual(res_done.findings, ())
+
+    res_nit = self._lint_base(
+        'nit: rename `foo` to `bar` for clarity.\n',
+        profile='review',
+        strict=True,
+    )
+    self.assertTrue(res_nit.ok, msg=str(res_nit.findings))
+    self.assertEqual(res_nit.findings, ())
+
+    minor_text = 'minor: rename `foo` to `bar` for clarity.\n'
+    res_minor_non_strict = self._lint_base(minor_text, profile='review')
+    self.assertTrue(res_minor_non_strict.ok)
+    self.assertEqual(_rules(res_minor_non_strict), ['prefer-nit-prefix'])
+    self.assertEqual(res_minor_non_strict.findings[0].severity, 'warning')
+
+    res_minor = self._lint_base(minor_text, profile='review', strict=True)
+    self.assertFalse(res_minor.ok)
+    self.assertEqual(_rules(res_minor), ['prefer-nit-prefix'])
+    self.assertEqual(res_minor.findings[0].severity, 'warning')
+
+    res_other = self._lint_base('minor: note to self.\n', profile='notes')
+    self.assertNotIn('prefer-nit-prefix', _rules(res_other))
+
+  def test_backticked_prose_profile_scoping(self):
+    snippet = 'Returned `HTTP 503` at `P99` for `12%` of traffic.\n'
+    for profile in ('non-technical', 'chat', 'review'):
+      with self.subTest(flagged_profile=profile):
+        res = self._lint_base(snippet, profile=profile)
+        self.assertEqual(len(_by_rule(res, 'backticked-prose')), 3)
+    for profile in ('agent-spec', 'notes'):
+      with self.subTest(allowed_profile=profile):
+        res = self._lint_base(snippet, profile=profile)
+        self.assertNotIn('backticked-prose', _rules(res))
+
+  def test_exclude_profiles_inherited_by_overlay_profiles_and_conflict_rejected(
+      self,
+  ):
+    overlay_data: dict[str, object] = {
+        'profiles': {
+            'custom-docs': {
+                'nested_list': {'enabled': True, 'max_depth': 2},
+            }
+        },
+        'safety_patterns': [{
+            'rule': 'scoped-leak',
+            'pattern': 'INTERNAL_SPEC',
+            'scope': 'raw_and_urls',
+            'exclude_profiles': ['agent-spec', 'notes'],
+            'profile_overrides': {
+                'human-doc': {'scope': 'non_for_agents'},
+            },
+        }],
+    }
+    compiled = config.parse_config(_load_base_data(), overlay_data)
+    res = lint_prose.lint_text(
+        'Returned `HTTP 503` at `P99` for `12%` of traffic.\n',
+        profile='custom-docs',
+        use_vale=False,
+        use_user_glossary=False,
+        config=compiled,
+    )
+    flagged = [
+        finding.match for finding in _by_rule(res, 'backticked-prose')
+    ]
+    self.assertEqual(flagged, ['HTTP 503', 'P99', '12%'])
+
+    for_agents_leak = '## For agents\n\nSee INTERNAL_SPEC.\n'
+    res_overridden = lint_prose.lint_text(
+        for_agents_leak,
+        profile='human-doc',
+        use_vale=False,
+        use_user_glossary=False,
+        config=compiled,
+    )
+    self.assertNotIn('scoped-leak', _rules(res_overridden))
+
+    res_remaining = lint_prose.lint_text(
+        for_agents_leak,
+        profile='custom-docs',
+        use_vale=False,
+        use_user_glossary=False,
+        config=compiled,
+    )
+    self.assertIn('scoped-leak', _rules(res_remaining))
+
+    for excluded in ('agent-spec', 'notes'):
+      with self.subTest(excluded_profile=excluded):
+        res_excluded = lint_prose.lint_text(
+            for_agents_leak,
+            profile=excluded,
+            use_vale=False,
+            use_user_glossary=False,
+            config=compiled,
+        )
+        self.assertNotIn('scoped-leak', _rules(res_excluded))
+
+    bad_overlay: dict[str, object] = {
+        'safety_patterns': [{
+            'rule': 'conflicting-profiles',
+            'pattern': 'secret',
+            'profiles': ['human-doc'],
+            'exclude_profiles': ['notes'],
+        }]
+    }
+    with self.assertRaisesRegex(
+        ValueError, 'both "profiles" and "exclude_profiles"'
+    ):
+      config.parse_config(_load_base_data(), bad_overlay)
+
+    bad_exclude: dict[str, object] = {
+        'backticked_prose_patterns': [{
+            'pattern': 'foo',
+            'exclude_profiles': ['no-such-profile'],
+        }]
+    }
+    with self.assertRaisesRegex(ValueError, 'Unknown profile'):
+      config.parse_config(_load_base_data(), bad_exclude)
+
+  def test_parse_config_profile_validation_and_omitted_bug_defaults(self):
+    invalid_cases: tuple[tuple[str, dict[str, object], str], ...] = (
+        ('empty_profiles', {'profiles': {}}, 'at least one profile'),
+        ('blank_profile_name', {'profiles': {'': {}}}, 'Invalid profile name'),
+        (
+            'padded_profile_name',
+            {'profiles': {' human-doc ': {}}},
+            'Invalid profile name',
+        ),
+        (
+            'non_mapping_profile',
+            {'profiles': {'human-doc': 'invalid'}},
+            'must be a mapping',
+        ),
+    )
+    for case_name, raw_data, pattern in invalid_cases:
+      with self.subTest(case=case_name):
+        with self.assertRaisesRegex(ValueError, pattern):
+          config.parse_config(raw_data)
+
+    no_bug_config = config.parse_config({
+        'profiles': {'custom': {}},
+        'dismissive_triage_patterns': [{
+            'pattern': r'\btrivial\b',
+            'message': 'Avoid dismissive phrasing.',
+        }],
+        'shortlink_collision_prefixes': ['docs'],
+    })
+    self.assertEqual(
+        no_bug_config.dismissive_triage_patterns[0].profiles, frozenset()
+    )
+    self.assertIsNotNone(no_bug_config.shortlink_collisions)
+    assert no_bug_config.shortlink_collisions is not None
+    self.assertEqual(no_bug_config.shortlink_collisions.profiles, frozenset())
+
+  def test_dynamic_overlay_registered_profile_and_cli_validation(self):
+    overlay_data: dict[str, object] = {
+        'profiles': {
+            'custom-docs': {
+                'nested_list': {'enabled': True, 'max_depth': 2},
+                'footnote_integrity': {'enabled': True, 'ban_all': False},
+            }
+        },
+        'safety_patterns': [{
+            'rule': 'custom-secret',
+            'pattern': 'SECRET_TOKEN',
+            'scope': 'raw_and_urls',
+            'profiles': ['custom-docs'],
+        }],
+    }
+    base_compiled = config.parse_config(_load_base_data())
+    compiled = config.parse_config(_load_base_data(), overlay_data)
+    self.assertIn('custom-docs', compiled.profiles)
+
+    masked_doc = mask_inline.mask_markdown(
+        'Contains SECRET_TOKEN here.\n', 'doc.md'
+    )
+    doc_findings = engine.lint_document(
+        masked_doc, compiled, profile='custom-docs'
+    )
+    self.assertEqual(
+        [finding.rule for finding in doc_findings], ['custom-secret']
+    )
+    with self.assertRaisesRegex(ValueError, "Unknown profile 'custom-docs'"):
+      engine.lint_document(masked_doc, base_compiled, profile='custom-docs')
+
+    res = lint_prose.lint_text(
+        'Contains SECRET_TOKEN here.\n',
+        profile='custom-docs',
+        use_vale=False,
+        use_user_glossary=False,
+        config=compiled,
+    )
+    self.assertFalse(res.ok)
+    self.assertEqual(_rules(res), ['custom-secret'])
+
+    with tempfile.TemporaryDirectory() as tmp_dir:
+      overlay_dir = os.path.join(tmp_dir, 'overlay')
+      empty_dir = os.path.join(tmp_dir, 'empty')
+      os.makedirs(overlay_dir)
+      os.makedirs(empty_dir)
+      with open(
+          os.path.join(overlay_dir, 'overlay.json'), 'w', encoding='utf-8'
+      ) as f:
+        json.dump(overlay_data, f)
+      sample = os.path.join(tmp_dir, 'doc.md')
+      with open(sample, 'w', encoding='utf-8') as f:
+        f.write('Clean document.\n')
+
+      stdout_buf = io.StringIO()
+      stderr_buf = io.StringIO()
+      with (
+          mock.patch.object(sys, 'stdout', stdout_buf),
+          mock.patch.object(sys, 'stderr', stderr_buf),
+      ):
+        code = lint_prose.main([
+            '--profile=custom-docs',
+            '--no-vale',
+            f'--overlay={overlay_dir}',
+            sample,
+        ])
+      self.assertEqual(code, 0, msg=stderr_buf.getvalue())
+
+      err_buf = io.StringIO()
+      with (
+          mock.patch.object(sys, 'stdout', io.StringIO()),
+          mock.patch.object(sys, 'stderr', err_buf),
+      ):
+        missing_code = lint_prose.main([
+            '--profile=custom-docs',
+            '--no-vale',
+            f'--overlay={empty_dir}',
+            sample,
+        ])
+      self.assertEqual(missing_code, 2)
+      self.assertIn('Unknown profile', err_buf.getvalue())
+      self.assertIn('custom-docs', err_buf.getvalue())
+
+
 if __name__ == '__main__':
   unittest.main()

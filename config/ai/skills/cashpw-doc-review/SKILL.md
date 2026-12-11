@@ -23,19 +23,33 @@ of inventing filler nits.
     if already provided inline).
 2.  Match the document to its template under `~/.config/ai/doc-templates/`
     (`problem-statement.org`, `alternatives.org`, `design.org`,
-    `project-plan.org`, `retrospective.org`, or `ai-spec.org`) and read it via
+    `project-plan.org`, `retrospective.org`, or `ai-spec.org`), and read it via
     `read_file` alongside `~/.config/ai/prompts/writing_style.md` and the
-    matching audience guide:
-    -   Human docs: `~/.config/ai/prompts/writing/docs.md`
-    -   `project-plan.org`, `retrospective.org`, or leadership approvers:
-        `~/.config/ai/prompts/writing/non-technical.md`
-    -   `ai-spec.org`: `~/.config/ai/prompts/writing/for-agents.md`
+    matching audience guide under `~/.config/ai/prompts/writing/` from the table
+    below. Then run `lint_prose` with the matching profile to surface
+    deterministic leaks, broken syntax, and advisory style notes upfront:
 
-    For human docs (skip on `ai-spec.org`), run
-    `lint_prose --profile=human-doc --style-as-info` (passing `--syntax=org` or
-    `--stdin-filename=<name>.org` when piping inline Org content over stdin) to
-    surface deterministic leaks, broken syntax, and advisory style notes
-    upfront.
+    Document type                    | Audience guide     | Profile
+    :------------------------------- | :----------------- | :--------------
+    Design, problem, or alternatives | `docs.md`          | `human-doc`
+    Plan, retro, or leadership doc   | `non-technical.md` | `non-technical`
+    `ai-spec.org`                    | `for-agents.md`    | `agent-spec`
+
+    ```bash
+    # Document file on disk:
+    lint_prose --profile=human-doc --style-as-info path/to/design.org
+
+    # Inline Org content piped over stdin:
+    lint_prose --profile=human-doc --style-as-info --syntax=org - <<'EOF'
+    <inline Org content>
+    EOF
+    ```
+
+    -   Replace `human-doc` with `non-technical` or `agent-spec` per the table
+        above, or pass `--stdin-filename=<name>.org` instead of `--syntax=org`
+        when piping inline Org content.
+    -   If `lint_prose` is not on `PATH`, replace `lint_prose` with
+        `python3 -S -B ~/.config/ai/lint_prose/lint_prose.py`.
 3.  Dispatch a separate subagent (`TypeName: "self"`, `Role: "Critic"`,
     `Model: "inherit"`) for each of the three review perspectives below,
     skipping third-party personas (`architect`, `reviewer`, `planner`) because

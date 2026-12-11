@@ -78,9 +78,8 @@ def _build_arg_parser() -> 'argparse.ArgumentParser':
   )
   parser.add_argument(
       '--profile',
-      choices=('human-doc', 'cl-desc', 'bug'),
       default='human-doc',
-      help='Lint profile (default: human-doc).',
+      help='Lint profile from base or overlay config (default: human-doc).',
   )
   parser.add_argument(
       '--syntax',

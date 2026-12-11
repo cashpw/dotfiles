@@ -19,11 +19,6 @@ _DEFAULT_BACKTICK_MSG = 'Avoid backticking plain prose token.'
 _DEFAULT_BACKTICK_FIX = 'Remove backticks around the plain prose term.'
 _MAX_CACHE_ENTRIES = 32
 _MISSING = object()
-_PROFILE_NAMES: Mapping[str, models.ProfileName] = types.MappingProxyType({
-    'human-doc': 'human-doc',
-    'cl-desc': 'cl-desc',
-    'bug': 'bug',
-})
 _SEVERITIES: Mapping[str, models.Severity] = types.MappingProxyType({
     'error': 'error',
     'warning': 'warning',
@@ -34,13 +29,32 @@ _SEVERITIES: Mapping[str, models.Severity] = types.MappingProxyType({
 _FileStamp: TypeAlias = tuple[int, int] | None
 
 
-def validate_profile(profile: str) -> models.ProfileName:
-  """Validates and narrows a profile name string."""
-  validated = _PROFILE_NAMES.get(profile)
-  if validated is None:
-    expected = sorted(models.SUPPORTED_PROFILES)
+def validate_profile(
+    profile: str,
+    valid_profiles: Iterable[str] | None = None,
+) -> models.ProfileName:
+  """Validates a profile name against the active profile set.
+
+  Args:
+    profile: Profile name to validate.
+    valid_profiles: Allowed profile names from a compiled config, or None to
+      validate against `models.SUPPORTED_PROFILES`.
+
+  Returns:
+    The validated profile name.
+
+  Raises:
+    ValueError: If `profile` is not in the active profile set.
+  """
+  allowed = (
+      frozenset(valid_profiles)
+      if valid_profiles is not None
+      else models.SUPPORTED_PROFILES
+  )
+  if profile not in allowed:
+    expected = sorted(allowed)
     raise ValueError(f'Unknown profile {profile!r}; expected one of {expected}')
-  return validated
+  return profile
 
 
 def resolve_base_dir() -> str:
@@ -356,17 +370,38 @@ def _as_pattern_entry(raw_entry: object) -> tuple[models.JsonObject, str]:
   return (raw_entry, pattern)
 
 
-def _parse_optional_profiles(
+def _parse_profile_list(
     raw: object,
-    default_profiles: frozenset[models.ProfileName] | None,
-) -> frozenset[models.ProfileName] | None:
-  if raw is None:
-    return default_profiles
+    field_name: str,
+    valid_profiles: frozenset[models.ProfileName],
+) -> frozenset[models.ProfileName]:
   if not isinstance(raw, Sequence) or isinstance(raw, (str, bytes)):
     raise ValueError(
-        f'Invalid profiles {raw!r}; expected a list of profile names.'
+        f'Invalid {field_name} {raw!r}; expected a list of profile names.'
     )
-  return frozenset(validate_profile(str(item)) for item in raw)
+  return frozenset(validate_profile(str(item), valid_profiles) for item in raw)
+
+
+def _parse_entry_profiles(
+    entry: models.JsonObject,
+    default_profiles: frozenset[models.ProfileName] | None,
+    valid_profiles: frozenset[models.ProfileName],
+) -> frozenset[models.ProfileName] | None:
+  """Resolves active profiles from `profiles` or `exclude_profiles`."""
+  raw_include = entry.get('profiles')
+  raw_exclude = entry.get('exclude_profiles')
+  if raw_include is not None and raw_exclude is not None:
+    raise ValueError(
+        'Pattern rule cannot specify both "profiles" and "exclude_profiles".'
+    )
+  if raw_include is not None:
+    return _parse_profile_list(raw_include, 'profiles', valid_profiles)
+  if raw_exclude is not None:
+    excluded = _parse_profile_list(
+        raw_exclude, 'exclude_profiles', valid_profiles
+    )
+    return valid_profiles - excluded
+  return default_profiles
 
 
 def _parse_footnote_mode(footnote: models.JsonObject) -> models.FootnoteMode:
@@ -502,6 +537,7 @@ def _expand_pattern_entry(
     default_rule: str,
     default_scope: models.PatternScope,
     default_profiles: frozenset[models.ProfileName] | None,
+    valid_profiles: frozenset[models.ProfileName],
 ) -> tuple[models.CompiledPatternRule, ...]:
   """Compiles one JSON pattern entry (expanding `profile_overrides` if set)."""
   entry, pattern = _as_pattern_entry(raw_entry)
@@ -519,9 +555,8 @@ def _expand_pattern_entry(
       severity=_normalize_severity(entry.get('severity'), 'error'),
       non_overridable=_get_bool(entry, 'non_overridable', True),
       scope=parent_scope,
-      profiles=_parse_optional_profiles(
-          entry.get('profiles'), default_profiles
-      ),
+      profiles=_parse_entry_profiles(entry, default_profiles, valid_profiles),
+      syntax_error=_get_bool(entry, 'syntax_error', False),
   )
 
   raw_overrides = entry.get('profile_overrides')
@@ -536,7 +571,7 @@ def _expand_pattern_entry(
   expanded: list[models.CompiledPatternRule] = []
   overridden: set[models.ProfileName] = set()
   for profile_key, override_raw in raw_overrides.items():
-    profile_name = validate_profile(str(profile_key))
+    profile_name = validate_profile(str(profile_key), valid_profiles)
     if not isinstance(override_raw, Mapping):
       raise ValueError(
           f'Pattern rule {rule_name!r} override for {profile_name!r} '
@@ -556,10 +591,13 @@ def _expand_pattern_entry(
             ),
             scope=_parse_scope(override_raw, parent_scope),
             profiles=frozenset({profile_name}),
+            syntax_error=_get_bool(
+                override_raw, 'syntax_error', base_rule.syntax_error
+            ),
         )
     )
 
-  parent_profiles = _parse_optional_profiles(entry.get('profiles'), None)
+  parent_profiles = _parse_entry_profiles(entry, None, valid_profiles)
   if parent_profiles and (remaining := parent_profiles - overridden):
     expanded.append(dataclasses.replace(base_rule, profiles=remaining))
   return tuple(expanded)
@@ -571,6 +609,7 @@ def _parse_pattern_rules(
     default_rule: str,
     default_scope: models.PatternScope,
     default_profiles: frozenset[models.ProfileName] | None,
+    valid_profiles: frozenset[models.ProfileName],
 ) -> tuple[models.CompiledPatternRule, ...]:
   """Compiles a sequence of JSON pattern entries into pattern rules."""
   rules: list[models.CompiledPatternRule] = []
@@ -581,6 +620,7 @@ def _parse_pattern_rules(
             default_rule=default_rule,
             default_scope=default_scope,
             default_profiles=default_profiles,
+            valid_profiles=valid_profiles,
         )
     )
   return tuple(rules)
@@ -588,6 +628,8 @@ def _parse_pattern_rules(
 
 def _parse_backtick_rules(
     raw_entries: object,
+    *,
+    valid_profiles: frozenset[models.ProfileName],
 ) -> tuple[models.CompiledBacktickRule, ...]:
   """Compiles a sequence of JSON backticked-prose entries."""
   rules: list[models.CompiledBacktickRule] = []
@@ -601,7 +643,7 @@ def _parse_backtick_rules(
             fix=str(entry.get('fix', _DEFAULT_BACKTICK_FIX)),
             severity=_normalize_severity(entry.get('severity'), 'warning'),
             non_overridable=_get_bool(entry, 'non_overridable', False),
-            profiles=_parse_optional_profiles(entry.get('profiles'), None),
+            profiles=_parse_entry_profiles(entry, None, valid_profiles),
         )
     )
   return tuple(rules)
@@ -609,6 +651,8 @@ def _parse_backtick_rules(
 
 def _parse_shortlink_config(
     merged: models.JsonObject,
+    *,
+    valid_profiles: frozenset[models.ProfileName],
 ) -> models.ShortlinkCollisionConfig | None:
   """Compiles shortlink collision prefixes and profile settings, or None."""
   cleaned = _dedupe_strings(
@@ -624,13 +668,16 @@ def _parse_shortlink_config(
       r'(?:[A-Za-z0-9._-]+/(?:[A-Za-z0-9._/-]*[A-Za-z0-9_/-])?|'
       r'[A-Za-z0-9._-]+\.[A-Za-z0-9]+)'
   )
-  raw_profiles = merged.get('shortlink_collision_profiles', ('bug',))
+  default_profiles = ('bug',) if 'bug' in valid_profiles else ()
+  raw_profiles = merged.get('shortlink_collision_profiles', default_profiles)
   if raw_profiles is None:
     profiles: frozenset[models.ProfileName] = frozenset()
   elif isinstance(raw_profiles, Sequence) and not isinstance(
       raw_profiles, (str, bytes)
   ):
-    profiles = frozenset(validate_profile(str(item)) for item in raw_profiles)
+    profiles = frozenset(
+        validate_profile(str(item), valid_profiles) for item in raw_profiles
+    )
   else:
     raise ValueError(
         f'Invalid shortlink_collision_profiles {raw_profiles!r}; '
@@ -773,15 +820,22 @@ def parse_config(
       else base_data
   )
   raw_profiles = _as_mapping(merged.get('profiles'))
-  for profile_key in raw_profiles:
-    validate_profile(str(profile_key))
-
-  profiles = {
-      profile_name: _parse_profile_config(
-          merged, _as_mapping(raw_profiles.get(profile_name))
+  if not raw_profiles:
+    raise ValueError('Configuration must define at least one profile.')
+  profiles: dict[models.ProfileName, models.ProfileConfig] = {}
+  for raw_key, raw_profile_data in raw_profiles.items():
+    profile_name = str(raw_key)
+    if not profile_name or profile_name != profile_name.strip():
+      raise ValueError(f'Invalid profile name {raw_key!r}.')
+    if not isinstance(raw_profile_data, Mapping):
+      raise ValueError(
+          f'Profile {profile_name!r} config must be a mapping.'
       )
-      for profile_name in _PROFILE_NAMES.values()
-  }
+    profiles[profile_name] = _parse_profile_config(merged, raw_profile_data)
+  valid_profiles = frozenset(profiles)
+  dismissive_defaults = (
+      frozenset({'bug'}) if 'bug' in valid_profiles else frozenset()
+  )
   known_acronyms = extract_known_acronyms(
       (*_as_sequence(merged.get('known_acronyms')), *extra_known_acronyms)
   )
@@ -793,17 +847,22 @@ def parse_config(
           default_rule='safety-pattern',
           default_scope=models.PatternScope.RAW,
           default_profiles=None,
+          valid_profiles=valid_profiles,
       ),
       dismissive_triage_patterns=_parse_pattern_rules(
           merged.get('dismissive_triage_patterns'),
           default_rule='dismissive-triage',
           default_scope=models.PatternScope.ABOVE_DETAILS_PROSE,
-          default_profiles=frozenset({'bug'}),
+          default_profiles=dismissive_defaults,
+          valid_profiles=valid_profiles,
       ),
       backticked_prose_patterns=_parse_backtick_rules(
-          merged.get('backticked_prose_patterns')
+          merged.get('backticked_prose_patterns'),
+          valid_profiles=valid_profiles,
       ),
-      shortlink_collisions=_parse_shortlink_config(merged),
+      shortlink_collisions=_parse_shortlink_config(
+          merged, valid_profiles=valid_profiles
+      ),
       base_dir=base_dir,
       overlay_dir=overlay_dir,
       known_acronyms=known_acronyms,

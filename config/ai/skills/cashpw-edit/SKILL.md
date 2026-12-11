@@ -31,17 +31,33 @@ for user approval before overwriting an existing file on disk.
     `~/.config/ai/prompts/writing/chat.md`).
 2.  Run content editing (following the Content editing section below) so the
     argument and structure settle before polishing sentences.
-3.  Run `lint_prose --profile=<surface>` (for example: `human-doc`, `bug`, or
-    `cl-desc`, passing `--style-as-info` on human-authored drafts so advisory
-    voice and style findings stay `info` while safety and syntax findings stay
-    at `error` severity; falling back to
-    `python3 -S -B ~/.config/ai/lint_prose/lint_prose.py`) alongside available
-    formatters and mechanical checks (for example: Vale on Org docs, or
-    `mdformat` and Markdown linters on Markdown files), and fix deterministic
-    findings before calling the cold copy editor. Pass `-` (or omit file
-    arguments) to pipe prose snippets extracted from non-prose files (such as
-    `.cc` comments or docstrings) over standard input without writing a
-    temporary file.
+3.  Run `lint_prose` alongside available formatters and mechanical checks (for
+    example: Vale on Org docs, or `mdformat` and Markdown linters on Markdown
+    files), and fix deterministic findings before calling the cold copy editor:
+
+    Surface                                       | Profile
+    :-------------------------------------------- | :--------------
+    Design, problem, or alternatives doc          | `human-doc`
+    Plan, retrospective, 1:1 update, or exec memo | `non-technical`
+    Chat message                                  | `chat`
+    Code review comment or reply                  | `review`
+    Bug description or comment                    | `bug`
+    Commit or PR description                      | `cl-desc`
+    Informal notes                                | `notes`
+
+    ```bash
+    # File on disk (use --style-as-info on human-authored drafts so voice/style
+    # findings stay at info level while safety and syntax findings stay errors):
+    lint_prose --profile=human-doc --style-as-info path/to/draft.md
+
+    # Inline prose extracted from non-prose files (such as code comments):
+    lint_prose --profile=human-doc --style-as-info --stdin-filename=snippet.md - <<'EOF'
+    <extracted prose>
+    EOF
+    ```
+
+    -   If `lint_prose` is not on `PATH`, replace `lint_prose` with
+        `python3 -S -B ~/.config/ai/lint_prose/lint_prose.py`.
 4.  Run copy editing in a fresh cold subagent (`TypeName: "self"`,
     `Model: "inherit"`), passing the draft, the Copy editing section below,
     `~/.config/ai/prompts/writing_style.md`, the matching audience guide, and

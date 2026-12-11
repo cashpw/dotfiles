@@ -294,7 +294,7 @@ def lint_document(
   Args:
     doc: Pre-masked document to lint.
     compiled_config: Compiled linter configuration.
-    profile: Profile name (`'human-doc'`, `'cl-desc'`, or `'bug'`).
+    profile: Profile name defined in `compiled_config` (default: `'human-doc'`).
     safety_only: When True, skips non-safety structural checks (still enforces
       non-overridable `'cl-required-footer'` on `'cl-desc'` unless
       `require_footers=False`).
@@ -305,7 +305,9 @@ def lint_document(
   Returns:
     Tuple of non-suppressed structural findings.
   """
-  validated_profile = config_loader.validate_profile(profile)
+  validated_profile = config_loader.validate_profile(
+      profile, compiled_config.profiles
+  )
   return _run_structural(
       doc,
       compiled_config,
@@ -520,7 +522,6 @@ def _lint_sources(
     use_user_glossary: bool = True,
 ) -> models.LintResult:
   """Resolves config once and lints all `(filename, text)` pairs in a batch."""
-  validated_profile = config_loader.validate_profile(profile)
   validated_syntax = validate_syntax(syntax)
   if baseline is not None and (isinstance(baseline, bool) or baseline < 0):
     raise ValueError('--baseline must be a non-negative integer.')
@@ -533,6 +534,7 @@ def _lint_sources(
       needs_vale=needs_vale,
       safety_only=safety_only,
   )
+  validated_profile = config_loader.validate_profile(profile, compiled.profiles)
   profile_config = compiled.profiles[validated_profile]
   needs_glossary = needs_vale or (
       not safety_only and profile_config.acronyms.enabled
@@ -652,7 +654,8 @@ def lint_text(
   Args:
     text: Source document content to lint.
     filename: Logical filename (used for auto syntax and diagnostics).
-    profile: Profile name (`'human-doc'`, `'cl-desc'`, or `'bug'`).
+    profile: Profile name defined in the active `config` (default:
+      `'human-doc'`).
     syntax: Syntax parser (`'auto'`, `'markdown'`, `'org'`, `'email'`, or
       `'commit'`).
     strict: When True, warnings also cause `LintResult.ok` to be False.
@@ -736,7 +739,8 @@ def lint_files(
 
   Args:
     paths: Filesystem paths or `'-'` for stdin; empty defaults to `('-',)`
-    profile: Profile name (`'human-doc'`, `'cl-desc'`, or `'bug'`).
+    profile: Profile name defined in the active `config` (default:
+      `'human-doc'`).
     syntax: Syntax parser (`'auto'`, `'markdown'`, `'org'`, `'email'`, or
       `'commit'`).
     stdin_filename: Optional logical filename for stdin (`'-'`) input, or None

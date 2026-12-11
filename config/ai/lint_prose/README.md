@@ -34,7 +34,7 @@ structural and safety checks and records the skipped backend in JSON metadata.
 | `rules_cl.py` | Commit and changelist hygiene (subject length, banned section headers, and footer tag placement). |
 | `vale.py` | Ephemeral `.vale.ini` staging, `--no-global` subprocess execution, and JSON output parsing. |
 | `engine.py` | Syntax resolution, rule composition root, Vale input blanking, and text or JSON formatters. |
-| `profiles.json` | Base profile thresholds (`human-doc`, `bug`, `cl-desc`) and generic non-overridable safety rules. |
+| `profiles.json` | Base profile thresholds (`human-doc`, `bug`, `cl-desc`, `non-technical`, `chat`, `review`, `agent-spec`, `notes`) and generic safety rules. |
 | `core_test.py` | Pure standard-library unit tests covering masking, rules, overlays, and CLI behavior. |
 | `testdata/*` | Generic golden regression corpus fixtures and precision/recall manifest. |
 
@@ -67,7 +67,7 @@ usage, configuration, or I/O errors.
 
 | Flag | Purpose |
 | :--- | :--- |
-| `--profile=human-doc\|bug\|cl-desc` | Selects surface thresholds and enabled rules (default: `human-doc`). |
+| `--profile=NAME` | Selects surface thresholds and enabled rules from base (`human-doc`, `bug`, `cl-desc`, `non-technical`, `chat`, `review`, `agent-spec`, `notes`) or overlay-defined profiles (default: `human-doc`). |
 | `--syntax=auto\|markdown\|org\|email\|commit` | Selects the masker explicitly instead of inferring from filename (default: `auto`). |
 | `--stdin-filename=NAME` | Assigns a logical filename to single `-` stdin input for `auto` syntax detection and diagnostic output. |
 | `--no-required-footers` | Skips required final footer tag checks on `cl-desc` (useful for human-authored commit buffers). |
@@ -84,10 +84,10 @@ usage, configuration, or I/O errors.
 
 ## Overlays
 
-Local overlays extend base profiles and Vale styles without modifying upstream
-rules. An overlay directory may contain optional JSON profile overrides
-(deep-merged into base profiles) and optional Vale style or vocabulary
-directories.
+Local overlays extend base profiles, register additional overlay-only profiles,
+and add Vale styles without modifying upstream rules. An overlay directory may
+contain optional JSON profile overrides or additions (deep-merged into base
+profiles) and optional Vale style or vocabulary directories.
 
 Auto-discovery checks four sources in priority order and stops at the first
 match:
