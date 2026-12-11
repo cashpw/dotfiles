@@ -89,32 +89,6 @@ _INLINE_SUMMARY_RE = re.compile(r'<summary>(.*?)</summary>', re.IGNORECASE)
 _SUMMARY_FORBIDDEN_RE = re.compile(r'[*`\[<&]')
 
 
-def _finding(
-    doc: models.MaskedDocument,
-    line: int,
-    col: int,
-    rule: str,
-    match: str,
-    message: str,
-    fix: str = '',
-    *,
-    severity: models.Severity = 'error',
-    syntax_error: bool = False,
-) -> models.Finding:
-  return models.Finding(
-      doc.filename,
-      line,
-      col,
-      rule,
-      severity,
-      'structural',
-      match,
-      message,
-      fix,
-      syntax_error=syntax_error,
-  )
-
-
 def _scan_prose_regex(
     doc: models.MaskedDocument,
     pattern: re.Pattern[str],
@@ -135,7 +109,7 @@ def _scan_prose_regex(
     token = match.group(0)
     rendered = message.format(token=token) if has_placeholder else message
     findings.append(
-        _finding(
+        models.structural_finding(
             doc,
             line_number,
             column,
@@ -222,7 +196,7 @@ def _check_block_sentence_crowding(
     if len(in_sentence) >= max_per_sentence:
       first = in_sentence[0]
       findings.append(
-          _finding(
+          models.structural_finding(
               doc,
               first.line,
               first.col,
@@ -272,7 +246,7 @@ def check_backtick_density(
         limit = f'warn >{cfg.warn_per_100w:.1f}'
         fix = 'Replace routine backticked names with plain prose roles.'
       findings.append(
-          _finding(
+          models.structural_finding(
               doc,
               body_spans[0].line,
               body_spans[0].col,
@@ -334,7 +308,7 @@ def check_invisible_unicode(
   has_bom = doc.source_text.startswith('\ufeff')
   if has_bom:
     findings.append(
-        _finding(
+        models.structural_finding(
             doc,
             1,
             1,
@@ -357,7 +331,7 @@ def check_invisible_unicode(
       continue
     codepoint_hex = f'U+{ord(char):04X}'
     findings.append(
-        _finding(
+        models.structural_finding(
             doc,
             line_number,
             column,
@@ -405,7 +379,7 @@ def check_markdown_typography(
       else:
         for match in _INLINE_DISPLAY_MATH_RE.finditer(line):
           findings.append(
-              _finding(
+              models.structural_finding(
                   doc,
                   line_index + 1,
                   match.start() + 1,
@@ -419,7 +393,7 @@ def check_markdown_typography(
     if not (doc.zones[line_index] & emoji_skip_zones):
       if emoji_match := lead_emoji_re.match(line):
         findings.append(
-            _finding(
+            models.structural_finding(
                 doc,
                 line_index + 1,
                 emoji_match.start(1) + 1,
@@ -434,7 +408,7 @@ def check_markdown_typography(
   for pair_index in range(0, len(block_math_indices) - 1, 2):
     math_line_index = block_math_indices[pair_index]
     findings.append(
-        _finding(
+        models.structural_finding(
             doc,
             math_line_index + 1,
             doc.prose_lines[math_line_index].find('$$') + 1,
@@ -472,7 +446,7 @@ def _evaluate_bold_colon_list(
 
   total_items = len(items)
   if max_run >= cfg.error_consecutive:
-    return _finding(
+    return models.structural_finding(
         doc,
         max_start + 1,
         1,
@@ -487,7 +461,7 @@ def _evaluate_bold_colon_list(
       and (len(bold_line_indices) / total_items) > cfg.warn_ratio
   ):
     first_bold = bold_line_indices[0]
-    return _finding(
+    return models.structural_finding(
         doc,
         first_bold + 1,
         1,
@@ -534,7 +508,7 @@ def _evaluate_whole_paragraph_bold(
     if width == 1 and (inner[0].isspace() or inner[-1].isspace()):
       continue
     if marker not in inner and len(mask_blocks.WORD_RE.findall(inner)) >= 3:
-      return _finding(
+      return models.structural_finding(
           doc,
           paragraph[0] + 1,
           1,
@@ -722,7 +696,7 @@ def check_bold_label_echo(
       continue
     label_display = raw_label.strip()
     findings.append(
-        _finding(
+        models.structural_finding(
             doc,
             line_index + 1,
             label_start + 1,
@@ -834,7 +808,7 @@ def check_nested_bullet_depth(
       leading_len, depth = _push_list_indent(indent_stack, line)
       if depth > cfg.max_depth and not reported_deep:
         findings.append(
-            _finding(
+            models.structural_finding(
                 doc,
                 line_index + 1,
                 leading_len + 1,
@@ -962,7 +936,7 @@ def _emit_footnote_findings(
     fix = fix_tmpl.format(token=token, ref=ref_token, defn=def_token)
     for line_number, column in positions:
       findings.append(
-          _finding(
+          models.structural_finding(
               doc,
               line_number,
               column,
@@ -1003,7 +977,7 @@ def check_banned_footnotes(
   )
   for line_number, column in index.anonymous_inline:
     findings.append(
-        _finding(
+        models.structural_finding(
             doc,
             line_number,
             column,
@@ -1081,7 +1055,7 @@ def _check_summary_plain_text(
       summary_match.group(1)
   ):
     return None
-  return _finding(
+  return models.structural_finding(
       doc,
       line_index + 1,
       summary_match.start(1) + 1,
@@ -1106,7 +1080,7 @@ def _check_details_tags_and_summaries(
     uncommented = doc.uncommented_lines[line_index]
     if _DETAILS_INLINE_SUMMARY_RE.search(prose_line):
       findings.append(
-          _finding(
+          models.structural_finding(
               doc,
               line_index + 1,
               1,
@@ -1147,7 +1121,7 @@ def _check_details_tags_and_summaries(
             and doc.uncommented_lines[neighbor_index].strip()
         ):
           findings.append(
-              _finding(
+              models.structural_finding(
                   doc,
                   line_index + 1,
                   1,
@@ -1175,7 +1149,7 @@ def _check_above_details_backtick_cap(
     if len(para_spans) > max_backticks:
       excess = para_spans[max_backticks]
       findings.append(
-          _finding(
+          models.structural_finding(
               doc,
               excess.line,
               excess.col,

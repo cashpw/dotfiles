@@ -1,5 +1,6 @@
 """Pure-stdlib unit tests for engine orchestration, CLI, formatting, and corpus."""
 
+import dataclasses
 import json
 import os
 import subprocess
@@ -223,6 +224,114 @@ class EngineOrchestrationTest(unittest.TestCase):
         ],
         msg=test_support.format_findings(broken_cl.findings),
     )
+
+  def test_lint_options_direct_usage_for_lint_text_and_lint_files(self):
+    opts = lint_prose.LintOptions(
+        profile='human-doc',
+        strict=True,
+        use_vale=False,
+        use_harper=False,
+        use_user_glossary=False,
+        config=test_support.base_config(),
+        disabled_rules=('em-dash',),
+        glossary_terms=('LAP',),
+        include_stats=True,
+    )
+    self.assertIs(lint_prose.LintOptions, engine.LintOptions)
+    with self.assertRaisesRegex(
+        dataclasses.FrozenInstanceError, 'cannot assign'
+    ):
+      setattr(opts, 'strict', False)
+
+    text = 'Line — with LAP and `HTTP 403`.\n'
+    text_result = lint_prose.lint_text(text, filename='note.md', options=opts)
+    self.assertFalse(text_result.ok)
+    self.assertEqual(
+        [finding.rule for finding in text_result.findings],
+        ['backticked-prose'],
+        msg=test_support.format_findings(text_result.findings),
+    )
+    self.assertIsNotNone(text_result.stats)
+    self.assertEqual(text_result.stats.warnings, 1)
+
+    with tempfile.TemporaryDirectory() as tmp_dir:
+      doc_path = os.path.join(tmp_dir, 'sample.md')
+      with open(doc_path, 'w', encoding='utf-8') as file_obj:
+        file_obj.write(text)
+      file_result = lint_prose.lint_files([doc_path], options=opts)
+      self.assertFalse(file_result.ok)
+      self.assertEqual(
+          [(f.file, f.rule) for f in file_result.findings],
+          [(doc_path, 'backticked-prose')],
+          msg=test_support.format_findings(file_result.findings),
+      )
+
+  def test_lint_options_rejects_conflicting_individual_kwargs(self):
+    opts = lint_prose.LintOptions(
+        config=test_support.base_config(),
+        use_vale=False,
+        use_harper=False,
+        use_user_glossary=False,
+    )
+    with self.assertRaisesRegex(
+        ValueError, 'Cannot specify both options and individual kwargs: strict'
+    ):
+      lint_prose.lint_text('Clean.\n', options=opts, strict=False)
+
+    with self.assertRaisesRegex(
+        ValueError,
+        'Cannot specify both options and individual kwargs: '
+        'glossary, overlay_dir',
+    ):
+      lint_prose.lint_text(
+          'Clean.\n', options=opts, overlay_dir=None, glossary=()
+      )
+
+    with self.assertRaisesRegex(
+        ValueError,
+        'Cannot specify both options and individual kwargs: vale_timeout_s',
+    ):
+      lint_prose.lint_files(['-'], options=opts, vale_timeout_s=3.0)
+
+  def test_lint_files_forwards_vale_timeout_s_via_kwarg_and_options(self):
+    with tempfile.TemporaryDirectory() as tmp_dir:
+      doc_path = os.path.join(tmp_dir, 'sample.md')
+      with open(doc_path, 'w', encoding='utf-8') as file_obj:
+        file_obj.write('Clean prose.\n')
+      fake_vale = test_support.make_exec_stub(tmp_dir, 'vale')
+      recorded_timeouts: list[object] = []
+
+      def fake_run(cmd, **kwargs):
+        recorded_timeouts.append(kwargs.get('timeout'))
+        return subprocess.CompletedProcess(
+            args=cmd, returncode=0, stdout='{}', stderr=''
+        )
+
+      with mock.patch.object(
+          subprocess, 'run', autospec=True, side_effect=fake_run
+      ):
+        kwarg_res = lint_prose.lint_files(
+            [doc_path],
+            config=test_support.base_config(),
+            use_vale=True,
+            use_harper=False,
+            use_user_glossary=False,
+            vale_bin=fake_vale,
+            vale_timeout_s=12.5,
+        )
+        opts = lint_prose.LintOptions(
+            config=test_support.base_config(),
+            use_vale=True,
+            use_harper=False,
+            use_user_glossary=False,
+            vale_bin=fake_vale,
+            vale_timeout_s=7.25,
+        )
+        opts_res = lint_prose.lint_files([doc_path], options=opts)
+
+      self.assertEqual(kwarg_res.backends, ('structural', 'vale'))
+      self.assertEqual(opts_res.backends, ('structural', 'vale'))
+      self.assertEqual(recorded_timeouts, [12.5, 7.25])
 
 
 class CliAndFormattingTest(unittest.TestCase):

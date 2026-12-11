@@ -1,17 +1,17 @@
-"""Composition root orchestrating masking, rules, Vale, Harper, and output."""
+"""Composition root orchestrating masking, rules, Vale, and Harper."""
 
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 import dataclasses
-import json
+import enum
 import os
 import re
 import sys
 import types
+from typing import TypeVar
 
 from . import config as config_loader
 from . import mask_blocks
 from . import mask_inline
-from . import mask_org
 from . import models
 from . import rules_patterns
 
@@ -31,9 +31,79 @@ _COMMIT_BASENAMES: frozenset[str] = frozenset({
     'SQUASH_MSG',
     'TAG_EDITMSG',
 })
-_VALE_BLANK_ZONES = (
-    models.LineZone.FENCE | models.LineZone.QUOTE | models.LineZone.NOEXPORT
-)
+
+
+class _Unset(enum.Enum):
+  """Sentinel distinguishing omitted keyword arguments from explicit values."""
+
+  TOKEN = enum.auto()
+
+
+_UNSET = _Unset.TOKEN
+_T = TypeVar('_T')
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class LintOptions:
+  """Immutable configuration options controlling one `lint_prose` run.
+
+  Attributes:
+    profile: Profile name defined in the active config (default: `'human-doc'`).
+    syntax: Syntax parser (`'auto'`, `'markdown'`, `'org'`, `'email'`, or
+      `'commit'`).
+    strict: When True, warnings also cause `LintResult.ok` to be False.
+    safety_only: When True, skips Vale, Harper, and non-safety checks (still
+      enforces non-overridable `'cl-required-footer'` on `'cl-desc'` unless
+      `require_footers=False`).
+    require_footers: When False, skips required final footer tag checks on
+      `'cl-desc'`.
+    use_vale: Whether to invoke Vale when `safety_only` is False.
+    use_harper: Whether to invoke Harper CLI when `safety_only` is False.
+    overlay_dir: Explicit overlay directory path, or None to auto-discover.
+    vale_bin: Explicit `vale` binary path, or None to auto-discover.
+    vale_timeout_s: Per-invocation Vale subprocess timeout in seconds.
+    harper_bin: Explicit `harper-cli` binary path, or None to auto-discover.
+    harper_timeout_s: Harper batch subprocess timeout in seconds.
+    config: Pre-loaded `CompiledConfig` to reuse, or None to load from disk.
+    style_as_info: When True, downgrades advisory voice and style findings to
+      `'info'` while keeping safety, leak, and broken-rendering syntax errors at
+      `'error'`.
+    baseline: Optional maximum count of overridable failing findings allowed
+      while keeping `LintResult.ok` True (non-overridable safety errors always
+      fail), or None to require zero failing findings.
+    disabled_rules: Rule IDs (or comma-separated strings) to suppress; ignored
+      for non-overridable safety rules.
+    glossary_terms: Repeatable glossary file paths or comma-separated inline
+      terms.
+    use_user_glossary: When True with `safety_only=False` and Vale, Harper, or
+      acronym checks active, auto-loads `~/.config/lint_prose/glossary.txt` (or
+      `LINT_PROSE_GLOSSARY_PATH`) and `~/.config/harper-ls/dictionary.txt` if
+      present.
+    include_stats: When True, populates `LintResult.stats`.
+  """
+
+  profile: str = 'human-doc'
+  syntax: str = 'auto'
+  strict: bool = False
+  safety_only: bool = False
+  require_footers: bool = True
+  use_vale: bool = True
+  use_harper: bool = True
+  overlay_dir: str | None = None
+  vale_bin: str | None = None
+  vale_timeout_s: float = models.DEFAULT_VALE_TIMEOUT_S
+  harper_bin: str | None = None
+  harper_timeout_s: float = models.DEFAULT_HARPER_TIMEOUT_S
+  config: models.CompiledConfig | None = None
+  style_as_info: bool = False
+  baseline: int | None = None
+  disabled_rules: Sequence[str] = ()
+  glossary_terms: Sequence[str] = ()
+  use_user_glossary: bool = True
+  include_stats: bool = False
+
+
+_DEFAULT_LINT_OPTIONS = LintOptions()
 
 
 def validate_syntax(syntax: str) -> models.SyntaxOption:
@@ -67,6 +137,9 @@ def _mask_for_syntax(
     case 'markdown':
       return mask_inline.mask_markdown(source_text, filename)
     case 'org':
+      # Deferred so Markdown/CL `--safety-only` runs skip importing Org masking.
+      from . import mask_org  # pylint: disable=g-import-not-at-top
+
       return mask_org.mask_org(source_text, filename)
     case 'email':
       return mask_inline.mask_email(source_text, filename)
@@ -97,59 +170,6 @@ def filter_suppressed(
     if not is_suppressed:
       kept.append(finding)
   return tuple(kept)
-
-
-def prepare_vale_input(
-    doc: models.MaskedDocument,
-    *,
-    cl_footer_spans: models.ClFooterSpans | None = None,
-) -> str:
-  """Prepares text for Vale stdin, blanking selected zones and CL footers.
-
-  Always blanks `FRONTMATTER` lines so YAML frontmatter never leaks into
-  Vale across any syntax. For `org`, `email`, and `commit` syntaxes, also
-  blanks lines marked with `FENCE`, `QUOTE`, or `NOEXPORT` (leaving
-  `HORIZONTAL_RULE` and `SETEXT_UNDERLINE` intact). When `cl_footer_spans` is
-  provided, also blanks ignored trailers, footer lines, `DETAILS` zones, and
-  `KEY=value` lines.
-
-  Args:
-    doc: Masked document to prepare for Vale.
-    cl_footer_spans: Located CL trailer/footer spans, or None when not linting a
-      CL description. For Markdown without frontmatter and
-      `cl_footer_spans=None`, returns `doc.source_text` unchanged.
-
-  Returns:
-    Text buffer to pass on Vale stdin with 1-based line numbers preserved.
-  """
-  blank_non_prose = doc.syntax in ('org', 'email', 'commit')
-  has_frontmatter = any(
-      zone & models.LineZone.FRONTMATTER for zone in doc.zones
-  )
-  if cl_footer_spans is None and not blank_non_prose and not has_frontmatter:
-    return doc.source_text
-  excluded = (
-      cl_footer_spans.ignored_indices | cl_footer_spans.footer_indices
-      if cl_footer_spans is not None
-      else frozenset()
-  )
-  lines: list[str] = []
-  for line_index, line in enumerate(doc.source_lines):
-    zone = doc.zones[line_index]
-    should_blank = (
-        bool(zone & models.LineZone.FRONTMATTER)
-        or (blank_non_prose and bool(zone & _VALE_BLANK_ZONES))
-        or line_index in excluded
-        or (
-            cl_footer_spans is not None
-            and (
-                bool(zone & models.LineZone.DETAILS)
-                or bool(mask_blocks.FOOTER_TAG_RE.match(line.strip()))
-            )
-        )
-    )
-    lines.append('' if should_blank else line)
-  return '\n'.join(lines)
 
 
 def _run_structural(
@@ -436,7 +456,7 @@ def _resolve_lint_config(
 
 
 def _format_vale_failure(
-    skip_reason: models.ValeSkipReason, filename: str, detail: str
+    skip_reason: models.BackendSkipReason, filename: str, detail: str
 ) -> str:
   cleaned = ' '.join(detail.split())
   if cleaned:
@@ -445,7 +465,7 @@ def _format_vale_failure(
 
 
 def _format_harper_failure(
-    skip_reason: models.HarperSkipReason, detail: str
+    skip_reason: models.BackendSkipReason, detail: str
 ) -> str:
   cleaned = ' '.join(detail.split())
   if cleaned:
@@ -547,7 +567,7 @@ def _run_vale_batch(
     for doc, cl_spans in prepared_docs:
       outcome = vale.run_vale_with_session(
           staged,
-          text=prepare_vale_input(doc, cl_footer_spans=cl_spans),
+          text=vale.prepare_vale_input(doc, cl_footer_spans=cl_spans),
           filename=doc.filename,
           extension='.org' if doc.syntax == 'org' else '.md',
           timeout_s=vale_timeout_s,
@@ -567,54 +587,126 @@ def _run_vale_batch(
     return (findings, vale_ran, skip_diagnostic, '')
 
 
+def _or_default(value: _T | _Unset, default: _T) -> _T:
+  """Returns `default` when `value` is `_UNSET`, otherwise `value`."""
+  return default if isinstance(value, _Unset) else value
+
+
+def _resolve_lint_options(
+    options: LintOptions | None,
+    *,
+    profile: str | _Unset = _UNSET,
+    syntax: str | _Unset = _UNSET,
+    strict: bool | _Unset = _UNSET,
+    safety_only: bool | _Unset = _UNSET,
+    require_footers: bool | _Unset = _UNSET,
+    use_vale: bool | _Unset = _UNSET,
+    use_harper: bool | _Unset = _UNSET,
+    overlay_dir: str | None | _Unset = _UNSET,
+    vale_bin: str | None | _Unset = _UNSET,
+    vale_timeout_s: float | _Unset = _UNSET,
+    harper_bin: str | None | _Unset = _UNSET,
+    harper_timeout_s: float | _Unset = _UNSET,
+    config: models.CompiledConfig | None | _Unset = _UNSET,
+    style_as_info: bool | _Unset = _UNSET,
+    baseline: int | None | _Unset = _UNSET,
+    disabled_rules: Sequence[str] | _Unset = _UNSET,
+    glossary: Sequence[str] | _Unset = _UNSET,
+    use_user_glossary: bool | _Unset = _UNSET,
+    include_stats: bool | _Unset = _UNSET,
+) -> LintOptions:
+  """Builds a `LintOptions` from `options` or individual kwargs, rejecting mix."""
+  provided = [
+      name
+      for name, value in (
+          ('profile', profile),
+          ('syntax', syntax),
+          ('strict', strict),
+          ('safety_only', safety_only),
+          ('require_footers', require_footers),
+          ('use_vale', use_vale),
+          ('use_harper', use_harper),
+          ('overlay_dir', overlay_dir),
+          ('vale_bin', vale_bin),
+          ('vale_timeout_s', vale_timeout_s),
+          ('harper_bin', harper_bin),
+          ('harper_timeout_s', harper_timeout_s),
+          ('config', config),
+          ('style_as_info', style_as_info),
+          ('baseline', baseline),
+          ('disabled_rules', disabled_rules),
+          ('glossary', glossary),
+          ('use_user_glossary', use_user_glossary),
+          ('include_stats', include_stats),
+      )
+      if not isinstance(value, _Unset)
+  ]
+  if options is not None:
+    if provided:
+      names = ', '.join(sorted(provided))
+      raise ValueError(
+          f'Cannot specify both options and individual kwargs: {names}.'
+      )
+    return options
+  defaults = _DEFAULT_LINT_OPTIONS
+  return LintOptions(
+      profile=_or_default(profile, defaults.profile),
+      syntax=_or_default(syntax, defaults.syntax),
+      strict=_or_default(strict, defaults.strict),
+      safety_only=_or_default(safety_only, defaults.safety_only),
+      require_footers=_or_default(require_footers, defaults.require_footers),
+      use_vale=_or_default(use_vale, defaults.use_vale),
+      use_harper=_or_default(use_harper, defaults.use_harper),
+      overlay_dir=_or_default(overlay_dir, defaults.overlay_dir),
+      vale_bin=_or_default(vale_bin, defaults.vale_bin),
+      vale_timeout_s=_or_default(vale_timeout_s, defaults.vale_timeout_s),
+      harper_bin=_or_default(harper_bin, defaults.harper_bin),
+      harper_timeout_s=_or_default(harper_timeout_s, defaults.harper_timeout_s),
+      config=_or_default(config, defaults.config),
+      style_as_info=_or_default(style_as_info, defaults.style_as_info),
+      baseline=_or_default(baseline, defaults.baseline),
+      disabled_rules=_or_default(disabled_rules, defaults.disabled_rules),
+      glossary_terms=_or_default(glossary, defaults.glossary_terms),
+      use_user_glossary=_or_default(
+          use_user_glossary, defaults.use_user_glossary
+      ),
+      include_stats=_or_default(include_stats, defaults.include_stats),
+  )
+
+
 def _lint_sources(
     sources: Iterable[tuple[str, str]],
-    *,
-    profile: str,
-    syntax: str,
-    strict: bool,
-    safety_only: bool,
-    require_footers: bool,
-    use_vale: bool,
-    overlay_dir: str | None,
-    vale_bin: str | None,
-    vale_timeout_s: float,
-    config: models.CompiledConfig | None,
-    disabled_rules: Sequence[str] = (),
-    baseline: int | None = None,
-    glossary: Sequence[str] = (),
-    include_stats: bool = False,
-    style_as_info: bool = False,
-    use_user_glossary: bool = True,
-    use_harper: bool = True,
-    harper_bin: str | None = None,
-    harper_timeout_s: float = models.DEFAULT_HARPER_TIMEOUT_S,
+    options: LintOptions,
 ) -> models.LintResult:
   """Resolves config once and lints all `(filename, text)` pairs in a batch."""
-  validated_syntax = validate_syntax(syntax)
-  if baseline is not None and (isinstance(baseline, bool) or baseline < 0):
+  validated_syntax = validate_syntax(options.syntax)
+  if options.baseline is not None and (
+      isinstance(options.baseline, bool) or options.baseline < 0
+  ):
     raise ValueError('--baseline must be a non-negative integer.')
-  parsed_disabled = config_loader.parse_disabled_rules(disabled_rules)
+  parsed_disabled = config_loader.parse_disabled_rules(options.disabled_rules)
   disabled_lower = frozenset(rule.lower() for rule in parsed_disabled)
-  needs_vale = use_vale and not safety_only
-  needs_harper = use_harper and not safety_only
+  needs_vale = options.use_vale and not options.safety_only
+  needs_harper = options.use_harper and not options.safety_only
   compiled, base_dir, resolved_overlay = _resolve_lint_config(
-      config=config,
-      overlay_dir=overlay_dir,
+      config=options.config,
+      overlay_dir=options.overlay_dir,
       needs_vale=needs_vale,
-      safety_only=safety_only,
+      safety_only=options.safety_only,
   )
-  validated_profile = config_loader.validate_profile(profile, compiled.profiles)
+  validated_profile = config_loader.validate_profile(
+      options.profile, compiled.profiles
+  )
   profile_config = compiled.profiles[validated_profile]
   needs_glossary = (
       needs_vale
       or needs_harper
-      or (not safety_only and profile_config.acronyms.enabled)
+      or (not options.safety_only and profile_config.acronyms.enabled)
   )
-  load_user_glossary = needs_glossary and use_user_glossary
-  if glossary or load_user_glossary:
+  load_user_glossary = needs_glossary and options.use_user_glossary
+  if options.glossary_terms or load_user_glossary:
     glossary_terms = config_loader.load_glossary_terms(
-        glossary, use_user_glossary=load_user_glossary
+        options.glossary_terms, use_user_glossary=load_user_glossary
     )
   else:
     glossary_terms = ()
@@ -642,9 +734,9 @@ def _lint_sources(
             doc,
             compiled,
             profile=validated_profile,
-            safety_only=safety_only,
+            safety_only=options.safety_only,
             cl_footer_spans=cl_spans,
-            require_footers=require_footers,
+            require_footers=options.require_footers,
             glossary_terms=glossary_terms,
         )
     )
@@ -668,8 +760,8 @@ def _lint_sources(
         overlay_dir=resolved_overlay,
         disabled_rules=vale_disabled,
         glossary_terms=glossary_terms,
-        vale_bin=vale_bin,
-        vale_timeout_s=vale_timeout_s,
+        vale_bin=options.vale_bin,
+        vale_timeout_s=options.vale_timeout_s,
         fallback_bin_names=compiled.vale_bin_names,
     )
     all_findings.extend(vale_findings)
@@ -697,10 +789,10 @@ def _lint_sources(
         overlay_dir=resolved_overlay,
         glossary_terms=glossary_terms,
         known_acronyms=compiled.known_acronyms,
-        use_user_glossary=use_user_glossary,
+        use_user_glossary=options.use_user_glossary,
         mask_patterns=compiled.harper_mask_patterns,
-        harper_bin=harper_bin,
-        harper_timeout_s=harper_timeout_s,
+        harper_bin=options.harper_bin,
+        harper_timeout_s=options.harper_timeout_s,
         fallback_bin_names=compiled.harper_bin_names,
     )
     all_findings.extend(harper_findings)
@@ -712,10 +804,12 @@ def _lint_sources(
         skipped_details['harper'] = harper_detail
 
   filtered = _filter_disabled_rules(all_findings, disabled_lower)
-  final_findings = _apply_style_as_info(filtered) if style_as_info else filtered
+  final_findings = (
+      _apply_style_as_info(filtered) if options.style_as_info else filtered
+  )
 
   stats: models.DocumentStats | None = None
-  if include_stats:
+  if options.include_stats:
     from . import rules_structure  # pylint: disable=g-import-not-at-top
 
     per_doc_metrics = [
@@ -726,12 +820,12 @@ def _lint_sources(
 
   return _make_result(
       validated_profile,
-      strict,
+      options.strict,
       final_findings,
       backends,
       skipped,
       skipped_details=skipped_details,
-      baseline=baseline,
+      baseline=options.baseline,
       stats=stats,
   )
 
@@ -740,31 +834,34 @@ def lint_text(
     text: str,
     *,
     filename: str = '<stdin>',
-    profile: str = 'human-doc',
-    syntax: str = 'auto',
-    strict: bool = False,
-    safety_only: bool = False,
-    require_footers: bool = True,
-    use_vale: bool = True,
-    overlay_dir: str | None = None,
-    vale_bin: str | None = None,
-    vale_timeout_s: float = models.DEFAULT_VALE_TIMEOUT_S,
-    config: models.CompiledConfig | None = None,
-    disabled_rules: Sequence[str] = (),
-    baseline: int | None = None,
-    glossary: Sequence[str] = (),
-    include_stats: bool = False,
-    style_as_info: bool = False,
-    use_user_glossary: bool = True,
-    use_harper: bool = True,
-    harper_bin: str | None = None,
-    harper_timeout_s: float = models.DEFAULT_HARPER_TIMEOUT_S,
+    options: LintOptions | None = None,
+    profile: str | _Unset = _UNSET,
+    syntax: str | _Unset = _UNSET,
+    strict: bool | _Unset = _UNSET,
+    safety_only: bool | _Unset = _UNSET,
+    require_footers: bool | _Unset = _UNSET,
+    use_vale: bool | _Unset = _UNSET,
+    overlay_dir: str | None | _Unset = _UNSET,
+    vale_bin: str | None | _Unset = _UNSET,
+    vale_timeout_s: float | _Unset = _UNSET,
+    config: models.CompiledConfig | None | _Unset = _UNSET,
+    disabled_rules: Sequence[str] | _Unset = _UNSET,
+    baseline: int | None | _Unset = _UNSET,
+    glossary: Sequence[str] | _Unset = _UNSET,
+    include_stats: bool | _Unset = _UNSET,
+    style_as_info: bool | _Unset = _UNSET,
+    use_user_glossary: bool | _Unset = _UNSET,
+    use_harper: bool | _Unset = _UNSET,
+    harper_bin: str | None | _Unset = _UNSET,
+    harper_timeout_s: float | _Unset = _UNSET,
 ) -> models.LintResult:
   """Lints a single text buffer using structural, Vale, and Harper checks.
 
   Args:
     text: Source document content to lint.
     filename: Logical filename (used for auto syntax and diagnostics).
+    options: Optional frozen `LintOptions` bundle replacing individual keyword
+      arguments, or None to build options from individual keyword arguments.
     profile: Profile name defined in the active `config` (default:
       `'human-doc'`).
     syntax: Syntax parser (`'auto'`, `'markdown'`, `'org'`, `'email'`, or
@@ -804,68 +901,74 @@ def lint_text(
   Raises:
     FileNotFoundError: If `profiles.json`, an explicit `overlay_dir`, or a
       specified glossary file is missing.
-    ValueError: If `profile`, `syntax`, `baseline`, `disabled_rules`,
+    ValueError: If `options` is combined with any individual option keyword
+      argument, if `profile`, `syntax`, `baseline`, `disabled_rules`,
       `glossary`, or configuration JSON is invalid, or if both `config` and a
       non-empty `overlay_dir` are provided.
   """
-  return _lint_sources(
-      ((filename, text),),
+  resolved_options = _resolve_lint_options(
+      options,
       profile=profile,
       syntax=syntax,
       strict=strict,
       safety_only=safety_only,
       require_footers=require_footers,
       use_vale=use_vale,
+      use_harper=use_harper,
       overlay_dir=overlay_dir,
       vale_bin=vale_bin,
       vale_timeout_s=vale_timeout_s,
-      config=config,
-      disabled_rules=disabled_rules,
-      baseline=baseline,
-      glossary=glossary,
-      include_stats=include_stats,
-      style_as_info=style_as_info,
-      use_user_glossary=use_user_glossary,
-      use_harper=use_harper,
       harper_bin=harper_bin,
       harper_timeout_s=harper_timeout_s,
+      config=config,
+      style_as_info=style_as_info,
+      baseline=baseline,
+      disabled_rules=disabled_rules,
+      glossary=glossary,
+      use_user_glossary=use_user_glossary,
+      include_stats=include_stats,
   )
+  return _lint_sources(((filename, text),), resolved_options)
 
 
 def lint_files(
     paths: Sequence[str],
     *,
-    profile: str = 'human-doc',
-    syntax: str = 'auto',
     stdin_filename: str | None = None,
-    strict: bool = False,
-    safety_only: bool = False,
-    require_footers: bool = True,
-    use_vale: bool = True,
-    overlay_dir: str | None = None,
-    vale_bin: str | None = None,
-    config: models.CompiledConfig | None = None,
-    disabled_rules: Sequence[str] = (),
-    baseline: int | None = None,
-    glossary: Sequence[str] = (),
-    include_stats: bool = False,
-    style_as_info: bool = False,
-    use_user_glossary: bool = True,
-    use_harper: bool = True,
-    harper_bin: str | None = None,
-    harper_timeout_s: float = models.DEFAULT_HARPER_TIMEOUT_S,
+    options: LintOptions | None = None,
+    profile: str | _Unset = _UNSET,
+    syntax: str | _Unset = _UNSET,
+    strict: bool | _Unset = _UNSET,
+    safety_only: bool | _Unset = _UNSET,
+    require_footers: bool | _Unset = _UNSET,
+    use_vale: bool | _Unset = _UNSET,
+    overlay_dir: str | None | _Unset = _UNSET,
+    vale_bin: str | None | _Unset = _UNSET,
+    vale_timeout_s: float | _Unset = _UNSET,
+    config: models.CompiledConfig | None | _Unset = _UNSET,
+    disabled_rules: Sequence[str] | _Unset = _UNSET,
+    baseline: int | None | _Unset = _UNSET,
+    glossary: Sequence[str] | _Unset = _UNSET,
+    include_stats: bool | _Unset = _UNSET,
+    style_as_info: bool | _Unset = _UNSET,
+    use_user_glossary: bool | _Unset = _UNSET,
+    use_harper: bool | _Unset = _UNSET,
+    harper_bin: str | None | _Unset = _UNSET,
+    harper_timeout_s: float | _Unset = _UNSET,
 ) -> models.LintResult:
   """Lints file paths (`'-'` reads stdin), batching Vale and Harper staging.
 
   Args:
     paths: Filesystem paths or `'-'` for stdin; empty defaults to `('-',)`
+    stdin_filename: Optional logical filename for stdin (`'-'`) input, or None
+      to label stdin as `'<stdin>'`. Valid only when `paths` resolves to a
+      single `'-'` input.
+    options: Optional frozen `LintOptions` bundle replacing individual keyword
+      arguments, or None to build options from individual keyword arguments.
     profile: Profile name defined in the active `config` (default:
       `'human-doc'`).
     syntax: Syntax parser (`'auto'`, `'markdown'`, `'org'`, `'email'`, or
       `'commit'`).
-    stdin_filename: Optional logical filename for stdin (`'-'`) input, or None
-      to label stdin as `'<stdin>'`. Valid only when `paths` resolves to a
-      single `'-'` input.
     strict: When True, warnings also cause `LintResult.ok` to be False.
     safety_only: When True, skips Vale, Harper, and non-safety checks (still
       enforces non-overridable `'cl-required-footer'` on `'cl-desc'` unless
@@ -875,6 +978,7 @@ def lint_files(
     use_vale: Whether to invoke Vale when `safety_only` is False.
     overlay_dir: Explicit overlay directory path, or None to auto-discover.
     vale_bin: Explicit `vale` binary path, or None to auto-discover.
+    vale_timeout_s: Per-invocation Vale subprocess timeout in seconds.
     config: Pre-loaded `CompiledConfig` to reuse, or None to load from disk.
     disabled_rules: Rule IDs (or comma-separated strings) to suppress; ignored
       for non-overridable safety rules.
@@ -900,10 +1004,33 @@ def lint_files(
   Raises:
     OSError: If any input file, explicit overlay directory, or glossary file
       cannot be read.
-    ValueError: If `profile`, `syntax`, `stdin_filename`, `baseline`,
+    ValueError: If `options` is combined with any individual option keyword
+      argument, if `profile`, `syntax`, `stdin_filename`, `baseline`,
       `disabled_rules`, `glossary`, or configuration JSON is invalid, or if both
       `config` and a non-empty `overlay_dir` are provided.
   """
+  resolved_options = _resolve_lint_options(
+      options,
+      profile=profile,
+      syntax=syntax,
+      strict=strict,
+      safety_only=safety_only,
+      require_footers=require_footers,
+      use_vale=use_vale,
+      use_harper=use_harper,
+      overlay_dir=overlay_dir,
+      vale_bin=vale_bin,
+      vale_timeout_s=vale_timeout_s,
+      harper_bin=harper_bin,
+      harper_timeout_s=harper_timeout_s,
+      config=config,
+      style_as_info=style_as_info,
+      baseline=baseline,
+      disabled_rules=disabled_rules,
+      glossary=glossary,
+      use_user_glossary=use_user_glossary,
+      include_stats=include_stats,
+  )
   effective_paths = tuple(paths) or ('-',)
   if stdin_filename is not None:
     if not stdin_filename.strip():
@@ -914,82 +1041,5 @@ def lint_files(
       )
   return _lint_sources(
       _iter_file_sources(effective_paths, stdin_filename=stdin_filename),
-      profile=profile,
-      syntax=syntax,
-      strict=strict,
-      safety_only=safety_only,
-      require_footers=require_footers,
-      use_vale=use_vale,
-      overlay_dir=overlay_dir,
-      vale_bin=vale_bin,
-      vale_timeout_s=models.DEFAULT_VALE_TIMEOUT_S,
-      config=config,
-      disabled_rules=disabled_rules,
-      baseline=baseline,
-      glossary=glossary,
-      include_stats=include_stats,
-      style_as_info=style_as_info,
-      use_user_glossary=use_user_glossary,
-      use_harper=use_harper,
-      harper_bin=harper_bin,
-      harper_timeout_s=harper_timeout_s,
+      resolved_options,
   )
-
-
-def format_result_json(result: models.LintResult) -> str:
-  """Serializes a `LintResult` to the JSON v1 schema string.
-
-  Args:
-    result: Aggregated lint result.
-
-  Returns:
-    Pretty-printed JSON string matching schema version `'1'`.
-  """
-  counts = {'errors': 0, 'warnings': 0, 'info': 0}
-  severity_keys = {'error': 'errors', 'warning': 'warnings', 'info': 'info'}
-  for finding in result.findings:
-    counts[severity_keys.get(finding.severity, 'info')] += 1
-  payload: dict[str, object] = {
-      'version': models.SCHEMA_VERSION,
-      'profile': result.profile,
-      'backends': list(result.backends),
-      'skipped_backends': dict(result.skipped_backends),
-      'ok': result.ok,
-      'counts': counts,
-      'findings': [finding.to_dict() for finding in result.findings],
-  }
-  if result.stats is not None:
-    payload['stats'] = dataclasses.asdict(result.stats)
-  return json.dumps(payload, indent=2)
-
-
-def format_result_text(result: models.LintResult) -> str:
-  """Formats a `LintResult` as human-readable diagnostic lines.
-
-  Args:
-    result: Aggregated lint result.
-
-  Returns:
-    Newline-separated diagnostic lines (plus an optional `stats:` line when
-    `result.stats` is populated), or empty string when clean and stats were not
-    requested.
-  """
-  lines: list[str] = []
-  for finding in result.findings:
-    lines.append(
-        f'{finding.file}:{finding.line}:{finding.col}: '
-        f'{finding.severity.upper()} [{finding.rule}] ({finding.backend}) '
-        f'{finding.message}'
-    )
-    if finding.fix:
-      lines.append(f'  fix: {finding.fix}')
-  if result.stats is not None:
-    stats = result.stats
-    lines.append(
-        f'stats: {stats.words} words, '
-        f'{stats.backticks_per_100w:.2f} backticks/100w, '
-        f'sentence P50/P90 {stats.sentence_words_p50}/'
-        f'{stats.sentence_words_p90}w, '
-        f'{stats.errors} errors, {stats.warnings} warnings, {stats.info} info'
-    )
-  return '\n'.join(lines)

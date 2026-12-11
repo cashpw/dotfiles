@@ -10,6 +10,7 @@ from . import mask_org
 from . import models
 from . import rules_cl
 from . import test_support
+from . import vale
 
 
 def _rules(result: models.LintResult) -> list[str]:
@@ -597,7 +598,7 @@ class OrgMaskingTest(unittest.TestCase):
         '# vale on\n'
     )
     doc = mask_org.mask_org(org_text, filename='doc.org')
-    vale_in = engine.prepare_vale_input(doc).split('\n')
+    vale_in = vale.prepare_vale_input(doc).split('\n')
     self.assertEqual(len(vale_in), len(doc.source_lines))
     self.assertEqual(vale_in[0], '#+title: Keep This Title')
     for blank_idx in range(1, 16):
@@ -652,7 +653,7 @@ class EmailAndCommitMaskingTest(unittest.TestCase):
         [len(line) for line in doc.uncommented_lines],
         [len(line) for line in doc.source_lines],
     )
-    vale_lines = engine.prepare_vale_input(doc).split('\n')
+    vale_lines = vale.prepare_vale_input(doc).split('\n')
     self.assertEqual(len(vale_lines), len(doc.source_lines))
     for blank_idx in (0, 1, 2, 3, 4, 7, 8, 10, 11, 12, 16, 17):
       self.assertEqual(vale_lines[blank_idx], '', msg=f'line {blank_idx + 1}')
@@ -724,7 +725,7 @@ class EmailAndCommitMaskingTest(unittest.TestCase):
     self.assertTrue(bool(quoted_doc.zones[2] & models.LineZone.QUOTE))
     self.assertEqual(quoted_doc.prose_lines[2].strip(), '')
     self.assertIn('internal-spec.md', quoted_doc.uncommented_lines[2])
-    self.assertEqual(engine.prepare_vale_input(quoted_doc).split('\n')[2], '')
+    self.assertEqual(vale.prepare_vale_input(quoted_doc).split('\n')[2], '')
     quoted_result = test_support.lint_structural(
         quoted_leak,
         filename='*unsent mail*',
@@ -762,7 +763,7 @@ class EmailAndCommitMaskingTest(unittest.TestCase):
     self.assertEqual(doc.zones[11], models.LineZone.NONE)
     self.assertTrue(bool(doc.zones[13] & models.LineZone.FRONTMATTER))
     self.assertTrue(bool(doc.zones[14] & models.LineZone.FRONTMATTER))
-    vale_lines = engine.prepare_vale_input(doc).split('\n')
+    vale_lines = vale.prepare_vale_input(doc).split('\n')
     self.assertEqual(vale_lines[11], 'Trailing prose with — dash.')
     self.assertEqual(vale_lines[13], '')
     self.assertEqual(vale_lines[14], '')
@@ -850,7 +851,7 @@ class EmailAndCommitMaskingTest(unittest.TestCase):
         [len(line) for line in doc_git.prose_lines],
         [len(line) for line in doc_git.source_lines],
     )
-    vale_lines = engine.prepare_vale_input(doc_git).split('\n')
+    vale_lines = vale.prepare_vale_input(doc_git).split('\n')
     self.assertEqual(vale_lines[0], 'Fix retry jitter')
     self.assertEqual(vale_lines[2], '## What?')
     for blank_idx in range(6, len(vale_lines)):
@@ -901,7 +902,7 @@ class EmailAndCommitMaskingTest(unittest.TestCase):
     self.assertEqual(
         spans_from_zones.footer_values, frozenset({'MARKDOWN=true', 'TAG=ok'})
     )
-    vale_lines = engine.prepare_vale_input(
+    vale_lines = vale.prepare_vale_input(
         commit_doc, cl_footer_spans=spans_from_zones
     ).split('\n')
     self.assertEqual(vale_lines[11], 'Trailing prose with — dash.')

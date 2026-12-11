@@ -42,8 +42,8 @@ logic in shared modules.
 -   Downstream hook and overlay callers import `lint_prose.lint_text` and
     `lint_prose.load_config` in-process under `python3 -S -B` via synthetic
     namespace packages. Keep `--safety-only` cold starts fast by deferring
-    optional imports (`vale`, `harper`, `argparse`, `shutil`, `subprocess`,
-    `tempfile`).
+    optional imports (`mask_org`, `vale`, `harper`, `argparse`, `shutil`,
+    `subprocess`, `tempfile`).
 -   Keep every module in this package pure Python standard library with relative
     intra-package imports so upstream syncing works without external
     dependencies.

@@ -12,7 +12,6 @@ import unittest
 from unittest import mock
 
 from . import config
-from . import engine
 from . import harper
 from . import lint_prose
 from . import mask_blocks
@@ -253,7 +252,7 @@ class ValeBackendTest(unittest.TestCase):
     spans = mask_blocks.locate_cl_trailers_and_footers(
         doc.source_lines, ('TRAILER:',)
     )
-    prepared = engine.prepare_vale_input(doc, cl_footer_spans=spans)
+    prepared = vale.prepare_vale_input(doc, cl_footer_spans=spans)
     lines = prepared.split('\n')
     self.assertEqual(len(lines), 14)
     self.assertEqual(lines[0], 'Title')
@@ -261,7 +260,7 @@ class ValeBackendTest(unittest.TestCase):
     self.assertEqual(lines[8], '')
     self.assertEqual(lines[12], '')
     self.assertEqual(lines[13], '')
-    self.assertEqual(engine.prepare_vale_input(doc), cl_text)
+    self.assertEqual(vale.prepare_vale_input(doc), cl_text)
 
   def test_prepare_vale_input_blanks_markdown_yaml_frontmatter(self):
     md_text = (
@@ -275,7 +274,7 @@ class ValeBackendTest(unittest.TestCase):
         '```\n'
     )
     doc = lint_prose.mask_markdown(md_text, filename='doc.md')
-    prepared = engine.prepare_vale_input(doc, cl_footer_spans=None)
+    prepared = vale.prepare_vale_input(doc, cl_footer_spans=None)
     lines = prepared.splitlines()
     self.assertEqual(len(lines), len(doc.source_lines))
     self.assertEqual(lines[:4], ['', '', '', ''])

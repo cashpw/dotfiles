@@ -26,20 +26,14 @@ DEFAULT_VALE_TIMEOUT_S = 5.0
 DEFAULT_HARPER_TIMEOUT_S = 5.0
 
 Severity: TypeAlias = Literal['error', 'warning', 'info']
-Backend: TypeAlias = Literal['structural', 'vale', 'harper']
+Backend: TypeAlias = str
 ProfileName: TypeAlias = str
 DocSyntax: TypeAlias = Literal['markdown', 'org', 'email', 'commit']
 SyntaxOption: TypeAlias = Literal['auto', 'markdown', 'org', 'email', 'commit']
 JsonObject: TypeAlias = Mapping[str, object]
-ValeSkipReason: TypeAlias = Literal[
+BackendSkipReason: TypeAlias = Literal[
     'binary_not_found',
     'styles_not_found',
-    'timeout',
-    'execution_error',
-    'invalid_json',
-]
-HarperSkipReason: TypeAlias = Literal[
-    'binary_not_found',
     'timeout',
     'execution_error',
     'invalid_json',
@@ -217,11 +211,32 @@ class MaskedDocument:
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class ClFooterSpans:
-  """Located trailer and trailing `KEY=value` footer lines in a CL."""
+  """Located trailer and trailing `KEY=value` footer lines in a CL.
+
+  Attributes:
+    ignored_indices: 0-based line indices of ignored trailer/comment lines.
+    footer_indices: 0-based line indices of trailing `KEY=value` footer lines.
+    footer_values: Stripped `KEY=value` strings present in the trailing footer.
+  """
 
   ignored_indices: frozenset[int]
   footer_indices: frozenset[int]
   footer_values: frozenset[str]
+
+  def is_blank_line(
+      self,
+      line_index: int,
+      line: str,
+      zone: LineZone,
+      footer_tag_re: re.Pattern[str],
+  ) -> bool:
+    """Returns True when a CL line should be blanked for prose backends."""
+    return (
+        line_index in self.ignored_indices
+        or line_index in self.footer_indices
+        or bool(zone & LineZone.DETAILS)
+        or bool(footer_tag_re.match(line.strip()))
+    )
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -234,7 +249,8 @@ class Finding:
     col: 1-based column number of the finding.
     rule: Stable rule identifier (for example, `'em-dash'` or `'cashpw.Slop'`).
     severity: Normalized severity level (`'error'`, `'warning'`, or `'info'`).
-    backend: Producing backend (`'structural'`, `'vale'`, or `'harper'`).
+    backend: Producing backend (for example, `'structural'`, `'vale'`, or
+      `'harper'`).
     match: Matched text snippet or codepoint representation.
     message: Human-readable explanation of the issue.
     fix: Optional suggested remediation text.
@@ -271,6 +287,35 @@ class Finding:
         'fix': self.fix,
         'non_overridable': self.non_overridable,
     }
+
+
+def structural_finding(
+    doc: MaskedDocument,
+    line: int,
+    col: int,
+    rule: str,
+    match: str,
+    message: str,
+    fix: str = '',
+    *,
+    severity: Severity = 'error',
+    non_overridable: bool = False,
+    syntax_error: bool = False,
+) -> Finding:
+  """Builds a `Finding` emitted by the in-process `'structural'` backend."""
+  return Finding(
+      file=doc.filename,
+      line=line,
+      col=col,
+      rule=rule,
+      severity=severity,
+      backend='structural',
+      match=match,
+      message=message,
+      fix=fix,
+      non_overridable=non_overridable,
+      syntax_error=syntax_error,
+  )
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -348,20 +393,18 @@ class LintResult:
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
-class ValeRunOutcome:
-  """Result of running Vale on one document, preserving failure diagnostics."""
+class BackendRunOutcome:
+  """Result of running an external backend, preserving failure diagnostics.
+
+  Attributes:
+    findings: Normalized findings emitted by the backend.
+    skip_reason: Machine-readable skip reason on backend failure, or None on
+      success.
+    detail: Optional human-readable diagnostic detail (for example, stderr).
+  """
 
   findings: tuple[Finding, ...] = ()
-  skip_reason: ValeSkipReason | None = None
-  detail: str = ''
-
-
-@dataclasses.dataclass(frozen=True, slots=True)
-class HarperRunOutcome:
-  """Result of running Harper on a batch, preserving failure diagnostics."""
-
-  findings: tuple[Finding, ...] = ()
-  skip_reason: HarperSkipReason | None = None
+  skip_reason: BackendSkipReason | None = None
   detail: str = ''
 
 

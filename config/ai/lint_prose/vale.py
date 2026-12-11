@@ -11,6 +11,7 @@ import tempfile
 import types
 
 from . import config as config_loader
+from . import mask_blocks
 from . import models
 
 _VALE_BIN_ENV_VAR = 'LINT_PROSE_VALE_BIN'
@@ -23,6 +24,9 @@ _VALE_SEVERITY_MAP: Mapping[str, models.Severity] = types.MappingProxyType(
     {'error': 'error', 'warning': 'warning', 'suggestion': 'info'}
 )
 _VALE_REGEX_META_RE = re.compile(r'([\\.+*?()|[\]{}^$])')
+_VALE_BLANK_ZONES = (
+    models.LineZone.FENCE | models.LineZone.QUOTE | models.LineZone.NOEXPORT
+)
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -122,6 +126,52 @@ def render_vale_ini(
       *(f'{rule} = NO' for rule in disabled_rules),
   ])
   return '\n'.join(lines) + '\n'
+
+
+def prepare_vale_input(
+    doc: models.MaskedDocument,
+    *,
+    cl_footer_spans: models.ClFooterSpans | None = None,
+) -> str:
+  """Prepares text for Vale stdin, blanking selected zones and CL footers.
+
+  Always blanks `FRONTMATTER` lines so YAML frontmatter never leaks into
+  Vale across any syntax. For `org`, `email`, and `commit` syntaxes, also
+  blanks lines marked with `FENCE`, `QUOTE`, or `NOEXPORT` (leaving
+  `HORIZONTAL_RULE` and `SETEXT_UNDERLINE` intact). When `cl_footer_spans` is
+  provided, also blanks ignored trailers, footer lines, `DETAILS` zones, and
+  `KEY=value` lines.
+
+  Args:
+    doc: Masked document to prepare for Vale.
+    cl_footer_spans: Located CL trailer/footer spans, or None when not linting a
+      CL description. For Markdown without frontmatter and
+      `cl_footer_spans=None`, returns `doc.source_text` unchanged.
+
+  Returns:
+    Text buffer to pass on Vale stdin with 1-based line numbers preserved.
+  """
+  blank_non_prose = doc.syntax in ('org', 'email', 'commit')
+  has_frontmatter = any(
+      zone & models.LineZone.FRONTMATTER for zone in doc.zones
+  )
+  if cl_footer_spans is None and not blank_non_prose and not has_frontmatter:
+    return doc.source_text
+  lines: list[str] = []
+  for line_index, line in enumerate(doc.source_lines):
+    zone = doc.zones[line_index]
+    should_blank = (
+        bool(zone & models.LineZone.FRONTMATTER)
+        or (blank_non_prose and bool(zone & _VALE_BLANK_ZONES))
+        or (
+            cl_footer_spans is not None
+            and cl_footer_spans.is_blank_line(
+                line_index, line, zone, mask_blocks.FOOTER_TAG_RE
+            )
+        )
+    )
+    lines.append('' if should_blank else line)
+  return '\n'.join(lines)
 
 
 def parse_vale_json(
@@ -264,7 +314,7 @@ def stage_vale_workspace(
     glossary_terms: Sequence[str] = (),
     vale_bin: str | None = None,
     fallback_bin_names: Sequence[str] = (),
-) -> Iterator[ValeSession | models.ValeSkipReason]:
+) -> Iterator[ValeSession | models.BackendSkipReason]:
   """Stages one ephemeral `.vale.ini` and style symlink tree for a batch.
 
   Args:
@@ -281,8 +331,8 @@ def stage_vale_workspace(
 
   Returns:
     A `ValeSession` when Vale and base styles are available, or a
-    `models.ValeSkipReason` (`'binary_not_found'` or `'styles_not_found'`) when
-    staging is skipped.
+    `models.BackendSkipReason` (`'binary_not_found'` or `'styles_not_found'`)
+    when staging is skipped.
   """
   resolved_bin = resolve_vale_binary(
       vale_bin, fallback_names=fallback_bin_names
@@ -330,7 +380,7 @@ def run_vale_with_session(
     filename: str,
     extension: str,
     timeout_s: float = models.DEFAULT_VALE_TIMEOUT_S,
-) -> models.ValeRunOutcome:
+) -> models.BackendRunOutcome:
   """Executes Vale against `text` using a pre-staged `ValeSession`."""
   cmd = [
       session.vale_bin,
@@ -351,20 +401,22 @@ def run_vale_with_session(
         check=False,
     )
   except subprocess.TimeoutExpired as err:
-    return models.ValeRunOutcome(skip_reason='timeout', detail=str(err))
+    return models.BackendRunOutcome(skip_reason='timeout', detail=str(err))
   except OSError as err:
-    return models.ValeRunOutcome(skip_reason='execution_error', detail=str(err))
+    return models.BackendRunOutcome(
+        skip_reason='execution_error', detail=str(err)
+    )
 
   stderr_text = proc.stderr.strip() if proc.stderr else ''
   if proc.returncode != 0:
-    return models.ValeRunOutcome(
+    return models.BackendRunOutcome(
         skip_reason='execution_error',
         detail=stderr_text or f'exit code {proc.returncode}',
     )
   parsed = parse_vale_json(proc.stdout, filename)
   if parsed is None:
-    return models.ValeRunOutcome(
+    return models.BackendRunOutcome(
         skip_reason='invalid_json',
         detail=stderr_text or 'invalid JSON output from vale',
     )
-  return models.ValeRunOutcome(findings=parsed, detail=stderr_text)
+  return models.BackendRunOutcome(findings=parsed, detail=stderr_text)

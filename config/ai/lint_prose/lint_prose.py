@@ -7,6 +7,8 @@ without coupling to any specific repository layout.
 """
 
 from collections.abc import Sequence
+import dataclasses
+import json
 import os
 import sys
 import types
@@ -42,7 +44,6 @@ if not __package__:
 from . import config  # pylint: disable=g-import-not-at-top
 from . import engine  # pylint: disable=g-import-not-at-top
 from . import mask_inline  # pylint: disable=g-import-not-at-top
-from . import mask_org as mask_org_lib  # pylint: disable=g-import-not-at-top
 from . import models  # pylint: disable=g-import-not-at-top
 
 SCHEMA_VERSION = models.SCHEMA_VERSION
@@ -52,21 +53,87 @@ DEFAULT_VALE_TIMEOUT_S = models.DEFAULT_VALE_TIMEOUT_S
 DEFAULT_HARPER_TIMEOUT_S = models.DEFAULT_HARPER_TIMEOUT_S
 DocumentStats = models.DocumentStats
 Finding = models.Finding
+LintOptions = engine.LintOptions
 LintResult = models.LintResult
 CompiledConfig = models.CompiledConfig
 MaskedDocument = models.MaskedDocument
 LineZone = models.LineZone
 PatternScope = models.PatternScope
 mask_markdown = mask_inline.mask_markdown
-mask_org = mask_org_lib.mask_org
 parse_config = config.parse_config
 load_config = config.load_config
 load_glossary_terms = config.load_glossary_terms
 parse_disabled_rules = config.parse_disabled_rules
 lint_text = engine.lint_text
 lint_files = engine.lint_files
-format_result_json = engine.format_result_json
-format_result_text = engine.format_result_text
+
+
+def mask_org(
+    source_text: str, filename: str = '<stdin>'
+) -> models.MaskedDocument:
+  """Parses and masks Org-mode text into a `MaskedDocument`."""
+  from . import mask_org as mask_org_lib  # pylint: disable=g-import-not-at-top
+
+  return mask_org_lib.mask_org(source_text, filename)
+
+
+def format_result_json(result: models.LintResult) -> str:
+  """Serializes a `LintResult` to the JSON v1 schema string.
+
+  Args:
+    result: Aggregated lint result.
+
+  Returns:
+    Pretty-printed JSON string matching schema version `'1'`.
+  """
+  counts = {'errors': 0, 'warnings': 0, 'info': 0}
+  severity_keys = {'error': 'errors', 'warning': 'warnings', 'info': 'info'}
+  for finding in result.findings:
+    counts[severity_keys.get(finding.severity, 'info')] += 1
+  payload: dict[str, object] = {
+      'version': models.SCHEMA_VERSION,
+      'profile': result.profile,
+      'backends': list(result.backends),
+      'skipped_backends': dict(result.skipped_backends),
+      'ok': result.ok,
+      'counts': counts,
+      'findings': [finding.to_dict() for finding in result.findings],
+  }
+  if result.stats is not None:
+    payload['stats'] = dataclasses.asdict(result.stats)
+  return json.dumps(payload, indent=2)
+
+
+def format_result_text(result: models.LintResult) -> str:
+  """Formats a `LintResult` as human-readable diagnostic lines.
+
+  Args:
+    result: Aggregated lint result.
+
+  Returns:
+    Newline-separated diagnostic lines (plus an optional `stats:` line when
+    `result.stats` is populated), or empty string when clean and stats were not
+    requested.
+  """
+  lines: list[str] = []
+  for finding in result.findings:
+    lines.append(
+        f'{finding.file}:{finding.line}:{finding.col}: '
+        f'{finding.severity.upper()} [{finding.rule}] ({finding.backend}) '
+        f'{finding.message}'
+    )
+    if finding.fix:
+      lines.append(f'  fix: {finding.fix}')
+  if result.stats is not None:
+    stats = result.stats
+    lines.append(
+        f'stats: {stats.words} words, '
+        f'{stats.backticks_per_100w:.2f} backticks/100w, '
+        f'sentence P50/P90 {stats.sentence_words_p50}/'
+        f'{stats.sentence_words_p90}w, '
+        f'{stats.errors} errors, {stats.warnings} warnings, {stats.info} info'
+    )
+  return '\n'.join(lines)
 
 
 def _build_arg_parser() -> 'argparse.ArgumentParser':
@@ -222,23 +289,26 @@ def main(argv: Sequence[str] | None = None) -> int:
   except SystemExit as err:
     return int(err.code) if isinstance(err.code, int) else 2
 
+  options = LintOptions(
+      profile=args.profile,
+      syntax=args.syntax,
+      strict=args.strict,
+      safety_only=args.safety_only,
+      require_footers=not args.no_required_footers,
+      use_vale=not args.no_vale,
+      use_harper=not args.no_harper,
+      overlay_dir=args.overlay,
+      disabled_rules=tuple(args.disable),
+      baseline=args.baseline,
+      glossary_terms=tuple(args.glossary),
+      include_stats=args.stats,
+      style_as_info=args.style_as_info,
+  )
   try:
     result = lint_files(
         args.files or ('-',),
-        profile=args.profile,
-        syntax=args.syntax,
         stdin_filename=args.stdin_filename,
-        strict=args.strict,
-        safety_only=args.safety_only,
-        require_footers=not args.no_required_footers,
-        use_vale=not args.no_vale,
-        use_harper=not args.no_harper,
-        overlay_dir=args.overlay,
-        disabled_rules=args.disable,
-        baseline=args.baseline,
-        glossary=args.glossary,
-        include_stats=args.stats,
-        style_as_info=args.style_as_info,
+        options=options,
     )
   except (OSError, ValueError) as err:
     sys.stderr.write(f'lint_prose: error: {err}\n')

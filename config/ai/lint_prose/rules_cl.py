@@ -6,35 +6,6 @@ from . import mask_blocks
 from . import models
 
 
-def _cl_finding(
-    doc: models.MaskedDocument,
-    line: int,
-    col: int,
-    match: str,
-    message: str,
-    fix: str,
-    *,
-    rule: str = 'cl-hygiene',
-    severity: models.Severity = 'error',
-    non_overridable: bool = False,
-    syntax_error: bool = False,
-) -> models.Finding:
-  """Builds a structural CL description `Finding` with shared defaults."""
-  return models.Finding(
-      doc.filename,
-      line,
-      col,
-      rule,
-      severity,
-      'structural',
-      match,
-      message,
-      fix,
-      non_overridable=non_overridable,
-      syntax_error=syntax_error,
-  )
-
-
 def _last_nonblank_line_number(
     source_lines: Sequence[str],
     ignored_indices: Set[int] = frozenset(),
@@ -110,10 +81,11 @@ def check_cl_subject(
   findings: list[models.Finding] = []
   if (backtick_pos := subject.find('`')) != -1:
     findings.append(
-        _cl_finding(
+        models.structural_finding(
             doc,
             line_number,
             backtick_pos + 1,
+            'cl-hygiene',
             '`',
             'Subject line must be plain text without backticks.',
             f'Remove backticks from line {line_number}.',
@@ -121,10 +93,11 @@ def check_cl_subject(
     )
   if subject.endswith('.'):
     findings.append(
-        _cl_finding(
+        models.structural_finding(
             doc,
             line_number,
             len(subject),
+            'cl-hygiene',
             '.',
             'Subject line must not end with a trailing period.',
             f'Drop the trailing period on line {line_number}.',
@@ -132,10 +105,11 @@ def check_cl_subject(
     )
   if len(subject) > max_subject_len:
     findings.append(
-        _cl_finding(
+        models.structural_finding(
             doc,
             line_number,
             max_subject_len + 1,
+            'cl-hygiene',
             subject[max_subject_len:],
             f'Subject line is {len(subject)} characters '
             f'(max {max_subject_len}).',
@@ -177,10 +151,11 @@ def check_cl_body_structure(
       candidate = candidate[2:-2].strip()
     if candidate.lower() in banned_headers:
       findings.append(
-          _cl_finding(
+          models.structural_finding(
               doc,
               line_index + 1,
               1,
+              'cl-hygiene',
               stripped,
               f'Avoid boilerplate CL section header "{stripped}".',
               'State the motivation and behavior directly in prose.',
@@ -196,10 +171,11 @@ def check_cl_body_structure(
         base_indent = indent
       if is_nested:
         findings.append(
-            _cl_finding(
+            models.structural_finding(
                 doc,
                 line_index + 1,
                 1,
+                'cl-hygiene',
                 stripped[:40],
                 'Nested bullets are disallowed in CL descriptions.',
                 'Flatten to a single bullet level or separate paragraphs.',
@@ -239,10 +215,11 @@ def check_cl_markdown_tag(
   if not markdown_lines or require_markdown_tag in footer_spans.footer_values:
     return ()
   return (
-      _cl_finding(
+      models.structural_finding(
           doc,
           min(markdown_lines),
           1,
+          'cl-hygiene',
           require_markdown_tag,
           f'Markdown formatting requires "{require_markdown_tag}" '
           'in the footer block.',
@@ -264,15 +241,15 @@ def check_cl_required_footers(
       doc.source_lines, footer_spans.ignored_indices
   )
   return tuple(
-      _cl_finding(
+      models.structural_finding(
           doc,
           last_line_number,
           1,
+          'cl-required-footer',
           tag,
           f'Missing required final footer tag "{tag}" at bottom of CL '
           'description.',
           f'Place "{tag}" in the final footer tag block.',
-          rule='cl-required-footer',
           non_overridable=True,
       )
       for tag in required_tags

@@ -58,8 +58,8 @@ _FORBIDDEN_IO_MODULES: frozenset[str] = frozenset({
     'pathlib',
 })
 
-# `mask_org` joins this forbidden set in CL 3 when its import is deferred.
 _SAFETY_ONLY_FORBIDDEN_MODULES: frozenset[str] = frozenset({
+    'mask_org',
     'vale',
     'harper',
     'subprocess',
@@ -149,14 +149,70 @@ def _is_shebang_builder(node: ast.AST) -> bool:
   )
 
 
+def _is_guarded_lint_options_expr(
+    node: ast.expr, guarded_vars: frozenset[str]
+) -> bool:
+  """Returns True when `node` is a `LintOptions` carrying config/overlay_dir."""
+  if isinstance(node, ast.Name):
+    return node.id in guarded_vars
+  if not isinstance(node, ast.Call):
+    return False
+  func = node.func
+  kw_names = {kw.arg for kw in node.keywords if kw.arg is not None}
+  if (isinstance(func, ast.Name) and func.id == 'LintOptions') or (
+      isinstance(func, ast.Attribute) and func.attr == 'LintOptions'
+  ):
+    return bool(kw_names & {'config', 'overlay_dir'})
+  if (
+      isinstance(func, ast.Attribute)
+      and func.attr == 'replace'
+      and node.args
+      and _is_guarded_lint_options_expr(node.args[0], guarded_vars)
+  ):
+    return True
+  return False
+
+
+def _collect_guarded_option_vars(
+    func_node: ast.FunctionDef | ast.AsyncFunctionDef,
+) -> frozenset[str]:
+  """Collects local variable names bound to guarded `LintOptions` values."""
+  assignments: list[tuple[str, ast.expr]] = []
+  for sub in ast.walk(func_node):
+    if isinstance(sub, ast.Assign):
+      for target in sub.targets:
+        if isinstance(target, ast.Name):
+          assignments.append((target.id, sub.value))
+    elif (
+        isinstance(sub, ast.AnnAssign)
+        and isinstance(sub.target, ast.Name)
+        and sub.value is not None
+    ):
+      assignments.append((sub.target.id, sub.value))
+  guarded: set[str] = set()
+  changed = True
+  while changed:
+    changed = False
+    frozen = frozenset(guarded)
+    for var_name, value_node in assignments:
+      if var_name not in guarded and _is_guarded_lint_options_expr(
+          value_node, frozen
+      ):
+        guarded.add(var_name)
+        changed = True
+  return frozenset(guarded)
+
+
 def _collect_hygiene_violations(
     filename: str,
     node: ast.AST,
     enclosing_func: str,
     violations: list[str],
+    guarded_vars: frozenset[str] = frozenset(),
 ) -> None:
   if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
     enclosing_func = node.name
+    guarded_vars = _collect_guarded_option_vars(node)
   elif isinstance(node, ast.expr) and _is_shebang_builder(node):
     if _has_shebang_literal(node) and any(
         _is_sys_executable(sub) for sub in ast.walk(node)
@@ -173,8 +229,12 @@ def _collect_hygiene_violations(
             'os.chdir outside allowlist'
         )
     if _is_direct_lint_entrypoint(node):
-      kw_names = {kw.arg for kw in node.keywords if kw.arg is not None}
-      if not (kw_names & {'config', 'overlay_dir'}):
+      kw_map = {kw.arg: kw.value for kw in node.keywords if kw.arg is not None}
+      has_guard = bool(kw_map.keys() & {'config', 'overlay_dir'}) or (
+          'options' in kw_map
+          and _is_guarded_lint_options_expr(kw_map['options'], guarded_vars)
+      )
+      if not has_guard:
         allowed = _UNGUARDED_LINT_CALL_ALLOWLIST.get(filename, frozenset())
         if enclosing_func not in allowed:
           violations.append(
@@ -182,7 +242,9 @@ def _collect_hygiene_violations(
               'lint_text/lint_files without config= or overlay_dir='
           )
   for child in ast.iter_child_nodes(node):
-    _collect_hygiene_violations(filename, child, enclosing_func, violations)
+    _collect_hygiene_violations(
+        filename, child, enclosing_func, violations, guarded_vars
+    )
 
 
 class ArchitectureGuardrailsTest(unittest.TestCase):

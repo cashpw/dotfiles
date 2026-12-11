@@ -404,23 +404,13 @@ def prepare_harper_input(
   Returns:
     Prepared Markdown text with identical line count and per-line columns.
   """
-  excluded = (
-      cl_footer_spans.ignored_indices | cl_footer_spans.footer_indices
-      if cl_footer_spans is not None
-      else frozenset()
-  )
   is_org = doc.syntax == 'org'
   prepared_lines: list[str] = []
   for line_index, source_line in enumerate(doc.source_lines):
     zone = doc.zones[line_index]
-    is_cl_blank = line_index in excluded or (
-        cl_footer_spans is not None
-        and (
-            bool(zone & models.LineZone.DETAILS)
-            or bool(mask_blocks.FOOTER_TAG_RE.match(source_line.strip()))
-        )
-    )
-    if is_cl_blank:
+    if cl_footer_spans is not None and cl_footer_spans.is_blank_line(
+        line_index, source_line, zone, mask_blocks.FOOTER_TAG_RE
+    ):
       prepared_lines.append('')
       continue
     if is_org:
@@ -732,7 +722,7 @@ def run_harper_batch(
     harper_bin: str | None = None,
     fallback_bin_names: Sequence[str] = (),
     timeout_s: float = models.DEFAULT_HARPER_TIMEOUT_S,
-) -> models.HarperRunOutcome:
+) -> models.BackendRunOutcome:
   """Stages all batch documents and runs `harper-cli lint` once.
 
   Args:
@@ -758,18 +748,18 @@ def run_harper_batch(
     timeout_s: Subprocess timeout in seconds for the batch invocation.
 
   Returns:
-    `HarperRunOutcome` containing normalized findings or skip diagnostics.
+    `BackendRunOutcome` containing normalized findings or skip diagnostics.
   """
   resolved_bin = resolve_harper_binary(
       harper_bin, fallback_names=fallback_bin_names
   )
   if resolved_bin is None:
-    return models.HarperRunOutcome(
+    return models.BackendRunOutcome(
         skip_reason='binary_not_found',
         detail=describe_rejected_harper_override(harper_bin),
     )
   if not prepared_docs:
-    return models.HarperRunOutcome()
+    return models.BackendRunOutcome()
 
   user_dict_lines: tuple[str, ...] = ()
   if use_user_glossary:
@@ -847,16 +837,16 @@ def run_harper_batch(
           check=False,
       )
     except subprocess.TimeoutExpired as err:
-      return models.HarperRunOutcome(skip_reason='timeout', detail=str(err))
+      return models.BackendRunOutcome(skip_reason='timeout', detail=str(err))
     except OSError as err:
-      return models.HarperRunOutcome(
+      return models.BackendRunOutcome(
           skip_reason='execution_error', detail=str(err)
       )
 
   raw_stderr = proc.stderr or ''
   cleaned_stderr = _clean_harper_stderr(raw_stderr)
   if proc.returncode not in (0, 1):
-    return models.HarperRunOutcome(
+    return models.BackendRunOutcome(
         skip_reason='execution_error',
         detail=(
             cleaned_stderr
@@ -867,7 +857,7 @@ def run_harper_batch(
 
   stdout_text = proc.stdout or ''
   if proc.returncode == 1 and not stdout_text.strip():
-    return models.HarperRunOutcome(
+    return models.BackendRunOutcome(
         skip_reason='execution_error',
         detail=cleaned_stderr or raw_stderr.strip() or 'exit code 1',
     )
@@ -875,7 +865,7 @@ def run_harper_batch(
   parsed = _parse_harper_json_for_staged(stdout_text, staged_by_basename)
   if parsed is None:
     if proc.returncode == 1:
-      return models.HarperRunOutcome(
+      return models.BackendRunOutcome(
           skip_reason='execution_error',
           detail=(
               cleaned_stderr
@@ -884,8 +874,8 @@ def run_harper_batch(
               or 'exit code 1'
           ),
       )
-    return models.HarperRunOutcome(
+    return models.BackendRunOutcome(
         skip_reason='invalid_json',
         detail=cleaned_stderr or 'invalid JSON output from harper-cli',
     )
-  return models.HarperRunOutcome(findings=parsed, detail=cleaned_stderr)
+  return models.BackendRunOutcome(findings=parsed, detail=cleaned_stderr)
