@@ -121,8 +121,8 @@ This section configures a backend-agnostic =gptel= UX layer over a direct Gemini
 - *Paired =gptel-quick= defaults*: Pin =gptel-quick-backend= (looked up by name via =(gptel-get-backend "Gemini")= rather than capturing whatever =gptel-backend= an overlay sets) and =gptel-quick-model= (='gemini-flash-latest=) as a pair to satisfy upstream's =(xor gptel-quick-backend gptel-quick-model)= guard. Use upstream =gptel-quick= directly (without disabling =gptel-use-curl=, which would break curl and Unix-socket backends), wrapped only in =cashpw/gptel-quick-no-max-tokens= so thinking models do not exhaust upstream's small ~95-token =gptel-max-tokens= cap on internal reasoning.
 - *Local overlay seams*:
   - =cashpw/gptel-gemini-secret-name=: override the secret name for the Gemini backend.
-  - =cashpw/gptel-skip-auto-prompt-backend-types=: add backend struct types that supply their own base instructions so =cashpw/gptel-send= (=SPC l l=) skips applying =llm-prompts-prompt--default= and leaves =gptel-system-prompt= untouched (entry points =C-c RET=, =gptel-menu=, and =SPC R= invoke =gptel-send= directly and already bypass auto-prompting).
-  - =gptel-make-preset= and =gptel--known-backends=: overlays can register extra backends and =@presets= without editing this file; =SPC l m= (=cashpw/gptel-set-model=) switches any =Backend:model= atomically, =SPC l P= opens upstream =gptel-preset=, and =SPC l j= is left unbound for overlay commands.
+  - =cashpw/gptel-skip-auto-prompt-backend-types=: add backend struct types that supply their own base instructions so =cashpw/gptel-send= (=SPC a l=) skips applying =llm-prompts-prompt--default= and leaves =gptel-system-prompt= untouched (entry points =C-c RET=, =gptel-menu=, and =SPC R= invoke =gptel-send= directly and already bypass auto-prompting).
+  - =gptel-make-preset= and =gptel--known-backends=: overlays can register extra backends and =@presets= without editing this file; =SPC a m= (=cashpw/gptel-set-model=) switches any =Backend:model= atomically, =SPC a P= opens upstream =gptel-preset=, and =SPC a j= is left unbound for overlay commands.
 
 *** Package
 
@@ -306,6 +306,19 @@ so upstream's ~95-token cap truncates short summaries."
   (interactive)
   (require 'gptel-quick)
   (gptel-quick (buffer-substring-no-properties (point-min) (point-max))))
+
+(defun cashpw/gptel-youtube-summary (url)
+  "Fetch the transcript for YouTube URL and send a summary request via `gptel'."
+  (interactive
+   (list (read-string "YouTube URL: "
+                      (ignore-errors (current-kill 0 t)))))
+  (let ((buffer (get-buffer-create "*Gptel YouTube*")))
+    (with-current-buffer buffer
+      (org-mode)
+      (delete-region (point-min) (point-max))
+      (insert (llm-prompts-prompt-extract-wisdom-yt url))
+      (cashpw/gptel-send ""))
+    (display-buffer buffer)))
 
 (defun cashpw/gptel--model-candidates ()
   "Return list of `(\"Backend:model\" BACKEND MODEL)' across `gptel--known-backends'."
@@ -497,7 +510,6 @@ current buffer.  With prefix argument LOCAL-P, sets both buffer-locally."
 (use-package! cashpw-agent-notes
   :load-path (lambda () (expand-file-name "lisp" doom-user-dir))
   :commands (cashpw-agent-notes-insert-comment
-             cashpw-agent-notes-keep-block
              cashpw-agent-notes-scan-markers
              cashpw-agent-notes-jump
              cashpw-agent-notes-rewrite-directive

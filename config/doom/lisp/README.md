@@ -7,7 +7,7 @@ configuration.
 
 | Library | Test suite | Purpose |
 | :--- | :--- | :--- |
-| [cashpw-agent-notes.el](cashpw-agent-notes.el) | [cashpw-agent-notes-test.el](cashpw-agent-notes-test.el) | List-safe `# @agent:` comment insertion, `[agent-added]` fence unwrapping, block-aware marker scanner/jumper, `gptel-rewrite` prose style hook, and comment-only marker font-lock. |
+| [cashpw-agent-notes.el](cashpw-agent-notes.el) | [cashpw-agent-notes-test.el](cashpw-agent-notes-test.el) | List-safe `# @agent:` comment insertion, block-aware marker scanner/jumper, `gptel-rewrite` prose style hook, and comment-only marker font-lock. |
 | [cashpw-blog.el](cashpw-blog.el) | [cashpw-blog-test.el](cashpw-blog-test.el) | Direct Org note scanner, derived `'cashpw-hugo` backend, fail-closed staging verifier, interactive `SPC m m b` commands, and batch CLI exporter for `cashpw.com`. |
 | [cashpw-projectile-titles.el](cashpw-projectile-titles.el) | [cashpw-projectile-titles-test.el](cashpw-projectile-titles-test.el) | Generic Projectile project title cache, static overrides, Marginalia `'projectile-project` annotator, and explicit-refresh hook. |
 | [cashpw-prose.el](cashpw-prose.el) | [cashpw-prose-test.el](cashpw-prose-test.el) | Dual-backend prose linting pairing `harper-ls` (Eglot) with async `lint_prose` (Flymake), reversible buffer-local `flyspell-mode` handoff, Evil `z=`/`zg`/`]s`/`[s` keybindings, and untracked `~/.config/harper-ls/dictionary.txt`. |

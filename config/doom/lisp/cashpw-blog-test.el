@@ -905,22 +905,18 @@ Returns plist with directory paths and known IDs."
                           site-dir))))
             (should-not (string-match-p "Backlinks" neg-md))))))))
 
-;;; 7. Unreviewed Agent Marker & File-Option Guard Tests
+;;; 7. Unreviewed Agent File-Option Guard Tests
 
 (ert-deftest cashpw-blog-test-agent-markers-abort-export-and-skip-backlinks ()
-  "Verify `# [agent-added]' and `#+agent_*:' fail closed without phantom backlinks."
+  "Verify `#+agent_*:' file options fail closed without phantom backlinks."
   (cashpw-blog-test--with-temp-dir root
     (let* ((notes-dir (expand-file-name "notes" root))
            (site-dir (expand-file-name "site" root))
            (posts-dir (expand-file-name "content/posts" site-dir))
            (id-target "20000000-0000-0000-0000-000000000001")
-           (id-top "20000000-0000-0000-0000-000000000002")
-           (id-list "20000000-0000-0000-0000-000000000003")
            (id-opt "20000000-0000-0000-0000-000000000004")
            (id-priv "20000000-0000-0000-0000-000000000005")
            (target-src (expand-file-name "target.org" notes-dir))
-           (top-src (expand-file-name "draft_top.org" notes-dir))
-           (list-src (expand-file-name "draft_list.org" notes-dir))
            (opt-src (expand-file-name "draft_opts.org" notes-dir)))
       (make-directory posts-dir t)
       (cashpw-blog-test--write-file
@@ -928,51 +924,15 @@ Returns plist with directory paths and known IDs."
        (concat ":PROPERTIES:\n:ID:       " id-target "\n:END:\n"
                "#+title: Target note\n#+date: [2026-04-01 Wed 10:00]\n"
                "#+filetags: :public:\n\nClean public body.\n"))
-      ;; Private note with agent markers/options must remain harmless.
+      ;; Private note with agent file options must remain harmless.
       (cashpw-blog-test--write-file
        (expand-file-name "priv_agent.org" notes-dir)
        (concat ":PROPERTIES:\n:ID:       " id-priv "\n:END:\n"
                "#+title: Private AI draft\n#+filetags: :private:\n"
                "#+agent_source: [[id:" id-target "][Target note]]\n"
                "#+agent_draft: t\n\n"
-               "# [agent-added]\nPrivate AI text.\n# [/agent-added]\n"))
-      ;; Case 1: top-level # [agent-added] / # [/agent-added] on :public: note.
-      (cashpw-blog-test--write-file
-       top-src
-       (concat ":PROPERTIES:\n:ID:       " id-top "\n:END:\n"
-               "#+title: Top fence draft\n#+date: [2026-04-02 Thu 10:00]\n"
-               "#+filetags: :public:\n\n"
-               "# [agent-added]\nUnreviewed paragraph.\n# [/agent-added]\n"))
-      (should-error
-       (cashpw-blog-export-all :notes-dir notes-dir :site-dir site-dir
-                               :transclude-allowlist nil :dry-run t :verify-hugo nil))
-      (should-error
-       (cashpw-blog-export-all :notes-dir notes-dir :site-dir site-dir
-                               :transclude-allowlist nil :verify-hugo nil))
-      (should-error
-       (cashpw-blog-export-file top-src :notes-dir notes-dir :site-dir site-dir
-                                :transclude-allowlist nil))
-      (should (null (directory-files posts-dir nil "\\.md\\'")))
-      (delete-file top-src)
-      ;; Case 2: list-indented # [agent-added] / # [/agent-added] on :public: note.
-      (cashpw-blog-test--write-file
-       list-src
-       (concat ":PROPERTIES:\n:ID:       " id-list "\n:END:\n"
-               "#+title: List fence draft\n#+date: [2026-04-03 Fri 10:00]\n"
-               "#+filetags: :public:\n\n"
-               "- Reviewed bullet\n"
-               "  # [AGENT-ADDED]\n"
-               "  - Unreviewed nested bullet\n"
-               "  # [/agent-added]\n"))
-      (should-error
-       (cashpw-blog-export-all :notes-dir notes-dir :site-dir site-dir
-                               :transclude-allowlist nil :dry-run t :verify-hugo nil))
-      (should-error
-       (cashpw-blog-export-file list-src :notes-dir notes-dir :site-dir site-dir
-                                :transclude-allowlist nil))
-      (should (null (directory-files posts-dir nil "\\.md\\'")))
-      (delete-file list-src)
-      ;; Case 3: #+agent_source: [[id:...]] and #+agent_draft: abort export
+               "Private AI text.\n"))
+      ;; #+agent_source: [[id:...]] and #+agent_draft: abort export
       ;; and emit zero phantom backlinks to the referenced :public: note.
       (cashpw-blog-test--write-file
        opt-src
@@ -1034,36 +994,29 @@ Returns plist with directory paths and known IDs."
                "- Bullet two\n\n"
                "#+begin_comment\n"
                "Hidden comment text.\n"
-               "# [agent-added]\n"
                "#+agent_draft: t\n"
                "#+end_comment\n\n"
                "#+begin_src org\n"
-               "# [agent-added]\n"
                "#+agent_draft: t\n"
-               "# [/agent-added]\n"
                "#+end_src\n\n"
                "#+begin_example\n"
                "#+agent_source: [[id:40000000-0000-0000-0000-000000000001]]\n"
                "#+end_example\n\n"
                "#+begin_export html\n"
-               "<!-- # [agent-added] -->\n"
+               "#+agent_draft: t\n"
                "#+end_export\n\n"
                "* Draft :noexport:\n"
                "Hidden draft text.\n"
-               "# [agent-added]\n"
-               "#+agent_draft: t\n"
-               "# [/agent-added]\n\n"
+               "#+agent_draft: t\n\n"
                "** Nested Draft\n"
-               "  # [agent-added]\n"
-               "  # [/agent-added]\n\n"
+               "#+agent_draft: t\n\n"
                "* Cards\n"
                "** Card Prompt\n"
                ":PROPERTIES:\n"
                ":FC_ALGO:  sm2\n"
                ":END:\n"
-               "# [agent-added]\n"
-               "Flashcard draft.\n"
-               "# [/agent-added]\n\n"
+               "#+agent_draft: t\n"
+               "Flashcard draft.\n\n"
                "* Exported Conclusion\n"
                "Final reviewed paragraph.\n"))
       (should-not (cashpw-blog--verify-source-org-file clean-src))
@@ -1081,14 +1034,17 @@ Returns plist with directory paths and known IDs."
         (should-not (string-match-p "@agent" md))
         (should-not (string-match-p "Hidden comment text" md))
         (should-not (string-match-p "Hidden draft text" md)))
-      ;; Heading after :noexport: pops back to exported scope and catches markers.
+      ;; Heading after :noexport: pops back to exported scope and catches file options.
       (cashpw-blog-test--write-file
        leaked-src
        (concat ":PROPERTIES:\n:ID:       30000000-0000-0000-0000-000000000002\n:END:\n"
                "#+title: Post noexport leak\n#+date: [2026-04-06 Mon 10:00]\n"
                "#+filetags: :public:\n\n"
-               "* Draft :noexport:\n# [agent-added]\n# [/agent-added]\n\n"
-               "* Exported After Draft\n# [agent-added]\nOops.\n# [/agent-added]\n"))
+               "* Draft :noexport:\n#+agent_draft: t\n\n"
+               "* Exported After Draft\n"
+               "#+agent_draft: t\n"
+               "#+agent_source: [[id:40000000-0000-0000-0000-000000000001]]\n"
+               "Oops.\n"))
       (should (= (length (cashpw-blog--verify-source-org-file leaked-src)) 2))
       (should-error
        (cashpw-blog-export-all :notes-dir notes-dir :site-dir site-dir

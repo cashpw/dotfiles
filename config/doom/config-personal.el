@@ -524,15 +524,50 @@ For example, if N is 4, return \"four\"."
   (evil-define-key mode keymap key sym))
 
 (unbind-key "t d" doom-leader-map)
+(unbind-key "a" doom-leader-map)
 (map!
  ;; Keep in alphabetical order.
  (:leader
   :desc "at point"
   :n "h h" #'helpful-at-point
   ;; :desc "Langtool" :n "t L" #'langtool-check
-  ;; :desc "LLM" :n "l" #'gptel-send
   :n "r" #'whisper-run
   :n "R" #'cashpw/whisper-run-and-cue-gptel
+  (:prefix
+   ("a" . "agent")
+   ;; Keep direct leaf bindings before nested :prefix blocks so Doom commits
+   ;; the labeled "agent" sparse keymap before inner prefixes overwrite
+   ;; `doom--map-last-prefix'.
+   ;; Reserved unbound keys for optional local overlays and future agent
+   ;; harnesses: d (dispatch notes), f (follow-up), j (overlay prefix),
+   ;; n/N (new session / workspace), r/R (add/view references), s (switch
+   ;; session).
+   :desc "Explain" "e" #'gptel-quick
+   :desc "Explain buffer" "E" (cmd! (cashpw/gptel-quick-buffer))
+   :desc "Chat buffer" "g" #'gptel
+   :desc "Abort" "k" #'cashpw/gptel-abort
+   :desc "Send (C-u: no prompt)" "l" #'cashpw/gptel-send
+   :desc "Backend:model (C-u: local)" "m" #'cashpw/gptel-set-model
+   :desc "Menu" "M" #'gptel-menu
+   :desc "Preset" "P" #'gptel-preset
+   :desc "Rewrite" "w" #'gptel-rewrite
+   :desc "Menu" "?" #'gptel-menu
+   (:prefix
+    ("a" . "@agent")
+    :desc "Add @agent comment" "a" #'cashpw-agent-notes-insert-comment
+    :desc "List @agent markers" "l" #'cashpw-agent-notes-jump)
+   (:prefix
+    ("c" . "Context")
+    :desc "Add text" "t" #'gptel-add
+    :desc "Add file" "f" #'gptel-context-add-file
+    :desc "Add attachment" "a" #'cashpw/gptel-context-add-file-attachment
+    :desc "Remove" "d" #'cashpw/gptel-remove-context
+    :desc "Clear all" "D" #'gptel-context-remove-all)
+   (:prefix
+    ("p" . "Prompts")
+    :desc "Follow-up questions" "f"
+    (cmd! (cashpw/gptel-send (llm-prompts-prompt-follow-up-questions)))
+    :desc "YouTube summary" "y" #'cashpw/gptel-youtube-summary))
   (:prefix
    ("d" . "agenDa")
    :desc "Inbox"
@@ -663,100 +698,6 @@ For example, if N is 4, return \"four\"."
    :desc "majutsu" :n "j" #'majutsu
    :desc "Op log" :n "o" #'majutsu-op-log
    :desc "Dispatch" :n "?" #'majutsu-dispatch)
-  (:prefix
-   ("l")
-   ;; Note: "j" is intentionally left unbound here for optional local overlays.
-   :desc "Send (C-u: no prompt)"
-   :n
-   "l"
-   #'cashpw/gptel-send
-   :desc "Chat buffer"
-   :n
-   "g"
-   #'gptel
-   :desc "Preset"
-   :n
-   "P"
-   #'gptel-preset
-   :desc "Rewrite"
-   :n
-   "w"
-   #'gptel-rewrite
-   :desc "Backend:model (C-u: local)"
-   :n
-   "m"
-   #'cashpw/gptel-set-model
-   :desc "Menu"
-   :n
-   "M"
-   #'gptel-menu
-   (:prefix
-    ("c" . "Context")
-    :desc "Add text"
-    :n
-    "t"
-    #'gptel-add
-    :desc "Add file"
-    :n
-    "f"
-    #'gptel-context-add-file
-    :desc "Add attachment"
-    :n
-    "a"
-    #'cashpw/gptel-context-add-file-attachment
-    :desc "Remove"
-    :n
-    "d"
-    #'cashpw/gptel-remove-context
-    :desc "Clear all"
-    :n
-    "D"
-    #'gptel-context-remove-all)
-   :desc "Explain"
-   :n
-   "e"
-   #'gptel-quick
-   :desc "Explain buffer"
-   :n
-   "E"
-   (cmd! (cashpw/gptel-quick-buffer))
-   :desc "Abort"
-   :n
-   "k"
-   #'cashpw/gptel-abort
-   :desc "Follow up"
-   :n
-   "f"
-   (cmd! (cashpw/gptel-send (llm-prompts-prompt-follow-up-questions)))
-   :desc "YouTube"
-   :n
-   "y"
-   (cmd!
-    (let ((buffer (get-buffer-create "*Gptel YouTube*")))
-      (with-current-buffer buffer
-        (org-mode)
-        (delete-region (point-min) (point-max))
-        ;; (insert
-        ;;  (format "\n** %s\n"
-        ;;          (with-temp-buffer
-        ;;            (org-mode)
-        ;;            (org-timestamp '(16) t)
-        ;;            (buffer-string))))
-        (insert
-         (llm-prompts-prompt-extract-wisdom-yt
-          (read-string "YouTube URL: "
-                       (ignore-errors
-                         (current-kill 0 t)))))
-        (cashpw/gptel-send ""))
-      (display-buffer buffer)))
-   (:prefix
-    ("a" . "@agent")
-    :desc "Add @agent comment"
-    :n "a" #'cashpw-agent-notes-insert-comment
-    :desc "List @agent markers"
-    :n "l" #'cashpw-agent-notes-jump
-    :desc "Keep [agent-added] block"
-    :n "k" #'cashpw-agent-notes-keep-block))
   (:prefix
    ("o")
    :desc "Elfeed"
@@ -1449,6 +1390,19 @@ so upstream's ~95-token cap truncates short summaries."
   (require 'gptel-quick)
   (gptel-quick (buffer-substring-no-properties (point-min) (point-max))))
 
+(defun cashpw/gptel-youtube-summary (url)
+  "Fetch the transcript for YouTube URL and send a summary request via `gptel'."
+  (interactive
+   (list (read-string "YouTube URL: "
+                      (ignore-errors (current-kill 0 t)))))
+  (let ((buffer (get-buffer-create "*Gptel YouTube*")))
+    (with-current-buffer buffer
+      (org-mode)
+      (delete-region (point-min) (point-max))
+      (insert (llm-prompts-prompt-extract-wisdom-yt url))
+      (cashpw/gptel-send ""))
+    (display-buffer buffer)))
+
 (defun cashpw/gptel--model-candidates ()
   "Return list of `(\"Backend:model\" BACKEND MODEL)' across `gptel--known-backends'."
   (cl-loop
@@ -1639,7 +1593,6 @@ current buffer.  With prefix argument LOCAL-P, sets both buffer-locally."
 (use-package! cashpw-agent-notes
   :load-path (lambda () (expand-file-name "lisp" doom-user-dir))
   :commands (cashpw-agent-notes-insert-comment
-             cashpw-agent-notes-keep-block
              cashpw-agent-notes-scan-markers
              cashpw-agent-notes-jump
              cashpw-agent-notes-rewrite-directive
@@ -3092,8 +3045,7 @@ TODO")))))
   :config
   (cashpw-prose-setup))
 
-(after! embark
-  (define-key global-map (kbd "M-E") #'embark-act))
+(map! "M-E" #'embark-act)
 
 (use-package! aggressive-indent
   :hook (emacs-lisp-mode . aggressive-indent-mode))

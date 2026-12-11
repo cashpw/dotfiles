@@ -116,10 +116,6 @@ Symlinks inside these directories are always skipped."
   "\\`[ \t]*:FC_ALGO:\\(?:[ \t]\\|\\'\\)"
   "Regexp matching an org-fc `:FC_ALGO:' property line.")
 
-(defconst cashpw-blog--agent-fence-re
-  "\\`[ \t]*#[ \t]*\\[/?agent-added\\]\\(?:[ \t]\\|\\'\\)"
-  "Regexp matching `# [agent-added]' or `# [/agent-added]' fence lines.")
-
 (defconst cashpw-blog--agent-keyword-re
   "\\`[ \t]*#\\+agent_[a-z0-9_-]*:"
   "Regexp matching `#+agent_*:' file-option keyword lines.")
@@ -1263,9 +1259,9 @@ Returns a list of error strings (nil on pass)."
     errors))
 
 (defun cashpw-blog--verify-source-org-file (org-file)
-  "Verify source ORG-FILE has no unreviewed agent markers or file options.
-Flags `# [agent-added]', `# [/agent-added]', and `#+agent_*:' lines outside
-verbatim/code/comment/export blocks and `:noexport:'/`:FC_ALGO:' subtrees.
+  "Verify source ORG-FILE has no unreviewed agent file options.
+Flags `#+agent_*:' lines outside verbatim/code/comment/export blocks and
+`:noexport:'/`:FC_ALGO:' subtrees.
 Returns a list of error strings (nil on pass)."
   (let ((label (file-name-nondirectory org-file))
         (case-fold-search t)
@@ -1297,16 +1293,11 @@ Returns a list of error strings (nil on pass)."
                  (string-match-p cashpw-blog--fc-algo-re line))
             (when heading-stack
               (setf (cdar heading-stack) t)))
-           ((not (and heading-stack (cdar heading-stack)))
-            (cond
-             ((string-match-p cashpw-blog--agent-fence-re line)
-              (push (format "%s:%d: unreviewed agent marker %S"
-                            label line-no (string-trim line))
-                    errors))
-             ((string-match-p cashpw-blog--agent-keyword-re line)
-              (push (format "%s:%d: unreviewed agent file option %S"
-                            label line-no (string-trim line))
-                    errors))))))
+           ((and (not (and heading-stack (cdar heading-stack)))
+                 (string-match-p cashpw-blog--agent-keyword-re line))
+            (push (format "%s:%d: unreviewed agent file option %S"
+                          label line-no (string-trim line))
+                  errors))))
         (cl-incf line-no)
         (forward-line 1)))
     (nreverse errors)))

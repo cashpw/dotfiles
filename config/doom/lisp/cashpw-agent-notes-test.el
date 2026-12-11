@@ -111,65 +111,6 @@
                     (line-beginning-position) (line-end-position))
                    "# @agent: "))))
 
-(ert-deftest cashpw-agent-notes-test-keep-block-removes-fences-and-errors-outside ()
-  "Verify `[agent-added]' fence removal preserves enclosed prose and list indent."
-  ;; Case 1: List-indented fences with mixed case, cursor in prose.
-  (with-temp-buffer
-    (org-mode)
-    (insert "- item one\n"
-            "  # [agent-added]\n"
-            "  Added continuation.\n"
-            "  # [/AGENT-ADDED]\n"
-            "- item two\n")
-    (goto-char (point-min))
-    (search-forward "  Added")
-    (cashpw-agent-notes-keep-block)
-    (should (equal (buffer-string)
-                   "- item one\n  Added continuation.\n- item two\n"))
-    (should (looking-at-p " continuation\\."))
-    ;; List stays unbroken after fence removal.
-    (goto-char (point-min))
-    (should (eql (length (org-list-struct)) 2)))
-  ;; Case 2: Nested blocks only strip innermost fence pair around point.
-  (with-temp-buffer
-    (insert "# [agent-added]\n"
-            "Outer line\n"
-            "# [agent-added]\n"
-            "Inner line\n"
-            "# [/agent-added]\n"
-            "# [/agent-added]\n")
-    (goto-char (point-min))
-    (search-forward "Inner line")
-    (cashpw-agent-notes-keep-block)
-    (should (equal (buffer-string)
-                   "# [agent-added]\nOuter line\nInner line\n# [/agent-added]\n")))
-  ;; Case 3: Cursor on opening fence line strips pair cleanly even at EOB without newline.
-  (with-temp-buffer
-    (insert "# [agent-added]\nKept line\n# [/agent-added]")
-    (goto-char (point-min))
-    (cashpw-agent-notes-keep-block)
-    (should (equal (buffer-string) "Kept line")))
-  ;; Case 4: Errors outside block or when fences only exist inside src/comment blocks.
-  (with-temp-buffer
-    (insert "Plain text\n"
-            "#+begin_src org\n"
-            "# [agent-added]\n"
-            "Literal example\n"
-            "# [/agent-added]\n"
-            "#+end_src\n"
-            "#+begin_comment\n"
-            "# [agent-added]\n"
-            "Commented example\n"
-            "# [/agent-added]\n"
-            "#+end_comment\n")
-    (goto-char (point-min))
-    (should-error (cashpw-agent-notes-keep-block) :type 'user-error)
-    (search-forward "Literal example")
-    (should-error (cashpw-agent-notes-keep-block) :type 'user-error)
-    (goto-char (point-min))
-    (search-forward "Commented example")
-    (should-error (cashpw-agent-notes-keep-block) :type 'user-error)))
-
 (ert-deftest cashpw-agent-notes-test-scan-markers-rg-and-fallback-parity ()
   "Verify block-aware marker scanning (`rg' vs fallback) and jump command."
   (cashpw-agent-notes-test--with-temp-dir root
@@ -192,10 +133,7 @@
                "#+begin_comment\n"
                "Context line\n"
                "@agent: clarify example\n"
-               "#+end_comment\n\n"
-               "# [agent-added]\n"
-               "New draft sentence.\n"
-               "# [/agent-added]\n"))))
+               "#+end_comment\n"))))
            ;; Code/example/export literals must all be ignored.
            (_ignored-note
             (cashpw-agent-notes-test--write-file
@@ -203,7 +141,6 @@
              (concat
               "#+begin_src python\n"
               "# @agent: ignore python comment\n"
-              "# [agent-added]\n"
               "#+agent_draft: ignored\n"
               "#+end_src\n\n"
               "#+begin_example\n"
@@ -234,9 +171,7 @@
              (list :file real-note :line 8 :kind 'comment
                    :text "# @agent [BLOCKED]: need source")
              (list :file real-note :line 14 :kind 'comment-block
-                   :text "@agent: clarify example")
-             (list :file real-note :line 19 :kind 'added-block
-                   :text "# [agent-added]"))))
+                   :text "@agent: clarify example"))))
       (make-directory (expand-file-name "dir.org" true-root) t)
       (ignore-errors
         (make-symbolic-link real-note
@@ -324,16 +259,12 @@
     (org-mode)
     (cashpw-agent-notes-enable-font-lock)
     (insert "# @agent: outside\n"
-            "  # [agent-added]\n"
             "#+begin_src python\n"
             "# @agent: inside python\n"
             "#+end_src\n")
     (font-lock-ensure)
     (goto-char (point-min))
     (search-forward "@agent:")
-    (should (eq (get-text-property (match-beginning 0) 'face)
-                'cashpw-agent-notes-marker-face))
-    (search-forward "[agent-added]")
     (should (eq (get-text-property (match-beginning 0) 'face)
                 'cashpw-agent-notes-marker-face))
     (search-forward "@agent:")

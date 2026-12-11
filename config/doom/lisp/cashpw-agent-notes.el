@@ -10,10 +10,10 @@
 ;;; Commentary:
 
 ;; Helpers for leaving, jumping to, and reviewing inline agent annotations
-;; (`# @agent:', `@agent:' inside `#+begin_comment', `# [agent-added]' blocks,
-;; and `#+agent_*:' file options) in personal Org notes, plus a
-;; `gptel-rewrite-directives-hook' function enforcing the personal writing
-;; style guide inside `cashpw-agent-notes-dir'.
+;; (`# @agent:', `@agent:' inside `#+begin_comment', and `#+agent_*:' file
+;; options) in personal Org notes, plus a `gptel-rewrite-directives-hook'
+;; function enforcing the personal writing style guide inside
+;; `cashpw-agent-notes-dir'.
 
 ;;; Code:
 
@@ -39,7 +39,7 @@
 
 (defface cashpw-agent-notes-marker-face
   '((t :inherit font-lock-warning-face :weight bold))
-  "Face for `@agent:' and `[agent-added]' markers in Org comments."
+  "Face for `@agent:' markers in Org comments."
   :group 'cashpw-agent-notes)
 
 ;;; Regexes & Directives
@@ -51,14 +51,6 @@
 (defconst cashpw-agent-notes--block-end-re
   "\\`[ \t]*#\\+end_\\([a-z]+\\)\\(?:[ \t]\\|\\'\\)"
   "Regexp matching the closing line of an Org block.")
-
-(defconst cashpw-agent-notes--fence-open-re
-  "\\`[ \t]*#[ \t]*\\[agent-added\\][ \t]*\\'"
-  "Regexp matching an opening `# [agent-added]' fence line.")
-
-(defconst cashpw-agent-notes--fence-close-re
-  "\\`[ \t]*#[ \t]*\\[/agent-added\\][ \t]*\\'"
-  "Regexp matching a closing `# [/agent-added]' fence line.")
 
 (defconst cashpw-agent-notes--agent-mention-re
   "@agent\\(?:[ \t]*\\[[^]]+\\]\\)?[ \t]*:"
@@ -73,17 +65,15 @@
   "Regexp matching `#+agent_*:' file-option keyword lines.")
 
 (defconst cashpw-agent-notes--fallback-candidate-re
-  (concat cashpw-agent-notes--agent-mention-re "\\|\\[agent-added\\]\\|#\\+agent_")
+  (concat cashpw-agent-notes--agent-mention-re "\\|#\\+agent_")
   "Elisp regexp prefiltering `.org' buffers for candidate agent markers.")
 
 (defconst cashpw-agent-notes--font-lock-re
-  (concat "^[ \t]*#[ \t]*\\("
-          cashpw-agent-notes--agent-mention-re
-          "\\|\\[/?agent-added\\]\\)")
-  "Regexp matching `@agent:' and `[/?agent-added]' tokens in Org comments.")
+  (concat "^[ \t]*#[ \t]*\\(" cashpw-agent-notes--agent-mention-re "\\)")
+  "Regexp matching `@agent:' tokens in Org comments.")
 
 (defconst cashpw-agent-notes--rg-candidate-re
-  "^[ \t]*(#[ \t]*\\[agent-added\\][ \t]*$|#\\+agent_[a-z0-9_-]*:)|@agent([ \t]*\\[[^]]+\\])?[ \t]*:"
+  "^[ \t]*#\\+agent_[a-z0-9_-]*:|@agent([ \t]*\\[[^]]+\\])?[ \t]*:"
   "Ripgrep regex prefiltering `.org' files for any candidate agent marker.")
 
 ;; Keep in sync with canonical `~/proj/notes/writing_style_guide.org'.
@@ -142,48 +132,6 @@ Mirrors canonical voice rules in `~/proj/notes/writing_style_guide.org'.")
         (and (string-match "^\\([ \t]*\\)#\\(?:[ \t]\\|$\\)" line)
              (match-string 1 line))
         "")))
-
-(defun cashpw-agent-notes--find-enclosing-fence-pair (target-line)
-  "Return `(OPEN-LINE . CLOSE-LINE)' enclosing TARGET-LINE, or nil.
-Skips `src', `example', `export', and `comment' Org blocks."
-  (let ((case-fold-search t)
-        (in-block nil)
-        (stack nil)
-        (pairs nil)
-        (line-no 1))
-    (save-excursion
-      (goto-char (point-min))
-      (while (not (eobp))
-        (let ((line (buffer-substring-no-properties
-                     (line-beginning-position) (line-end-position))))
-          (cond
-           (in-block
-            (when (cashpw-agent-notes--block-end-p line in-block)
-              (setq in-block nil)))
-           ((when-let* ((btype (cashpw-agent-notes--block-begin-type
-                                line "src" "example" "export" "comment")))
-              (setq in-block btype)))
-           ((string-match-p cashpw-agent-notes--fence-open-re line)
-            (push line-no stack))
-           ((string-match-p cashpw-agent-notes--fence-close-re line)
-            (when stack
-              (push (cons (pop stack) line-no) pairs)))))
-        (cl-incf line-no)
-        (forward-line 1)))
-    (cl-find-if (lambda (pair)
-                  (<= (car pair) target-line (cdr pair)))
-                (nreverse pairs))))
-
-(defun cashpw-agent-notes--delete-line (line-no)
-  "Delete line LINE-NO cleanly, including its line break."
-  (goto-char (point-min))
-  (forward-line (1- line-no))
-  (let ((bol (line-beginning-position))
-        (eol (line-end-position))
-        (next-bol (line-beginning-position 2)))
-    (if (> next-bol eol)
-        (delete-region bol next-bol)
-      (delete-region (if (> bol (point-min)) (1- bol) bol) eol))))
 
 (defun cashpw-agent-notes--list-org-files (root)
   "Return sorted top-level regular non-symlink `.org' truenames in ROOT."
@@ -274,8 +222,6 @@ only for `@agent:' mentions."
            ((when-let* ((kind (cond
                                ((string-match-p cashpw-agent-notes--agent-comment-re line)
                                 'comment)
-                               ((string-match-p cashpw-agent-notes--fence-open-re line)
-                                'added-block)
                                ((string-match-p cashpw-agent-notes--agent-keyword-re line)
                                 'file-option))))
               (push (list :file file
@@ -310,29 +256,10 @@ leading whitespace on existing `#' comment lines, and uses column 0 otherwise."
       (evil-insert-state))))
 
 ;;;###autoload
-(defun cashpw-agent-notes-keep-block ()
-  "Remove `# [agent-added]' and `# [/agent-added]' fences around point.
-Keeps all enclosed text untouched and signals a `user-error' if point is
-not inside a matching fence pair."
-  (interactive)
-  (let ((pair (cashpw-agent-notes--find-enclosing-fence-pair
-               (line-number-at-pos))))
-    (unless pair
-      (user-error "Point is not inside an [agent-added] block"))
-    (let ((marker (point-marker)))
-      (unwind-protect
-          (progn
-            (cashpw-agent-notes--delete-line (cdr pair))
-            (cashpw-agent-notes--delete-line (car pair))
-            (goto-char marker)
-            (message "Removed 2 [agent-added] fence lines"))
-        (set-marker marker nil)))))
-
-;;;###autoload
 (defun cashpw-agent-notes-scan-markers (&optional dir)
   "Scan `.org' files in DIR (default `cashpw-agent-notes-dir') for agent markers.
 Returns a sorted list of plists `(:file FILE :line LINE :kind KIND :text TEXT)'
-where KIND is `comment', `comment-block', `added-block', or `file-option'."
+where KIND is `comment', `comment-block', or `file-option'."
   (let ((root-dir (expand-file-name (or dir cashpw-agent-notes-dir))))
     (unless (file-directory-p root-dir)
       (user-error "Notes directory does not exist: %s" root-dir))
@@ -387,7 +314,7 @@ Returns nil when the current buffer is not visiting a file inside
         cashpw-agent-notes--rewrite-directive-text))))
 
 (defun cashpw-agent-notes--font-lock-matcher (limit)
-  "Match `@agent:' and `[/?agent-added]' tokens inside Org comments up to LIMIT.
+  "Match `@agent:' tokens inside Org comments up to LIMIT.
 Ignores lines whose comment text does not carry pure `font-lock-comment-face'."
   (let ((case-fold-search t)
         (found nil))
@@ -400,7 +327,7 @@ Ignores lines whose comment text does not carry pure `font-lock-comment-face'."
 
 ;;;###autoload
 (defun cashpw-agent-notes-enable-font-lock ()
-  "Highlight `@agent:' and `[agent-added]' markers inside Org comments."
+  "Highlight `@agent:' markers inside Org comments."
   (font-lock-add-keywords
    nil
    '((cashpw-agent-notes--font-lock-matcher
