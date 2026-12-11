@@ -293,10 +293,13 @@
 
 (ert-deftest cashpw-prose-test-workspace-config-merge ()
   "Verify `:harper-ls' merges cleanly with nil, alist, plist, and function configs."
-  (let ((cfg cashpw-prose-harper-config)
-        (cashpw-prose--workspace-config-wrapper nil))
-    ;; Default config never injects `:userDictPath' and disables title-case
-    ;; and Unicode punctuation rewrites.
+  (let* ((cashpw-prose-harper-config nil)
+         (cfg (cl-letf (((symbol-function 'cashpw-prose--resolve-lint-prose)
+                         (lambda () nil)))
+                (cashpw-prose--effective-harper-config)))
+         (cashpw-prose--workspace-config-wrapper nil))
+    ;; Default fallback config never injects `:userDictPath' and disables
+    ;; title-case and Unicode punctuation rewrites.
     (should-not (plist-member cfg :userDictPath))
     (should (equal (plist-get cfg :dialect) "American"))
     (should (equal (plist-get cfg :diagnosticSeverity) "hint"))
@@ -338,6 +341,127 @@
       (should (= calls 1))
       (should (equal (plist-get res :pylsp) '(:enabled t)))
       (should (equal (plist-get res :harper-ls) cfg)))))
+
+(ert-deftest cashpw-prose-test-harper-profiles-ssot-and-fallback ()
+  "Verify `profiles.json' SSOT loading, user override merging, and safe fallback."
+  (cashpw-prose-test--with-temp-dir dir
+    (let* ((pkg-dir (expand-file-name "pkg" dir))
+           (bin-dir (expand-file-name "bin" dir))
+           (py-script (expand-file-name "lint_prose.py" pkg-dir))
+           (symlink-bin (expand-file-name "lint_prose" bin-dir))
+           (profiles-path (expand-file-name "profiles.json" pkg-dir)))
+      (make-directory pkg-dir t)
+      (make-directory bin-dir t)
+      (cashpw-prose-test--write-executable py-script "#!/usr/bin/env python3\n")
+      (make-symbolic-link py-script symlink-bin)
+      ;; Missing `profiles.json' falls back cleanly to built-in defaults.
+      (let ((cashpw-prose-harper-config nil))
+        (cl-letf (((symbol-function 'cashpw-prose--resolve-lint-prose)
+                   (lambda () symlink-bin)))
+          (should-not (cashpw-prose--load-harper-profiles-defaults))
+          (should (equal (cashpw-prose--effective-harper-config)
+                         cashpw-prose--default-harper-config))))
+      ;; Valid `profiles.json' next to symlink target drives `:dialect' and `:linters'.
+      (with-temp-file profiles-path
+        (insert "{\"version\":\"1\",\"harper_dialect\":\"British\","
+                "\"harper_disabled_rules\":[\"UseTitleCase\",\"Spaces\"]}"))
+      (cl-letf (((symbol-function 'cashpw-prose--resolve-lint-prose)
+                 (lambda () symlink-bin)))
+        (let* ((cashpw-prose-harper-config nil)
+               (cfg (cashpw-prose--effective-harper-config))
+               (linters (plist-get cfg :linters)))
+          (should-not (plist-member cfg :userDictPath))
+          (should (equal (plist-get cfg :dialect) "British"))
+          (should (equal (plist-get cfg :diagnosticSeverity) "hint"))
+          (should (eq (plist-get linters :UseTitleCase) :json-false))
+          (should (eq (plist-get linters :Spaces) :json-false))
+          (should-not (plist-member linters :Dashes)))
+        ;; User overrides in `cashpw-prose-harper-config' merge on top of `profiles.json'.
+        (let* ((cashpw-prose-harper-config
+                '(:diagnosticSeverity "warning"
+                  :codeActions (:ForceStable t)
+                  :linters (:Spaces t :LongSentences :json-false)))
+               (cfg (cashpw-prose--effective-harper-config))
+               (linters (plist-get cfg :linters)))
+          (should (equal (plist-get cfg :dialect) "British"))
+          (should (equal (plist-get cfg :diagnosticSeverity) "warning"))
+          (should (equal (plist-get cfg :codeActions) '(:ForceStable t)))
+          (should (eq (plist-get linters :UseTitleCase) :json-false))
+          (should (eq (plist-get linters :Spaces) t))
+          (should (eq (plist-get linters :LongSentences) :json-false)))
+        ;; Explicit `:dialect' override in `cashpw-prose-harper-config' wins.
+        (let* ((cashpw-prose-harper-config '(:dialect "Canadian"))
+               (cfg (cashpw-prose--effective-harper-config)))
+          (should (equal (plist-get cfg :dialect) "Canadian"))
+          (should (eq (plist-get (plist-get cfg :linters) :UseTitleCase) :json-false)))
+        ;; `cashpw-prose--setup-harper' wires the effective SSOT config into Eglot.
+        (let ((orig-ws (default-value 'eglot-workspace-configuration))
+              (orig-progs eglot-server-programs)
+              (orig-hook eglot-managed-mode-hook)
+              (orig-wrapper cashpw-prose--workspace-config-wrapper)
+              (had-lang-adv (advice-member-p #'cashpw-prose--eglot-language-id
+                                             'eglot--languageId))
+              (had-act-adv (advice-member-p #'cashpw-prose--eglot-maybe-activate-p
+                                            'eglot--maybe-activate-editing-mode))
+              (cashpw-prose-harper-config nil))
+          (unwind-protect
+              (progn
+                (setq-default eglot-workspace-configuration
+                              '((:ccls . (:clang (:extraArgs ["-I/opt"])))))
+                (cashpw-prose--setup-harper "/bin/harper-ls")
+                (let* ((ws (default-value 'eglot-workspace-configuration))
+                       (harper-ws (alist-get :harper-ls ws)))
+                  (should (equal (alist-get :ccls ws)
+                                 '(:clang (:extraArgs ["-I/opt"]))))
+                  (should (equal (plist-get harper-ws :dialect) "British"))
+                  (should (equal (plist-get harper-ws :diagnosticSeverity) "hint"))
+                  (should (equal (plist-get harper-ws :linters)
+                                 '(:UseTitleCase :json-false :Spaces :json-false)))))
+            (setq-default eglot-workspace-configuration orig-ws)
+            (setq eglot-server-programs orig-progs
+                  eglot-managed-mode-hook orig-hook
+                  cashpw-prose--workspace-config-wrapper orig-wrapper)
+            (unless had-lang-adv
+              (advice-remove 'eglot--languageId #'cashpw-prose--eglot-language-id))
+            (unless had-act-adv
+              (advice-remove 'eglot--maybe-activate-editing-mode
+                             #'cashpw-prose--eglot-maybe-activate-p)))))
+      ;; Empty `harper_disabled_rules' omits `:linters' instead of emitting nil or stale rules.
+      (with-temp-file profiles-path
+        (insert "{\"harper_dialect\":\"Canadian\",\"harper_disabled_rules\":[]}"))
+      (cl-letf (((symbol-function 'cashpw-prose--resolve-lint-prose)
+                 (lambda () symlink-bin)))
+        (let* ((cashpw-prose-harper-config nil)
+               (cfg (cashpw-prose--effective-harper-config)))
+          (should (equal (plist-get cfg :dialect) "Canadian"))
+          (should (equal (plist-get cfg :diagnosticSeverity) "hint"))
+          (should-not (plist-member cfg :linters)))
+        (let* ((cashpw-prose-harper-config '(:linters (:LongSentences :json-false)))
+               (cfg (cashpw-prose--effective-harper-config)))
+          (should (equal (plist-get cfg :linters) '(:LongSentences :json-false)))))
+      ;; Legacy or partial `profiles.json' falls back per missing key.
+      (with-temp-file profiles-path
+        (insert "{\"harper_dialect\":\"Australian\"}"))
+      (cl-letf (((symbol-function 'cashpw-prose--resolve-lint-prose)
+                 (lambda () symlink-bin)))
+        (let* ((cashpw-prose-harper-config nil)
+               (cfg (cashpw-prose--effective-harper-config)))
+          (should (equal (plist-get cfg :dialect) "Australian"))
+          (should (equal (plist-get cfg :linters)
+                         (plist-get cashpw-prose--default-harper-config :linters)))))
+      ;; Malformed JSON or invalid field types fall back cleanly without errors.
+      (dolist (bad-json '("{corrupt json"
+                          "[1, 2, 3]"
+                          "{\"harper_dialect\":42,\"harper_disabled_rules\":null}"
+                          "{\"harper_dialect\":\"   \",\"harper_disabled_rules\":[\"UseTitleCase\",\"\"]}"))
+        (with-temp-file profiles-path
+          (insert bad-json))
+        (cl-letf (((symbol-function 'cashpw-prose--resolve-lint-prose)
+                   (lambda () symlink-bin)))
+          (let ((cashpw-prose-harper-config nil))
+            (should-not (cashpw-prose--load-harper-profiles-defaults))
+            (should (equal (cashpw-prose--effective-harper-config)
+                           cashpw-prose--default-harper-config))))))))
 
 ;;; Harper Minor Mode & Action Tests
 
@@ -840,10 +964,12 @@
           (should (member "--profile=cl-desc" cmd-py))
           (should (member "--syntax=commit" cmd-py))
           (should (member "--format=json" cmd-py))
+          (should (member "--no-harper" cmd-py))
           (should (member "--stdin-filename=/tmp/x.jjdescription" cmd-py))
           (should (member "--no-required-footers" cmd-py))
           (should (equal (car (last cmd-py)) "-"))
           (should (equal (car cmd-bin) bin-script))
+          (should (member "--no-harper" cmd-bin))
           (should-not (member "-S" cmd-bin)))))))
 
 (ert-deftest cashpw-prose-test-flymake-parsing-clamping-and-formatting ()

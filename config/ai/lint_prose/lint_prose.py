@@ -49,6 +49,7 @@ SCHEMA_VERSION = models.SCHEMA_VERSION
 SUPPORTED_PROFILES = models.SUPPORTED_PROFILES
 SUPPORTED_SYNTAXES = models.SUPPORTED_SYNTAXES
 DEFAULT_VALE_TIMEOUT_S = models.DEFAULT_VALE_TIMEOUT_S
+DEFAULT_HARPER_TIMEOUT_S = models.DEFAULT_HARPER_TIMEOUT_S
 DocumentStats = models.DocumentStats
 Finding = models.Finding
 LintResult = models.LintResult
@@ -74,7 +75,9 @@ def _build_arg_parser() -> 'argparse.ArgumentParser':
 
   parser = argparse.ArgumentParser(
       prog='lint_prose',
-      description='Composable prose linter (structural/safety + Vale).',
+      description=(
+          'Composable prose linter (structural/safety + Vale + Harper).'
+      ),
   )
   parser.add_argument(
       '--profile',
@@ -165,7 +168,12 @@ def _build_arg_parser() -> 'argparse.ArgumentParser':
   parser.add_argument(
       '--no-vale',
       action='store_true',
-      help='Run Python structural and safety checks only.',
+      help='Skip the Vale backend.',
+  )
+  parser.add_argument(
+      '--no-harper',
+      action='store_true',
+      help='Skip the Harper grammar and spelling backend.',
   )
   parser.add_argument(
       '--overlay',
@@ -224,6 +232,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         safety_only=args.safety_only,
         require_footers=not args.no_required_footers,
         use_vale=not args.no_vale,
+        use_harper=not args.no_harper,
         overlay_dir=args.overlay,
         disabled_rules=args.disable,
         baseline=args.baseline,

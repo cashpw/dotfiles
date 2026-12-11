@@ -57,6 +57,89 @@ def validate_profile(
   return profile
 
 
+def _is_executable_file(path: str) -> bool:
+  return os.path.isfile(path) and os.access(path, os.X_OK)
+
+
+def describe_rejected_binary_override(
+    bin_override: str | None = None,
+    *,
+    arg_name: str,
+    env_var: str,
+) -> str:
+  """Returns a diagnostic when an explicit or env binary override is unusable.
+
+  Args:
+    bin_override: Explicit binary path override, or None to check `env_var`.
+    arg_name: Argument name shown when `bin_override` is rejected.
+    env_var: Environment variable name checked when `bin_override` is None.
+
+  Returns:
+    Human-readable rejection detail, or empty string when no override was
+    rejected.
+  """
+  if bin_override is not None:
+    if _is_executable_file(os.path.expanduser(bin_override)):
+      return ''
+    rendered = bin_override if bin_override.strip() else repr(bin_override)
+    return f'{arg_name}={rendered} is not an executable file'
+  env_bin = os.environ.get(env_var, '').strip()
+  if env_bin and not _is_executable_file(os.path.expanduser(env_bin)):
+    return f'{env_var}={env_bin} is not an executable file'
+  return ''
+
+
+def resolve_backend_binary(
+    bin_override: str | None = None,
+    *,
+    env_var: str,
+    default_name: str,
+    fallback_names: Sequence[str] = (),
+) -> str | None:
+  """Resolves an executable backend binary from override, env, or search.
+
+  Resolution order:
+    1. Explicit `bin_override` (expands `~`; returns None if non-executable; no
+       fallback).
+    2. `env_var` when non-empty after stripping whitespace (expands `~`;
+       returns None if non-executable; no fallback).
+    3. Each name in `(default_name, *fallback_names)` in order, checking
+       `shutil.which(name)` and then `~/.local/bin/<name>`.
+
+  Args:
+    bin_override: Explicit binary path override, or None to check environment
+      and search paths.
+    env_var: Environment variable checked when `bin_override` is None.
+    default_name: Primary executable name searched first.
+    fallback_names: Optional ordered executable names searched after
+      `default_name`.
+
+  Returns:
+    Path to an executable binary, or None when none is found.
+  """
+  if bin_override is not None:
+    expanded = os.path.expanduser(bin_override)
+    return expanded if _is_executable_file(expanded) else None
+  env_bin = os.environ.get(env_var, '').strip()
+  if env_bin:
+    expanded = os.path.expanduser(env_bin)
+    return expanded if _is_executable_file(expanded) else None
+  # Deferred so `--safety-only` and hook callers skip `shutil` import cost.
+  import shutil  # pylint: disable=g-import-not-at-top
+
+  seen: set[str] = set()
+  for name in (default_name, *fallback_names):
+    if not name or name in seen:
+      continue
+    seen.add(name)
+    if found := shutil.which(name):
+      return found
+    fallback = os.path.expanduser(os.path.join('~', '.local', 'bin', name))
+    if _is_executable_file(fallback):
+      return fallback
+  return None
+
+
 def resolve_base_dir() -> str:
   """Returns the directory containing `profiles.json`, supporting symlinks."""
   local_dir = os.path.dirname(os.path.abspath(__file__))
@@ -528,6 +611,9 @@ def _parse_profile_config(
       vale_disabled_rules=_dedupe_strings(
           _as_sequence(profile_data.get('vale_disabled_rules'))
       ),
+      harper_disabled_rules=_parse_harper_disabled_rules(
+          profile_data.get('harper_disabled_rules'), 'harper_disabled_rules'
+      ),
   )
 
 
@@ -695,13 +781,13 @@ def _parse_shortlink_config(
   )
 
 
-def _parse_vale_bin_names(raw: object) -> tuple[str, ...]:
-  """Parses and validates fallback Vale executable names from config JSON."""
+def _parse_bin_names(raw: object, field_name: str) -> tuple[str, ...]:
+  """Parses and validates fallback executable names from config JSON."""
   if raw is None:
     return ()
   if not isinstance(raw, Sequence) or isinstance(raw, (str, bytes)):
     raise ValueError(
-        f'Invalid vale_bin_names {raw!r}; expected a list of binary names.'
+        f'Invalid {field_name} {raw!r}; expected a list of binary names.'
     )
   seen: dict[str, None] = {}
   for item in raw:
@@ -716,11 +802,82 @@ def _parse_vale_bin_names(raw: object) -> tuple[str, ...]:
         or any(ch.isspace() for ch in item)
     ):
       raise ValueError(
-          f'Invalid vale_bin_names entry {item!r}; expected a bare binary '
+          f'Invalid {field_name} entry {item!r}; expected a bare binary '
           'name without path separators, "..", or whitespace.'
       )
     seen[item] = None
   return tuple(seen)
+
+
+def _parse_harper_dialect(raw: object) -> str:
+  """Parses and validates the Harper English dialect string."""
+  if raw is None:
+    return 'American'
+  if not isinstance(raw, str):
+    raise ValueError(
+        f'Invalid harper_dialect {raw!r}; expected a dialect string.'
+    )
+  dialect = raw.strip()
+  if (
+      not dialect
+      or dialect.startswith('-')
+      or any(ch.isspace() for ch in dialect)
+  ):
+    raise ValueError(
+        f'Invalid harper_dialect {raw!r}; expected a non-empty dialect name '
+        'without whitespace or leading "-".'
+    )
+  return dialect
+
+
+def _parse_harper_disabled_rules(
+    raw: object, field_name: str
+) -> tuple[str, ...]:
+  """Parses and validates Harper disabled rule names."""
+  if raw is None:
+    return ()
+  if not isinstance(raw, Sequence) or isinstance(raw, (str, bytes)):
+    raise ValueError(
+        f'Invalid {field_name} {raw!r}; expected a list of rule names.'
+    )
+  seen_lower: dict[str, str] = {}
+  for item in raw:
+    if not isinstance(item, str):
+      raise ValueError(
+          f'Invalid {field_name} entry {item!r}; expected a rule name string.'
+      )
+    rule = item.strip()
+    if (
+        not rule
+        or rule.startswith('-')
+        or ',' in rule
+        or any(ch.isspace() for ch in rule)
+    ):
+      raise ValueError(
+          f'Invalid {field_name} entry {item!r}; expected a rule name without '
+          'whitespace, commas, or leading "-".'
+      )
+    lower = rule.lower()
+    if lower not in seen_lower:
+      seen_lower[lower] = rule
+  return tuple(seen_lower.values())
+
+
+def _parse_harper_mask_patterns(raw: object) -> tuple[re.Pattern[str], ...]:
+  """Compiles regex patterns masked before passing prose to Harper."""
+  if raw is None:
+    return ()
+  if not isinstance(raw, Sequence) or isinstance(raw, (str, bytes)):
+    raise ValueError(
+        f'Invalid harper_mask_patterns {raw!r}; expected a list of regex '
+        'patterns.'
+    )
+  compiled: list[re.Pattern[str]] = []
+  for raw_entry in raw:
+    entry, pattern = _as_pattern_entry(raw_entry)
+    re_flags = re.IGNORECASE if _get_bool(entry, 'ignorecase', False) else 0
+    compiled.append(_compile_regex(pattern, re_flags))
+  return tuple(compiled)
 
 
 def extract_known_acronyms(
@@ -788,6 +945,25 @@ def _find_overlay_vocab_accept_files(
   return tuple(found)
 
 
+def load_overlay_vocab_terms(overlay_dir: str | None) -> tuple[str, ...]:
+  """Loads deduplicated raw terms from active overlay `accept.txt` files.
+
+  Args:
+    overlay_dir: Resolved overlay directory path, or None when no overlay is
+      active.
+
+  Returns:
+    Deduplicated tuple of non-empty, non-comment lines from active overlay
+    `accept.txt` files in vocabulary priority order.
+  """
+  seen: dict[str, None] = {}
+  for accept_path in _find_overlay_vocab_accept_files(overlay_dir):
+    with open(accept_path, encoding='utf-8') as vocab_file:
+      for term in parse_glossary_lines(vocab_file.read()):
+        seen[term] = None
+  return tuple(seen)
+
+
 def parse_config(
     base_data: models.JsonObject,
     overlay_data: models.JsonObject | None = None,
@@ -828,9 +1004,7 @@ def parse_config(
     if not profile_name or profile_name != profile_name.strip():
       raise ValueError(f'Invalid profile name {raw_key!r}.')
     if not isinstance(raw_profile_data, Mapping):
-      raise ValueError(
-          f'Profile {profile_name!r} config must be a mapping.'
-      )
+      raise ValueError(f'Profile {profile_name!r} config must be a mapping.')
     profiles[profile_name] = _parse_profile_config(merged, raw_profile_data)
   valid_profiles = frozenset(profiles)
   dismissive_defaults = (
@@ -866,7 +1040,19 @@ def parse_config(
       base_dir=base_dir,
       overlay_dir=overlay_dir,
       known_acronyms=known_acronyms,
-      vale_bin_names=_parse_vale_bin_names(merged.get('vale_bin_names')),
+      vale_bin_names=_parse_bin_names(
+          merged.get('vale_bin_names'), 'vale_bin_names'
+      ),
+      harper_dialect=_parse_harper_dialect(merged.get('harper_dialect')),
+      harper_disabled_rules=_parse_harper_disabled_rules(
+          merged.get('harper_disabled_rules'), 'harper_disabled_rules'
+      ),
+      harper_bin_names=_parse_bin_names(
+          merged.get('harper_bin_names'), 'harper_bin_names'
+      ),
+      harper_mask_patterns=_parse_harper_mask_patterns(
+          merged.get('harper_mask_patterns')
+      ),
   )
 
 

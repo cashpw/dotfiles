@@ -6,7 +6,6 @@ import dataclasses
 import json
 import os
 import re
-import shutil
 import subprocess
 import tempfile
 import types
@@ -35,21 +34,11 @@ class ValeSession:
   env: Mapping[str, str]
 
 
-def _is_executable_file(path: str) -> bool:
-  return os.path.isfile(path) and os.access(path, os.X_OK)
-
-
 def describe_rejected_vale_override(vale_bin: str | None = None) -> str:
   """Returns a diagnostic when an explicit or env Vale override is unusable."""
-  if vale_bin is not None:
-    if _is_executable_file(vale_bin):
-      return ''
-    rendered = vale_bin if vale_bin.strip() else repr(vale_bin)
-    return f'vale_bin={rendered} is not an executable file'
-  env_bin = os.environ.get(_VALE_BIN_ENV_VAR, '').strip()
-  if env_bin and not _is_executable_file(os.path.expanduser(env_bin)):
-    return f'{_VALE_BIN_ENV_VAR}={env_bin} is not an executable file'
-  return ''
+  return config_loader.describe_rejected_binary_override(
+      vale_bin, arg_name='vale_bin', env_var=_VALE_BIN_ENV_VAR
+  )
 
 
 def resolve_vale_binary(
@@ -60,8 +49,8 @@ def resolve_vale_binary(
   """Resolves an executable Vale binary from override, env, `PATH`, or local.
 
   Resolution order:
-    1. Explicit `vale_bin` argument (returns None if non-executable; no
-       fallback).
+    1. Explicit `vale_bin` argument (expands `~`; returns None if
+       non-executable; no fallback).
     2. `LINT_PROSE_VALE_BIN` environment variable when non-empty after stripping
        whitespace (expands `~`; returns None if non-executable; no fallback).
     3. Each name in `('vale', *fallback_names)` in order, checking
@@ -75,23 +64,12 @@ def resolve_vale_binary(
   Returns:
     Path to an executable Vale binary, or None when none is found.
   """
-  if vale_bin is not None:
-    return vale_bin if _is_executable_file(vale_bin) else None
-  env_bin = os.environ.get(_VALE_BIN_ENV_VAR, '').strip()
-  if env_bin:
-    expanded = os.path.expanduser(env_bin)
-    return expanded if _is_executable_file(expanded) else None
-  seen: set[str] = set()
-  for name in ('vale', *fallback_names):
-    if not name or name in seen:
-      continue
-    seen.add(name)
-    if found := shutil.which(name):
-      return found
-    fallback = os.path.expanduser(os.path.join('~', '.local', 'bin', name))
-    if _is_executable_file(fallback):
-      return fallback
-  return None
+  return config_loader.resolve_backend_binary(
+      vale_bin,
+      env_var=_VALE_BIN_ENV_VAR,
+      default_name='vale',
+      fallback_names=fallback_names,
+  )
 
 
 def resolve_base_styles_dir(base_dir: str) -> str | None:

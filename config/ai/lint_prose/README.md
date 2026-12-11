@@ -2,7 +2,8 @@
 
 Standalone standard-library Python linter that checks Markdown, Org-mode, email
 drafts, issue descriptions, and commit or changelist descriptions by composing
-an in-process structural and safety engine with isolated Vale v3 style rules.
+an in-process structural and safety engine with isolated Vale v3 style rules and
+Harper CLI grammar and spelling checks.
 
 ## Architecture and layout
 
@@ -10,15 +11,23 @@ The linter runs a deterministic multi-stage pipeline with zero third-party
 Python dependencies. It first masks non-prose regions (code blocks, drawers,
 tables, metadata, email headers, quoted replies, commit comments, and inline
 code spans) in a length-preserving pass, then runs structural and safety rules
-in Python, and finally pipes masked prose to an isolated Vale v3 subprocess.
+in Python, and finally invokes isolated Vale v3 and Harper CLI subprocesses.
 
 When Vale is available via the `LINT_PROSE_VALE_BIN` override (which disables
 fallback when non-blank), your search path, the user local bin directory, or
 configured fallback binary names, the engine builds a temporary workspace with
 symlinked styles and vocabularies, strips inherited Vale environment variables,
 and runs Vale with global configuration disabled so host configs cannot inject
-unrequested rules. If Vale is absent, the linter degrades cleanly to Python
-structural and safety checks and records the skipped backend in JSON metadata.
+unrequested rules.
+
+When Harper CLI is available via `LINT_PROSE_HARPER_BIN` (which disables
+fallback when non-blank), your search path, the user local bin directory, or
+configured fallback binary names, the engine prepares line-and-column-preserving
+Markdown views that project Org-mode syntax and configured mask patterns. It
+stages an ephemeral merged user dictionary beside an empty file-dictionary
+directory, then runs one batched Harper CLI invocation per run without parallel
+file processing. If Vale or Harper CLI is absent, the linter degrades cleanly
+and records the skipped backend in JSON metadata.
 
 | Path | Purpose |
 | :--- | :--- |
@@ -33,6 +42,7 @@ structural and safety checks and records the skipped backend in JSON metadata.
 | `rules_acronyms.py` | Unexpanded acronym and reverse-definition (`ACR (Full Name)`) checks honoring known acronyms, overlay vocabularies, and glossaries. |
 | `rules_cl.py` | Commit and changelist hygiene (subject length, banned section headers, and footer tag placement). |
 | `vale.py` | Ephemeral `.vale.ini` staging, `--no-global` subprocess execution, and JSON output parsing. |
+| `harper.py` | Ephemeral dictionary staging, same-length Org-to-Markdown projection, batched `harper-cli` execution, and post-filters. |
 | `engine.py` | Syntax resolution, rule composition root, Vale input blanking, and text or JSON formatters. |
 | `profiles.json` | Base profile thresholds (`human-doc`, `bug`, `cl-desc`, `non-technical`, `chat`, `review`, `agent-spec`, `notes`) and generic safety rules. |
 | `core_test.py` | Pure standard-library unit tests covering masking, rules, overlays, and CLI behavior. |
@@ -71,7 +81,8 @@ usage, configuration, or I/O errors.
 | `--syntax=auto\|markdown\|org\|email\|commit` | Selects the masker explicitly instead of inferring from filename (default: `auto`). |
 | `--stdin-filename=NAME` | Assigns a logical filename to single `-` stdin input for `auto` syntax detection and diagnostic output. |
 | `--no-required-footers` | Skips required final footer tag checks on `cl-desc` (useful for human-authored commit buffers). |
-| `--no-vale` | Skips the Vale subprocess and runs only Python structural and safety checks. |
+| `--no-vale` | Skips the Vale subprocess backend. |
+| `--no-harper` | Skips the Harper CLI grammar and spelling backend. |
 | `--safety-only` | Runs non-overridable safety rules (plus required footers on `cl-desc` unless `--no-required-footers` is set). |
 | `--strict` | Exits with status 1 on warnings in addition to errors. |
 | `--style-as-info` | Downgrades advisory voice and style findings to `info` while keeping safety, leak, and broken-rendering syntax findings at `error` severity. |
@@ -102,16 +113,18 @@ match:
 ## Personal glossary
 
 Place machine-local approved terms and acronyms (one per line; blank lines and
-`#` comments are ignored) in `~/.config/lint_prose/glossary.txt` (or override
-its location with `LINT_PROSE_GLOSSARY_PATH`). The linter auto-loads that file
-on every run alongside any explicit `--glossary` flags and stages those terms
-into an ephemeral Vale vocabulary.
+hash comments are ignored) in `~/.config/lint_prose/glossary.txt`, or override
+its location with `LINT_PROSE_GLOSSARY_PATH`. The linter loads that file on
+every run alongside any explicit glossary flags and stages those terms into
+ephemeral Vale and Harper vocabularies. For Harper, the staged dictionary also
+merges `~/.config/harper-ls/dictionary.txt`, overlay accept lists, and known
+acronyms.
 
 ## Testing
 
-Run the pure unit test suite and the end-to-end Vale integration suite (note
-that the package intentionally omits an init file, so run the module via the
-parent directory on the Python module search path):
+Run the pure unit test suite and the end-to-end Vale and Harper integration
+suite (note that the package intentionally omits an init file, so run the module
+via the parent directory on the Python module search path):
 
 ```bash
 PYTHONPATH=~/proj/dotfiles/config/ai python3 -S -B -m unittest lint_prose.core_test -v

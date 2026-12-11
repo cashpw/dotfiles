@@ -23,9 +23,10 @@ SUPPORTED_SYNTAXES: frozenset[str] = frozenset(
     {'auto', 'markdown', 'org', 'email', 'commit'}
 )
 DEFAULT_VALE_TIMEOUT_S = 5.0
+DEFAULT_HARPER_TIMEOUT_S = 5.0
 
 Severity: TypeAlias = Literal['error', 'warning', 'info']
-Backend: TypeAlias = Literal['structural', 'vale']
+Backend: TypeAlias = Literal['structural', 'vale', 'harper']
 ProfileName: TypeAlias = str
 DocSyntax: TypeAlias = Literal['markdown', 'org', 'email', 'commit']
 SyntaxOption: TypeAlias = Literal['auto', 'markdown', 'org', 'email', 'commit']
@@ -33,6 +34,12 @@ JsonObject: TypeAlias = Mapping[str, object]
 ValeSkipReason: TypeAlias = Literal[
     'binary_not_found',
     'styles_not_found',
+    'timeout',
+    'execution_error',
+    'invalid_json',
+]
+HarperSkipReason: TypeAlias = Literal[
+    'binary_not_found',
     'timeout',
     'execution_error',
     'invalid_json',
@@ -227,7 +234,7 @@ class Finding:
     col: 1-based column number of the finding.
     rule: Stable rule identifier (for example, `'em-dash'` or `'cashpw.Slop'`).
     severity: Normalized severity level (`'error'`, `'warning'`, or `'info'`).
-    backend: Producing backend (`'structural'` or `'vale'`).
+    backend: Producing backend (`'structural'`, `'vale'`, or `'harper'`).
     match: Matched text snippet or codepoint representation.
     message: Human-readable explanation of the issue.
     fix: Optional suggested remediation text.
@@ -350,6 +357,15 @@ class ValeRunOutcome:
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
+class HarperRunOutcome:
+  """Result of running Harper on a batch, preserving failure diagnostics."""
+
+  findings: tuple[Finding, ...] = ()
+  skip_reason: HarperSkipReason | None = None
+  detail: str = ''
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
 class BacktickDensityConfig:
   """Thresholds for body-prose inline code span density checks."""
 
@@ -454,7 +470,7 @@ class AcronymsConfig:
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class ProfileConfig:
-  """Compiled per-profile structural and Vale rule configuration."""
+  """Compiled per-profile structural, Vale, and Harper rule configuration."""
 
   backtick_density: BacktickDensityConfig = BacktickDensityConfig()
   bold_colon_wall: BoldColonWallConfig = BoldColonWallConfig()
@@ -465,6 +481,7 @@ class ProfileConfig:
   cl_hygiene: ClHygieneConfig = ClHygieneConfig()
   acronyms: AcronymsConfig = AcronymsConfig()
   vale_disabled_rules: tuple[str, ...] = ()
+  harper_disabled_rules: tuple[str, ...] = ()
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -546,6 +563,13 @@ class CompiledConfig:
       config, overlay config, and overlay Vale `accept.txt` vocabularies.
     vale_bin_names: Ordered fallback executable names searched after `'vale'`
       when locating a Vale binary.
+    harper_dialect: Harper English dialect passed via `--dialect`.
+    harper_disabled_rules: Top-level Harper rule names disabled across all
+      profiles via `--ignore`.
+    harper_bin_names: Ordered fallback executable names searched after
+      `'harper-cli'` when locating a Harper binary.
+    harper_mask_patterns: Precompiled regexes masked to same-length inline code
+      spans before passing prose to Harper.
   """
 
   version: str
@@ -558,3 +582,7 @@ class CompiledConfig:
   overlay_dir: str | None = None
   known_acronyms: frozenset[str] = frozenset()
   vale_bin_names: tuple[str, ...] = ()
+  harper_dialect: str = 'American'
+  harper_disabled_rules: tuple[str, ...] = ()
+  harper_bin_names: tuple[str, ...] = ()
+  harper_mask_patterns: tuple[re.Pattern[str], ...] = ()

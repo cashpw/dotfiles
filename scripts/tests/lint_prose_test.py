@@ -1,4 +1,4 @@
-"""CLI, packaging, symlink, and host-Vale integration tests for lint_prose."""
+"""CLI, packaging, symlink, and host-Vale/Harper integration tests."""
 
 import io
 import json
@@ -18,6 +18,7 @@ _LINT_PROSE_DIR = os.path.join(_AI_CONFIG_DIR, 'lint_prose')
 if _AI_CONFIG_DIR not in sys.path:
   sys.path.insert(0, _AI_CONFIG_DIR)
 
+from lint_prose import harper  # pylint: disable=g-import-not-at-top
 from lint_prose import lint_prose  # pylint: disable=g-import-not-at-top
 
 
@@ -38,6 +39,7 @@ class CliPackagingAndSymlinkTest(unittest.TestCase):
             '-B',
             cli_path,
             '--no-vale',
+            '--no-harper',
             '--format=json',
             '-',
         ],
@@ -65,6 +67,7 @@ class CliPackagingAndSymlinkTest(unittest.TestCase):
               '-B',
               link_path,
               '--no-vale',
+              '--no-harper',
               '--format=json',
               '-',
           ],
@@ -103,6 +106,7 @@ class CliPackagingAndSymlinkTest(unittest.TestCase):
               '-B',
               farm_cli,
               '--no-vale',
+              '--no-harper',
               '--format=json',
               '-',
           ],
@@ -127,7 +131,9 @@ class CliPackagingAndSymlinkTest(unittest.TestCase):
       with mock.patch.object(sys, 'stdout', out), mock.patch.object(
           sys, 'stderr', err
       ):
-        rc_default = lint_prose.main(['--no-vale', '--format=json', sample])
+        rc_default = lint_prose.main(
+            ['--no-vale', '--no-harper', '--format=json', sample]
+        )
       self.assertEqual(rc_default, 0)
       payload = json.loads(out.getvalue())
       self.assertEqual(payload['version'], '1')
@@ -142,7 +148,7 @@ class CliPackagingAndSymlinkTest(unittest.TestCase):
       out_strict = io.StringIO()
       with mock.patch.object(sys, 'stdout', out_strict):
         rc_strict = lint_prose.main(
-            ['--no-vale', '--strict', '--format=json', sample]
+            ['--no-vale', '--no-harper', '--strict', '--format=json', sample]
         )
       self.assertEqual(rc_strict, 1)
       self.assertFalse(json.loads(out_strict.getvalue())['ok'])
@@ -175,6 +181,7 @@ class CliPackagingAndSymlinkTest(unittest.TestCase):
             '-B',
             cli_path,
             '--no-vale',
+            '--no-harper',
             '--format=json',
             '--stdin-filename=notes.org',
             '-',
@@ -206,6 +213,7 @@ class CliPackagingAndSymlinkTest(unittest.TestCase):
               '-B',
               cli_path,
               '--no-vale',
+              '--no-harper',
               '--profile=cl-desc',
               '--syntax=commit',
               '--no-required-footers',
@@ -240,6 +248,7 @@ class CliPackagingAndSymlinkTest(unittest.TestCase):
             '-B',
             cli_path,
             '--no-vale',
+            '--no-harper',
             '--baseline=2',
             '--stats',
             '--format=json',
@@ -262,6 +271,7 @@ class CliPackagingAndSymlinkTest(unittest.TestCase):
             '-B',
             cli_path,
             '--no-vale',
+            '--no-harper',
             '--style-as-info',
             '--strict',
             '--stats',
@@ -292,7 +302,7 @@ class HostValeCanaryTest(unittest.TestCase):
         'We leverage tools — third time.\n'
         '<!-- vale on -->\n'
     )
-    result = lint_prose.lint_text(doc, use_vale=True)
+    result = lint_prose.lint_text(doc, use_vale=True, use_harper=False)
     self.assertIn('vale', result.backends)
     self.assertEqual(
         [finding.rule for finding in result.findings if finding.line == 2],
@@ -338,7 +348,7 @@ class HostValeCanaryTest(unittest.TestCase):
           },
       ):
         result = lint_prose.lint_text(
-            'A clean canaryword sentence.\n', use_vale=True
+            'A clean canaryword sentence.\n', use_vale=True, use_harper=False
         )
       self.assertIn('vale', result.backends)
       self.assertEqual(
@@ -376,7 +386,11 @@ class HostValeCanaryTest(unittest.TestCase):
 
       doc_md = '# Using AcmeTool cleanly\n\nAvoid synergetic phrasing.\n'
       result = lint_prose.lint_text(
-          doc_md, profile='human-doc', overlay_dir=overlay, use_vale=True
+          doc_md,
+          profile='human-doc',
+          overlay_dir=overlay,
+          use_vale=True,
+          use_harper=False,
       )
       self.assertIn('vale', result.backends)
       self.assertIn('work.CustomBuzz', _rules(result))
@@ -426,7 +440,11 @@ class HostValeCanaryTest(unittest.TestCase):
         'We utilize live prose here.\n'
     )
     result = lint_prose.lint_text(
-        org_doc, filename='notes.org', profile='human-doc', use_vale=True
+        org_doc,
+        filename='notes.org',
+        profile='human-doc',
+        use_vale=True,
+        use_harper=False,
     )
     self.assertIn('vale', result.backends)
     vale_lines = sorted({
@@ -453,6 +471,7 @@ class HostValeCanaryTest(unittest.TestCase):
         profile='human-doc',
         syntax='email',
         use_vale=True,
+        use_harper=False,
     )
     self.assertIn('vale', result.backends)
     vale_lines = sorted({
@@ -479,6 +498,7 @@ class HostValeCanaryTest(unittest.TestCase):
         profile='human-doc',
         syntax='commit',
         use_vale=True,
+        use_harper=False,
     )
     self.assertIn('vale', result.backends)
     vale_findings = [
@@ -500,6 +520,7 @@ class HostValeCanaryTest(unittest.TestCase):
         glossary=('AcmeTerm',),
         disabled_rules=('cashpw.Slop',),
         use_vale=True,
+        use_harper=False,
         use_user_glossary=False,
     )
     self.assertIn('vale', result.backends)
@@ -510,6 +531,7 @@ class HostValeCanaryTest(unittest.TestCase):
         style_as_info=True,
         strict=True,
         use_vale=True,
+        use_harper=False,
         use_user_glossary=False,
     )
     self.assertTrue(soft.ok)
@@ -525,7 +547,7 @@ class HostValeCanaryTest(unittest.TestCase):
         'The cache is configured per cell.\n'
     )
     clean_res = lint_prose.lint_text(
-        clean_doc, use_vale=True, use_user_glossary=False
+        clean_doc, use_vale=True, use_harper=False, use_user_glossary=False
     )
     self.assertIn('vale', clean_res.backends)
     self.assertEqual(clean_res.findings, (), msg=str(clean_res.findings))
@@ -538,7 +560,7 @@ class HostValeCanaryTest(unittest.TestCase):
         'Compute LAP once without defining it.\n'
     )
     noisy_res = lint_prose.lint_text(
-        noisy_doc, use_vale=True, use_user_glossary=False
+        noisy_doc, use_vale=True, use_harper=False, use_user_glossary=False
     )
     self.assertIn('vale', noisy_res.backends)
     rules_by_line = {}
@@ -571,6 +593,7 @@ class HostValeCanaryTest(unittest.TestCase):
           profile='human-doc',
           overlay_dir=empty_dir,
           use_vale=True,
+          use_harper=False,
           use_user_glossary=False,
       )
       cl_res = lint_prose.lint_text(
@@ -579,6 +602,7 @@ class HostValeCanaryTest(unittest.TestCase):
           require_footers=False,
           overlay_dir=empty_dir,
           use_vale=True,
+          use_harper=False,
           use_user_glossary=False,
       )
     self.assertIn('vale', human_res.backends)
@@ -611,6 +635,7 @@ class HostValeCanaryTest(unittest.TestCase):
               glossary=tuple(case.get('glossary', ())),
               overlay_dir=empty_dir,
               use_vale=True,
+              use_harper=False,
               use_user_glossary=False,
           )
           self.assertIn('vale', result.backends)
@@ -671,6 +696,229 @@ class HostValeCanaryTest(unittest.TestCase):
                     f' {finding!r}'
                 ),
             )
+
+
+@unittest.skipUnless(
+    harper.resolve_harper_binary(), 'harper-cli binary not installed'
+)
+class HostHarperCanaryTest(unittest.TestCase):
+
+  def test_harper_markdown_typos_directives_and_exclusions(self):
+    doc = (
+        '---\n'
+        'title: Frontmatter teh ignored\n'
+        '---\n\n'
+        '# Sentence case heading with 1-5 and ...\n\n'
+        '```python\n'
+        'teh_code = 1\n'
+        '```\n\n'
+        'Clean prose with `camelCaseTypo` and camelCaseId and snake_case_id.\n'
+        '<!-- lint-prose: disable-next-line harper.The -->\n'
+        'Suppressed teh typo on line 13.\n'
+        '<!-- keep -->\n'
+        'Kept teh typo and a orange on line 15.\n'
+        '<!-- /keep -->\n'
+        'Live teh typo and a orange here.\n'
+    )
+    with tempfile.TemporaryDirectory() as empty_dir:
+      result = lint_prose.lint_text(
+          doc,
+          filename='doc.md',
+          profile='notes',
+          overlay_dir=empty_dir,
+          use_vale=False,
+          use_harper=True,
+          use_user_glossary=False,
+      )
+    self.assertIn('harper', result.backends)
+    self.assertEqual(dict(result.skipped_backends), {})
+    self.assertTrue(result.ok)
+    harper_findings = [f for f in result.findings if f.backend == 'harper']
+    self.assertEqual(
+        [(f.line, f.col, f.rule, f.match) for f in harper_findings],
+        [
+            (17, 6, 'harper.The', 'teh'),
+            (17, 19, 'harper.AnA', 'a'),
+        ],
+        msg=str(harper_findings),
+    )
+
+  def test_harper_org_projection_and_exclusions(self):
+    org_doc = (
+        ':PROPERTIES:\n'
+        ':ID: zxqvw-123\n'
+        ':END:\n'
+        '#+TITLE: My teh title\n'
+        '#+CAPTION: My teh caption\n'
+        '#+AUTHOR: Jane\n'
+        '#+BEGIN_SRC python\n'
+        'teh_var = 1\n'
+        '#+END_SRC\n'
+        '#+BEGIN_COMMENT\n'
+        'Comment teh ignored.\n'
+        '#+END_COMMENT\n'
+        '#+BEGIN_QUOTE\n'
+        'Quote teh ignored.\n'
+        '#+END_QUOTE\n'
+        '* Hidden :noexport:zxqvw:\n'
+        'Noexport teh ignored.\n'
+        '* TODO Heading with teh typo :work:\n'
+        '# Comment line with teh typo\n'
+        'See [[id:zxqvw-id][teh link]] and =zxqvwVerb= and ~zxqvwCode~.\n'
+        '| Col | Note |\n'
+        '|-----+------|\n'
+        '| A | Table teh cell |\n'
+    )
+    with tempfile.TemporaryDirectory() as empty_dir:
+      result = lint_prose.lint_text(
+          org_doc,
+          filename='notes.org',
+          overlay_dir=empty_dir,
+          use_vale=False,
+          use_harper=True,
+          use_user_glossary=False,
+      )
+    self.assertIn('harper', result.backends)
+    harper_findings = [f for f in result.findings if f.backend == 'harper']
+    self.assertEqual(
+        [(f.line, f.col, f.rule, f.match) for f in harper_findings],
+        [
+            (4, 13, 'harper.The', 'teh'),
+            (5, 15, 'harper.The', 'teh'),
+            (18, 21, 'harper.The', 'teh'),
+            (20, 20, 'harper.The', 'teh'),
+            (23, 13, 'harper.The', 'teh'),
+        ],
+        msg=str(harper_findings),
+    )
+
+  def test_harper_dictionary_glossary_acronym_plurals_and_mask_patterns(self):
+    with tempfile.TemporaryDirectory() as tmp_dir:
+      overlay_dir = os.path.join(tmp_dir, 'overlay')
+      os.makedirs(overlay_dir)
+      with open(
+          os.path.join(overlay_dir, 'overlay.json'), 'w', encoding='utf-8'
+      ) as ovr_f:
+        json.dump(
+            {
+                'harper_mask_patterns': [
+                    r'(?<![/\w.])short/[A-Za-z0-9._-]+',
+                ]
+            },
+            ovr_f,
+        )
+
+      doc = 'See short/zxqvw-slug for Zxqvword and XQs details.\n'
+      unlisted = lint_prose.lint_text(
+          doc,
+          overlay_dir=overlay_dir,
+          use_vale=False,
+          use_harper=True,
+          use_user_glossary=False,
+      )
+      unlisted_matches = [
+          f.match for f in unlisted.findings if f.rule == 'harper.SpellCheck'
+      ]
+      self.assertIn('Zxqvword', unlisted_matches)
+      self.assertIn('XQs', unlisted_matches)
+      self.assertNotIn('zxqvw', unlisted_matches)
+
+      listed = lint_prose.lint_text(
+          doc,
+          overlay_dir=overlay_dir,
+          glossary=('Zxqvword,XQ',),
+          use_vale=False,
+          use_harper=True,
+          use_user_glossary=False,
+      )
+      self.assertEqual(
+          [f for f in listed.findings if f.backend == 'harper'],
+          [],
+          msg=str(listed.findings),
+      )
+
+  def test_harper_cli_subprocess_json_strict_and_no_harper(self):
+    cli_path = os.path.join(_LINT_PROSE_DIR, 'lint_prose.py')
+    with tempfile.TemporaryDirectory() as tmp_dir:
+      md_file = os.path.join(tmp_dir, 'sample.md')
+      org_file = os.path.join(tmp_dir, 'sample.org')
+      with open(md_file, 'w', encoding='utf-8') as f_md:
+        f_md.write('This has teh typo.\n')
+      with open(org_file, 'w', encoding='utf-8') as f_org:
+        f_org.write('* TODO Heading with teh typo :tag:\n')
+
+      proc = subprocess.run(
+          [
+              sys.executable,
+              '-S',
+              '-B',
+              cli_path,
+              '--no-vale',
+              f'--overlay={tmp_dir}',
+              '--format=json',
+              md_file,
+              org_file,
+          ],
+          text=True,
+          capture_output=True,
+          check=False,
+      )
+      self.assertEqual(proc.returncode, 0, msg=proc.stderr)
+      payload = json.loads(proc.stdout)
+      self.assertEqual(payload['version'], '1')
+      self.assertEqual(payload['backends'], ['structural', 'harper'])
+      self.assertEqual(payload['skipped_backends'], {})
+      self.assertTrue(payload['ok'])
+      self.assertEqual(
+          [
+              (f['file'], f['line'], f['col'], f['rule'])
+              for f in payload['findings']
+          ],
+          [
+              (md_file, 1, 10, 'harper.The'),
+              (org_file, 1, 21, 'harper.The'),
+          ],
+      )
+
+      strict_proc = subprocess.run(
+          [
+              sys.executable,
+              '-S',
+              '-B',
+              cli_path,
+              '--no-vale',
+              '--strict',
+              f'--overlay={tmp_dir}',
+              '--format=json',
+              md_file,
+          ],
+          text=True,
+          capture_output=True,
+          check=False,
+      )
+      self.assertEqual(strict_proc.returncode, 1, msg=strict_proc.stderr)
+      self.assertFalse(json.loads(strict_proc.stdout)['ok'])
+
+      no_harper_proc = subprocess.run(
+          [
+              sys.executable,
+              '-S',
+              '-B',
+              cli_path,
+              '--no-vale',
+              '--no-harper',
+              f'--overlay={tmp_dir}',
+              '--format=json',
+              md_file,
+          ],
+          text=True,
+          capture_output=True,
+          check=False,
+      )
+      self.assertEqual(no_harper_proc.returncode, 0, msg=no_harper_proc.stderr)
+      nh_payload = json.loads(no_harper_proc.stdout)
+      self.assertEqual(nh_payload['backends'], ['structural'])
+      self.assertEqual(nh_payload['findings'], [])
 
 
 if __name__ == '__main__':

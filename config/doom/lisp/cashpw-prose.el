@@ -101,21 +101,30 @@ When nil, uses `LINT_PROSE_GLOSSARY_PATH' if non-empty, otherwise
   :type 'string
   :group 'cashpw-prose)
 
-(defcustom cashpw-prose-harper-config
+(defcustom cashpw-prose-harper-config nil
+  "Optional `:harper-ls' overrides merged into `eglot-workspace-configuration'.
+When nil, `:dialect' and disabled `:linters' are read from `lint_prose''s
+sibling `profiles.json' (falling back to `cashpw-prose--default-harper-config')
+with `:diagnosticSeverity' defaulting to \"hint\".  Explicit keys set here
+override those defaults (with `:linters' merged per rule).  Intentionally
+omits `:userDictPath' so Harper keeps its local untracked user dictionary
+(`~/.config/harper-ls/dictionary.txt')."
+  :type 'plist
+  :group 'cashpw-prose)
+
+;;; Internal Constants & State
+
+(defconst cashpw-prose--default-harper-config
   '(:dialect "American"
     :diagnosticSeverity "hint"
     :linters (:UseTitleCase :json-false
               :UseEllipsisCharacter :json-false
               :Dashes :json-false
               :NumericRangeEnDash :json-false))
-  "Default `:harper-ls' settings merged into `eglot-workspace-configuration'.
+  "Fallback `:harper-ls' config used when `lint_prose''s `profiles.json' is absent.
 Intentionally omits `:userDictPath' so Harper keeps its local untracked
 user dictionary (`~/.config/harper-ls/dictionary.txt'), and disables
-Unicode punctuation replacements so plain ASCII authoring stays clean."
-  :type 'plist
-  :group 'cashpw-prose)
-
-;;; Internal Constants & State
+Unicode punctuation replacements so plain ASCII authoring stays clean.")
 
 (defconst cashpw-prose--eglot-explicit-modes
   '((org-mode :language-id "org")
@@ -468,6 +477,103 @@ not hijacked.  Uses HARPER-PROGRAM as the server command."
                                  eglot-server-programs)))
     (setq eglot-server-programs
           (append (list explicit-entry) filtered (list text-entry)))))
+
+(defun cashpw-prose--profiles-json-path (&optional program)
+  "Return readable sibling `profiles.json' path for `lint_prose' PROGRAM, or nil.
+Checks alongside PROGRAM first, then alongside `(file-truename PROGRAM)' so
+symlinked executables like `~/.local/bin/lint_prose' locate their config."
+  (let ((exe (or program (cashpw-prose--resolve-lint-prose))))
+    (when (and (stringp exe) (not (string-empty-p exe)))
+      (let* ((local-dir (file-name-directory (expand-file-name exe)))
+             (local-path (and local-dir (expand-file-name "profiles.json" local-dir)))
+             (true-exe (ignore-errors (file-truename exe)))
+             (true-dir (and true-exe (file-name-directory true-exe)))
+             (true-path (and true-dir (expand-file-name "profiles.json" true-dir))))
+        (cond
+         ((and local-path (file-regular-p local-path) (file-readable-p local-path))
+          local-path)
+         ((and true-path (file-regular-p true-path) (file-readable-p true-path))
+          true-path))))))
+
+(defun cashpw-prose--valid-harper-token-p (value)
+  "Return trimmed VALUE when it is a valid Harper dialect or rule token."
+  (when (stringp value)
+    (let ((trimmed (string-trim value)))
+      (when (and (not (string-empty-p trimmed))
+                 (not (string-prefix-p "-" trimmed))
+                 (not (string-match-p "[ \t\r\n,]" trimmed)))
+        trimmed))))
+
+(defun cashpw-prose--load-harper-profiles-defaults (&optional program)
+  "Load `:dialect' and `:linters' defaults from `lint_prose''s `profiles.json'.
+Looks for `profiles.json' next to PROGRAM (defaulting to
+`cashpw-prose--resolve-lint-prose') and its `file-truename'.  Returns a plist
+with present valid `:dialect' and/or `:linters' keys, or nil when
+`profiles.json' is missing, unreadable, malformed, or defines neither key."
+  (when-let* ((path (cashpw-prose--profiles-json-path program)))
+    (condition-case nil
+        (with-temp-buffer
+          (insert-file-contents path)
+          (goto-char (point-min))
+          (let* ((payload (json-parse-buffer :object-type 'hash-table
+                                             :array-type 'list
+                                             :null-object :null
+                                             :false-object :json-false))
+                 (result nil))
+            (when (hash-table-p payload)
+              (when-let* ((dialect (cashpw-prose--valid-harper-token-p
+                                    (gethash "harper_dialect" payload))))
+                (setq result (plist-put result :dialect dialect)))
+              (let* ((missing (make-symbol "missing"))
+                     (rules (gethash "harper_disabled_rules" payload missing)))
+                (when (and (not (eq rules missing))
+                           (listp rules)
+                           (cl-every #'cashpw-prose--valid-harper-token-p rules))
+                  (let ((linters nil))
+                    (dolist (rule rules)
+                      (let ((trimmed (string-trim rule)))
+                        (setq linters
+                              (plist-put linters
+                                         (intern (concat ":" trimmed))
+                                         :json-false))))
+                    (setq result (plist-put result :linters linters))))))
+            result))
+      (error nil))))
+
+(defun cashpw-prose--merge-plists (base overrides)
+  "Return a new plist merging OVERRIDES onto BASE.
+For keys present in both plists, values in OVERRIDES replace those in BASE."
+  (let ((merged (copy-sequence base)))
+    (cl-loop for (key val) on overrides by #'cddr
+             do (setq merged (plist-put merged key val)))
+    merged))
+
+(defun cashpw-prose--effective-harper-config (&optional program)
+  "Build the effective `:harper-ls' workspace configuration plist.
+Combines `cashpw-prose--default-harper-config', valid `:dialect' and `:linters'
+defaults loaded from `lint_prose''s sibling `profiles.json' (via PROGRAM or
+`cashpw-prose--resolve-lint-prose'), and explicit overrides from
+`cashpw-prose-harper-config' (merging `:linters' per rule).  Omits `:linters'
+when empty so JSON encoding does not emit a null linters map."
+  (let* ((base (cashpw-prose--merge-plists
+                cashpw-prose--default-harper-config
+                (cashpw-prose--load-harper-profiles-defaults program)))
+         (overrides cashpw-prose-harper-config)
+         (override-linters (plist-member overrides :linters))
+         (effective-linters
+          (cond
+           ((not override-linters) (copy-sequence (plist-get base :linters)))
+           ((null (cadr override-linters)) nil)
+           (t (cashpw-prose--merge-plists
+               (plist-get base :linters) (cadr override-linters)))))
+         (config (cashpw-prose--merge-plists
+                  (list :dialect (plist-get base :dialect)
+                        :diagnosticSeverity (plist-get base :diagnosticSeverity))
+                  overrides)))
+    (if effective-linters
+        (plist-put config :linters effective-linters)
+      (cl-remf config :linters)
+      config)))
 
 (defun cashpw-prose--merge-workspace-config (existing harper-config)
   "Return Eglot workspace config merging `:harper-ls' HARPER-CONFIG.
@@ -853,6 +959,7 @@ Result has keys `:profile', `:syntax', and `:no-required-footers'."
 
 (defun cashpw-prose--build-command (program spec filename)
   "Build the `lint_prose' argument list for PROGRAM, SPEC, and FILENAME.
+Passes `--no-harper' because Emacs runs `harper-ls' directly over Eglot.
 When PROGRAM resolves (via `file-truename') to a `.py' script and
 `cashpw-prose-python-executable' is available, invokes `python3 -S -B' to
 skip site-customization startup overhead."
@@ -866,6 +973,7 @@ skip site-customization startup overhead."
                 (list (concat "--profile=" (plist-get spec :profile))
                       (concat "--syntax=" (plist-get spec :syntax))
                       "--format=json"
+                      "--no-harper"
                       (concat "--stdin-filename="
                               (if (and (stringp filename)
                                        (not (string-empty-p filename)))
@@ -1075,7 +1183,7 @@ non-prose buffers, non-displayed buffers, phone hosts, or missing binaries."
   (setq-default eglot-workspace-configuration
                 (cashpw-prose--merge-workspace-config
                  (default-value 'eglot-workspace-configuration)
-                 cashpw-prose-harper-config))
+                 (cashpw-prose--effective-harper-config)))
   (advice-add 'eglot--languageId :around #'cashpw-prose--eglot-language-id)
   (advice-add 'eglot--maybe-activate-editing-mode
               :before-while #'cashpw-prose--eglot-maybe-activate-p)

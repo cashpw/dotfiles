@@ -4,6 +4,7 @@ from collections.abc import Mapping, Sequence
 import io
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -13,6 +14,7 @@ from unittest import mock
 
 from . import config
 from . import engine
+from . import harper
 from . import lint_prose
 from . import mask_blocks
 from . import mask_inline
@@ -187,7 +189,7 @@ class MaskerInvariantsAndSyntaxTest(unittest.TestCase):
         '`````\n\n'
         'Clean prose outside.\n'
     )
-    result = lint_prose.lint_text(doc, use_vale=False)
+    result = lint_prose.lint_text(doc, use_vale=False, use_harper=False)
     self.assertTrue(result.ok)
     self.assertEqual(result.findings, ())
 
@@ -196,7 +198,7 @@ class MaskerInvariantsAndSyntaxTest(unittest.TestCase):
         'Use `` `<!-- keep -->` `` to document comments.\n\n'
         'This em-dash — must still fire because the comment was in code.\n'
     )
-    result = lint_prose.lint_text(doc, use_vale=False)
+    result = lint_prose.lint_text(doc, use_vale=False, use_harper=False)
     em_findings = _by_rule(result, 'em-dash')
     self.assertEqual(len(em_findings), 1)
     self.assertEqual(em_findings[0].line, 3)
@@ -225,7 +227,7 @@ class MaskerInvariantsAndSyntaxTest(unittest.TestCase):
         'word count threshold cleanly without using any inline code spans '
         'at all in this paragraph.\n'
     )
-    result = lint_prose.lint_text(doc, use_vale=False)
+    result = lint_prose.lint_text(doc, use_vale=False, use_harper=False)
     self.assertEqual(result.findings, ())
 
   def test_mismatched_table_column_count_not_marked_as_table(self):
@@ -250,6 +252,7 @@ class MaskerInvariantsAndSyntaxTest(unittest.TestCase):
         profile='bug',
         safety_only=True,
         use_vale=False,
+        use_harper=False,
         config=compiled,
     )
     self.assertFalse(result.ok)
@@ -277,7 +280,7 @@ class MaskerInvariantsAndSyntaxTest(unittest.TestCase):
     self.assertEqual(len(masked.link_dests), 1)
     self.assertEqual(masked.link_dests[0].url, 'https://example.com')
 
-    result = lint_prose.lint_text(text, use_vale=False)
+    result = lint_prose.lint_text(text, use_vale=False, use_harper=False)
     self.assertEqual(_by_rule(result, 'backticked-prose'), [])
 
   def test_link_def_regex_preserves_bracket_prose_and_matches_real_defs(self):
@@ -293,7 +296,7 @@ class MaskerInvariantsAndSyntaxTest(unittest.TestCase):
     self.assertIn('\u2014', masked_prose.prose_lines[2])
 
     result = lint_prose.lint_text(
-        prose, profile='bug', use_vale=False, config=compiled
+        prose, profile='bug', use_vale=False, use_harper=False, config=compiled
     )
     self.assertEqual(
         [(finding.rule, finding.line) for finding in result.findings],
@@ -563,7 +566,11 @@ class ConfigParsingTest(unittest.TestCase):
     )
     self.assertEqual(disabled_rule.profiles, frozenset())
     res = lint_prose.lint_text(
-        'canary text.\n', profile='human-doc', use_vale=False, config=compiled
+        'canary text.\n',
+        profile='human-doc',
+        use_vale=False,
+        use_harper=False,
+        config=compiled,
     )
     self.assertEqual(_by_rule(res, 'disabled-rule'), [])
 
@@ -623,6 +630,7 @@ class ConfigParsingTest(unittest.TestCase):
         'Fix parser\n\nSee `symbol` in body.\n',
         profile='cl-desc',
         use_vale=False,
+        use_harper=False,
         config=compiled_null,
     )
     self.assertEqual(_by_rule(res, 'cl-hygiene'), [])
@@ -717,14 +725,18 @@ class ConfigParsingTest(unittest.TestCase):
 
   def test_unknown_profile_in_lint_text_raises_value_error(self):
     with self.assertRaisesRegex(ValueError, 'Unknown profile'):
-      lint_prose.lint_text('Clean.\n', profile='nonexistent', use_vale=False)
+      lint_prose.lint_text(
+          'Clean.\n', profile='nonexistent', use_vale=False, use_harper=False
+      )
 
 
 class BacktickRulesTest(unittest.TestCase):
 
   def test_density_warning_threshold(self):
     words = ' '.join(['word'] * 120)
-    result = lint_prose.lint_text(f'{words} `one` and `two`.\n', use_vale=False)
+    result = lint_prose.lint_text(
+        f'{words} `one` and `two`.\n', use_vale=False, use_harper=False
+    )
     density = _by_rule(result, 'backtick-density')
     self.assertEqual(len(density), 1)
     self.assertEqual(density[0].severity, 'warning')
@@ -733,7 +745,9 @@ class BacktickRulesTest(unittest.TestCase):
   def test_density_error_threshold(self):
     words = ' '.join(['word'] * 120)
     result = lint_prose.lint_text(
-        f'{words} `one`, `two`, and `three`.\n', use_vale=False
+        f'{words} `one`, `two`, and `three`.\n',
+        use_vale=False,
+        use_harper=False,
     )
     errors = [
         finding
@@ -745,7 +759,9 @@ class BacktickRulesTest(unittest.TestCase):
 
   def test_short_snippet_flags_crowded_sentence(self):
     result = lint_prose.lint_text(
-        'Use `alpha`, `beta`, and `gamma` right here.\n', use_vale=False
+        'Use `alpha`, `beta`, and `gamma` right here.\n',
+        use_vale=False,
+        use_harper=False,
     )
     density = _by_rule(result, 'backtick-density')
     self.assertEqual(len(density), 1)
@@ -764,7 +780,7 @@ class BacktickRulesTest(unittest.TestCase):
         '## Implementation Reference\n\n'
         'Symbols: `x1`, `x2`, `x3`, `x4`, `x5`.\n'
     )
-    result = lint_prose.lint_text(doc, use_vale=False)
+    result = lint_prose.lint_text(doc, use_vale=False, use_harper=False)
     self.assertEqual(_by_rule(result, 'backtick-density'), [])
 
   def test_sibling_heading_after_appendix_resumes_backtick_density(self):
@@ -783,7 +799,7 @@ class BacktickRulesTest(unittest.TestCase):
     self.assertFalse(bool(masked.zones[10] & models.LineZone.APPENDIX))
     self.assertFalse(bool(masked.zones[12] & models.LineZone.APPENDIX))
 
-    result = lint_prose.lint_text(doc, use_vale=False)
+    result = lint_prose.lint_text(doc, use_vale=False, use_harper=False)
     density = _by_rule(result, 'backtick-density')
     self.assertEqual(
         [(finding.line, finding.match) for finding in density],
@@ -794,7 +810,7 @@ class BacktickRulesTest(unittest.TestCase):
 
   def test_backticked_prose_flags_plain_tokens(self):
     bad = 'Returned `HTTP 403` at `P95` affecting `12.5%` of traffic.\n'
-    result = lint_prose.lint_text(bad, use_vale=False)
+    result = lint_prose.lint_text(bad, use_vale=False, use_harper=False)
     matches = [
         finding.match for finding in _by_rule(result, 'backticked-prose')
     ]
@@ -805,7 +821,7 @@ class BacktickRulesTest(unittest.TestCase):
         'Flags `--status=403` and `HTTP_403` and `0` and `` `HTTP 403` `` '
         'stay clean.\n'
     )
-    result = lint_prose.lint_text(clean, use_vale=False)
+    result = lint_prose.lint_text(clean, use_vale=False, use_harper=False)
     self.assertEqual(_by_rule(result, 'backticked-prose'), [])
 
 
@@ -829,7 +845,7 @@ class EmDashAndTypographyTest(unittest.TestCase):
         'Unspaced foo---bar fails too.\n'
         'Half-spaced foo--- bar and foo ---bar fail.\n'
     )
-    result = lint_prose.lint_text(doc, use_vale=False)
+    result = lint_prose.lint_text(doc, use_vale=False, use_harper=False)
     em_findings = _by_rule(result, 'em-dash')
     self.assertEqual(
         [(finding.line, finding.match) for finding in em_findings],
@@ -850,7 +866,7 @@ class EmDashAndTypographyTest(unittest.TestCase):
         'flag \U0001F3F3\ufe0f\u200d\U0001F308 stay clean.\n'
         'Stray zwj a\u200db, zwsp\u200b, and nbsp\u00a0fail.\n'
     )
-    result = lint_prose.lint_text(doc, use_vale=False)
+    result = lint_prose.lint_text(doc, use_vale=False, use_harper=False)
     matches = [finding.match for finding in _by_rule(result, 'typography')]
     self.assertEqual(matches, ['U+FEFF', 'U+200D', 'U+200B', 'U+00A0'])
 
@@ -863,7 +879,7 @@ class EmDashAndTypographyTest(unittest.TestCase):
         '| \u2705 | Table emoji allowed |\n\n'
         'Curly \u201cquotes\u201d, $$x + y$$, and \\frac{1}{2} fail.\n'
     )
-    result = lint_prose.lint_text(doc, use_vale=False)
+    result = lint_prose.lint_text(doc, use_vale=False, use_harper=False)
     typo = _by_rule(result, 'typography')
     warnings = [
         finding.match for finding in typo if finding.severity == 'warning'
@@ -874,7 +890,7 @@ class EmDashAndTypographyTest(unittest.TestCase):
 
   def test_multiline_display_math_block_vs_lone_shell_pid(self):
     doc = 'Current shell PID $$ is logged.\n\n$$\na + b = c\n$$\n'
-    result = lint_prose.lint_text(doc, use_vale=False)
+    result = lint_prose.lint_text(doc, use_vale=False, use_harper=False)
     math_errs = _by_rule(result, 'typography')
     self.assertEqual(
         [(finding.line, finding.match) for finding in math_errs], [(3, '$$')]
@@ -897,7 +913,7 @@ class BoldColonWallAndFootnotesTest(unittest.TestCase):
         '4. **Option four:** Defer until next quarter.\n\n'
         '**Lead sentence.** Normal body prose follows here.\n'
     )
-    result = lint_prose.lint_text(clean, use_vale=False)
+    result = lint_prose.lint_text(clean, use_vale=False, use_harper=False)
     self.assertEqual(_by_rule(result, 'bold-colon-wall'), [])
 
   def test_bold_colon_wall_consecutive_error(self):
@@ -908,7 +924,7 @@ class BoldColonWallAndFootnotesTest(unittest.TestCase):
         '- **Three:** Third item.\n'
         '- **Four:** Fourth item.\n'
     )
-    result = lint_prose.lint_text(wall, use_vale=False)
+    result = lint_prose.lint_text(wall, use_vale=False, use_harper=False)
     findings = _by_rule(result, 'bold-colon-wall')
     self.assertEqual([finding.severity for finding in findings], ['error'])
 
@@ -921,7 +937,7 @@ class BoldColonWallAndFootnotesTest(unittest.TestCase):
         '- **Four:** Fourth.\n\n'
         '**This entire paragraph is wrapped in bold formatting.**\n'
     )
-    result = lint_prose.lint_text(doc, use_vale=False)
+    result = lint_prose.lint_text(doc, use_vale=False, use_harper=False)
     findings = _by_rule(result, 'bold-colon-wall')
     self.assertEqual(
         [(finding.line, finding.severity) for finding in findings],
@@ -952,7 +968,7 @@ class BoldColonWallAndFootnotesTest(unittest.TestCase):
     """)
     with tempfile.TemporaryDirectory() as empty_dir:
       result = lint_prose.lint_text(
-          md_doc, overlay_dir=empty_dir, use_vale=False
+          md_doc, overlay_dir=empty_dir, use_vale=False, use_harper=False
       )
     echoes = _by_rule(result, 'bold-label-echo')
     self.assertEqual(
@@ -995,7 +1011,11 @@ class BoldColonWallAndFootnotesTest(unittest.TestCase):
     """)
     with tempfile.TemporaryDirectory() as empty_dir:
       org_res = lint_prose.lint_text(
-          org_doc, filename='notes.org', overlay_dir=empty_dir, use_vale=False
+          org_doc,
+          filename='notes.org',
+          overlay_dir=empty_dir,
+          use_vale=False,
+          use_harper=False,
       )
     org_echoes = _by_rule(org_res, 'bold-label-echo')
     self.assertEqual(
@@ -1024,6 +1044,7 @@ class BoldColonWallAndFootnotesTest(unittest.TestCase):
               require_footers=False,
               overlay_dir=empty_dir,
               use_vale=False,
+              use_harper=False,
           )
         self.assertEqual(
             [
@@ -1046,7 +1067,7 @@ class BoldColonWallAndFootnotesTest(unittest.TestCase):
         {'profiles': {'human-doc': {'bold_label_echo': {'enabled': False}}}},
     )
     echo_off_res = lint_prose.lint_text(
-        wall_and_echo, config=echo_off_cfg, use_vale=False
+        wall_and_echo, config=echo_off_cfg, use_vale=False, use_harper=False
     )
     self.assertEqual(_by_rule(echo_off_res, 'bold-label-echo'), [])
     self.assertEqual(len(_by_rule(echo_off_res, 'bold-colon-wall')), 1)
@@ -1063,7 +1084,7 @@ class BoldColonWallAndFootnotesTest(unittest.TestCase):
         },
     )
     wall_off_res = lint_prose.lint_text(
-        wall_and_echo, config=wall_off_cfg, use_vale=False
+        wall_and_echo, config=wall_off_cfg, use_vale=False, use_harper=False
     )
     self.assertEqual(_by_rule(wall_off_res, 'bold-colon-wall'), [])
     self.assertEqual(
@@ -1112,7 +1133,7 @@ class BoldColonWallAndFootnotesTest(unittest.TestCase):
     """)
     with tempfile.TemporaryDirectory() as empty_dir:
       md_res = lint_prose.lint_text(
-          md_clean, overlay_dir=empty_dir, use_vale=False
+          md_clean, overlay_dir=empty_dir, use_vale=False, use_harper=False
       )
     self.assertEqual(_by_rule(md_res, 'bold-label-echo'), [])
 
@@ -1141,7 +1162,11 @@ class BoldColonWallAndFootnotesTest(unittest.TestCase):
     """)
     with tempfile.TemporaryDirectory() as empty_dir:
       org_res = lint_prose.lint_text(
-          org_clean, filename='notes.org', overlay_dir=empty_dir, use_vale=False
+          org_clean,
+          filename='notes.org',
+          overlay_dir=empty_dir,
+          use_vale=False,
+          use_harper=False,
       )
     self.assertEqual(_by_rule(org_res, 'bold-label-echo'), [])
 
@@ -1158,7 +1183,10 @@ class BoldColonWallAndFootnotesTest(unittest.TestCase):
       self.assertEqual(
           _by_rule(
               lint_prose.lint_text(
-                  md_suppressed, overlay_dir=empty_dir, use_vale=False
+                  md_suppressed,
+                  overlay_dir=empty_dir,
+                  use_vale=False,
+                  use_harper=False,
               ),
               'bold-label-echo',
           ),
@@ -1171,6 +1199,7 @@ class BoldColonWallAndFootnotesTest(unittest.TestCase):
                   filename='notes.org',
                   overlay_dir=empty_dir,
                   use_vale=False,
+                  use_harper=False,
               ),
               'bold-label-echo',
           ),
@@ -1180,6 +1209,7 @@ class BoldColonWallAndFootnotesTest(unittest.TestCase):
           '- **Cache:** Cache stores keys.\n',
           overlay_dir=empty_dir,
           use_vale=False,
+          use_harper=False,
           disabled_rules=('bold-label-echo',),
       )
       self.assertEqual(_by_rule(cli_disabled, 'bold-label-echo'), [])
@@ -1188,6 +1218,7 @@ class BoldColonWallAndFootnotesTest(unittest.TestCase):
           '- **Cache:** Cache stores keys.\n',
           overlay_dir=empty_dir,
           use_vale=False,
+          use_harper=False,
           style_as_info=True,
           strict=True,
       )
@@ -1250,7 +1281,11 @@ class BoldColonWallAndFootnotesTest(unittest.TestCase):
     """)
     with tempfile.TemporaryDirectory() as empty_dir:
       md_res = lint_prose.lint_text(
-          md_doc, profile='human-doc', overlay_dir=empty_dir, use_vale=False
+          md_doc,
+          profile='human-doc',
+          overlay_dir=empty_dir,
+          use_vale=False,
+          use_harper=False,
       )
     nested_md = _by_rule(md_res, 'nested-bullet-depth')
     self.assertEqual(
@@ -1284,6 +1319,7 @@ class BoldColonWallAndFootnotesTest(unittest.TestCase):
           profile='human-doc',
           overlay_dir=empty_dir,
           use_vale=False,
+          use_harper=False,
       )
     nested_org = _by_rule(org_res, 'nested-bullet-depth')
     self.assertEqual(
@@ -1349,6 +1385,7 @@ class BoldColonWallAndFootnotesTest(unittest.TestCase):
           profile='human-doc',
           overlay_dir=empty_dir,
           use_vale=False,
+          use_harper=False,
       )
     self.assertEqual(
         [
@@ -1398,6 +1435,7 @@ class BoldColonWallAndFootnotesTest(unittest.TestCase):
           profile='human-doc',
           overlay_dir=empty_dir,
           use_vale=False,
+          use_harper=False,
       )
     self.assertEqual(
         [
@@ -1418,6 +1456,7 @@ class BoldColonWallAndFootnotesTest(unittest.TestCase):
               require_footers=False,
               overlay_dir=empty_dir,
               use_vale=False,
+              use_harper=False,
           )
           self.assertEqual(_by_rule(res, 'nested-bullet-depth'), [])
 
@@ -1430,7 +1469,10 @@ class BoldColonWallAndFootnotesTest(unittest.TestCase):
       self.assertEqual(
           _by_rule(
               lint_prose.lint_text(
-                  suppressed_md, overlay_dir=empty_dir, use_vale=False
+                  suppressed_md,
+                  overlay_dir=empty_dir,
+                  use_vale=False,
+                  use_harper=False,
               ),
               'nested-bullet-depth',
           ),
@@ -1449,6 +1491,7 @@ class BoldColonWallAndFootnotesTest(unittest.TestCase):
                   filename='doc.org',
                   overlay_dir=empty_dir,
                   use_vale=False,
+                  use_harper=False,
               ),
               'nested-bullet-depth',
           ),
@@ -1458,6 +1501,7 @@ class BoldColonWallAndFootnotesTest(unittest.TestCase):
           deep_md,
           overlay_dir=empty_dir,
           use_vale=False,
+          use_harper=False,
           style_as_info=True,
           strict=True,
       )
@@ -1473,14 +1517,19 @@ class BoldColonWallAndFootnotesTest(unittest.TestCase):
     )
     self.assertEqual(
         _by_rule(
-            lint_prose.lint_text(deep_md, config=depth3_cfg, use_vale=False),
+            lint_prose.lint_text(
+                deep_md, config=depth3_cfg, use_vale=False, use_harper=False
+            ),
             'nested-bullet-depth',
         ),
         [],
     )
     depth4 = _by_rule(
         lint_prose.lint_text(
-            deep_md + '      - L4\n', config=depth3_cfg, use_vale=False
+            deep_md + '      - L4\n',
+            config=depth3_cfg,
+            use_vale=False,
+            use_harper=False,
         ),
         'nested-bullet-depth',
     )
@@ -1496,7 +1545,9 @@ class BoldColonWallAndFootnotesTest(unittest.TestCase):
         '[^b]: Chain reference counts as used.\n'
         '[linkref]: https://example.com/docs\n'
     )
-    result = lint_prose.lint_text(valid, profile='human-doc', use_vale=False)
+    result = lint_prose.lint_text(
+        valid, profile='human-doc', use_vale=False, use_harper=False
+    )
     self.assertEqual(_by_rule(result, 'footnote-integrity'), [])
 
   def test_footnote_integrity_flags_duplicate_missing_and_orphan(self):
@@ -1506,7 +1557,9 @@ class BoldColonWallAndFootnotesTest(unittest.TestCase):
         '[^dup]: Second def.\n'
         '[^orphan]: Never cited.\n'
     )
-    result = lint_prose.lint_text(broken, profile='human-doc', use_vale=False)
+    result = lint_prose.lint_text(
+        broken, profile='human-doc', use_vale=False, use_harper=False
+    )
     findings = _by_rule(result, 'footnote-integrity')
     self.assertEqual(
         [(finding.match, finding.line) for finding in findings],
@@ -1526,7 +1579,9 @@ class BoldColonWallAndFootnotesTest(unittest.TestCase):
     doc = 'Summary with note[^1].\n\n[^1]: Detail.\n'
     for profile in ('bug', 'cl-desc'):
       with self.subTest(profile=profile):
-        result = lint_prose.lint_text(doc, profile=profile, use_vale=False)
+        result = lint_prose.lint_text(
+            doc, profile=profile, use_vale=False, use_harper=False
+        )
         findings = _by_rule(result, 'footnote-integrity')
         self.assertEqual(
             [(finding.match, finding.line) for finding in findings],
@@ -1551,7 +1606,9 @@ class DetailsLayerTest(unittest.TestCase):
         'Body text.\n\n'
         '</details>\n'
     )
-    result = lint_prose.lint_text(clean, profile='bug', use_vale=False)
+    result = lint_prose.lint_text(
+        clean, profile='bug', use_vale=False, use_harper=False
+    )
     self.assertEqual(_by_rule(result, 'details-layer'), [])
 
   def test_details_layer_flags_spacing_markup_and_above_fold_cap(self):
@@ -1563,7 +1620,9 @@ class DetailsLayerTest(unittest.TestCase):
         '</details>\n'
         'Trailing line without blank.\n'
     )
-    result = lint_prose.lint_text(bad, profile='bug', use_vale=False)
+    result = lint_prose.lint_text(
+        bad, profile='bug', use_vale=False, use_harper=False
+    )
     messages = '\n'.join(
         finding.message for finding in _by_rule(result, 'details-layer')
     )
@@ -1584,7 +1643,9 @@ class DetailsLayerTest(unittest.TestCase):
         'Details text.\n\n'
         '</details>\n'
     )
-    result = lint_prose.lint_text(doc, profile='bug', use_vale=False)
+    result = lint_prose.lint_text(
+        doc, profile='bug', use_vale=False, use_harper=False
+    )
     self.assertEqual(_by_rule(result, 'details-layer'), [])
 
   def test_details_layer_flags_code_only_summary_and_ignores_code_tag(self):
@@ -1595,7 +1656,9 @@ class DetailsLayerTest(unittest.TestCase):
         'Body.\n\n'
         '</details>\n'
     )
-    result = lint_prose.lint_text(doc, profile='bug', use_vale=False)
+    result = lint_prose.lint_text(
+        doc, profile='bug', use_vale=False, use_harper=False
+    )
     findings = _by_rule(result, 'details-layer')
     self.assertEqual(len(findings), 1)
     self.assertIn('<summary> must be plain text', findings[0].message)
@@ -1618,7 +1681,11 @@ class ClHygieneAndRequiredFooterTest(unittest.TestCase):
         'TAG=ok\n\n\n'
     )
     result = lint_prose.lint_text(
-        cl_text, profile='cl-desc', use_vale=False, config=compiled
+        cl_text,
+        profile='cl-desc',
+        use_vale=False,
+        use_harper=False,
+        config=compiled,
     )
     self.assertEqual(result.findings, ())
     self.assertTrue(result.ok)
@@ -1632,7 +1699,9 @@ class ClHygieneAndRequiredFooterTest(unittest.TestCase):
         '  - Nested bullet\n\n'
         'See [guide](https://example.org/guide) and `bar`.\n'
     )
-    result = lint_prose.lint_text(bad, profile='cl-desc', use_vale=False)
+    result = lint_prose.lint_text(
+        bad, profile='cl-desc', use_vale=False, use_harper=False
+    )
     messages = '\n'.join(
         finding.message for finding in _by_rule(result, 'cl-hygiene')
     )
@@ -1650,7 +1719,9 @@ class ClHygieneAndRequiredFooterTest(unittest.TestCase):
         '  - First indented bullet\n'
         '  - Second indented bullet\n'
     )
-    result = lint_prose.lint_text(doc, profile='cl-desc', use_vale=False)
+    result = lint_prose.lint_text(
+        doc, profile='cl-desc', use_vale=False, use_harper=False
+    )
     nested = [
         finding.line
         for finding in _by_rule(result, 'cl-hygiene')
@@ -1663,7 +1734,11 @@ class ClHygieneAndRequiredFooterTest(unittest.TestCase):
     compiled = config.parse_config(_load_base_data(), _synthetic_overlay_data())
     bad_cl = 'Update scheduler\n\nTAG=ok\n\nBody text after tag.\n'
     result = lint_prose.lint_text(
-        bad_cl, profile='cl-desc', use_vale=False, config=compiled
+        bad_cl,
+        profile='cl-desc',
+        use_vale=False,
+        use_harper=False,
+        config=compiled,
     )
     footer_findings = _by_rule(result, 'cl-required-footer')
     self.assertEqual(len(footer_findings), 1)
@@ -1688,6 +1763,7 @@ class ClHygieneAndRequiredFooterTest(unittest.TestCase):
               profile='cl-desc',
               safety_only=safety_only,
               use_vale=False,
+              use_harper=False,
               config=compiled,
           )
           self.assertFalse(result.ok)
@@ -1704,6 +1780,7 @@ class ClHygieneAndRequiredFooterTest(unittest.TestCase):
         profile='cl-desc',
         safety_only=True,
         use_vale=False,
+        use_harper=False,
         config=compiled,
     )
     self.assertEqual(_rules(result), ['cl-required-footer'])
@@ -1720,7 +1797,7 @@ class SafetyDirectivesAndOrgTest(unittest.TestCase):
         'I hope this helps. Let me know if you have any more questions.\n'
         'Let me know if Friday works for our sync.\n'
     )
-    full = lint_prose.lint_text(doc, use_vale=False)
+    full = lint_prose.lint_text(doc, use_vale=False, use_harper=False)
     self.assertIn('ai-citation-leak', _rules(full))
     self.assertIn('ai-url-leak', _rules(full))
     self.assertIn('tufte-html-leak', _rules(full))
@@ -1751,7 +1828,11 @@ class SafetyDirectivesAndOrgTest(unittest.TestCase):
         '</details>\n'
     )
     result = lint_prose.lint_text(
-        bug_doc, profile='bug', use_vale=False, config=compiled
+        bug_doc,
+        profile='bug',
+        use_vale=False,
+        use_harper=False,
+        config=compiled,
     )
     self.assertEqual(
         [finding.match for finding in _by_rule(result, 'shortlink-collisions')],
@@ -1806,6 +1887,7 @@ class SafetyDirectivesAndOrgTest(unittest.TestCase):
               'See docs/pkg/server.py in text.\n',
               profile=profile,
               use_vale=False,
+              use_harper=False,
               config=compiled,
           )
           self.assertEqual(_by_rule(result, 'shortlink-collisions'), [])
@@ -1823,7 +1905,11 @@ class SafetyDirectivesAndOrgTest(unittest.TestCase):
         'Leaked https://example.org/internal-spec.md outside agents.\n'
     )
     result = lint_prose.lint_text(
-        doc, profile='human-doc', use_vale=False, config=compiled
+        doc,
+        profile='human-doc',
+        use_vale=False,
+        use_harper=False,
+        config=compiled,
     )
     leaks = _by_rule(result, 'internal-spec-leak')
     self.assertEqual(
@@ -1843,7 +1929,7 @@ class SafetyDirectivesAndOrgTest(unittest.TestCase):
         '<!-- lint-prose: enable em-dash -->\n'
         'Re-enabled — but \u201cquoted\u201d stays off on line 8.\n'
     )
-    result = lint_prose.lint_text(doc_text, use_vale=False)
+    result = lint_prose.lint_text(doc_text, use_vale=False, use_harper=False)
     self.assertEqual(
         [(finding.line, finding.rule) for finding in result.findings],
         [(3, 'em-dash'), (8, 'em-dash')],
@@ -1892,7 +1978,9 @@ class SafetyDirectivesAndOrgTest(unittest.TestCase):
         'Prose with https://example.org/?utm_source=openai and foo---bar.\n'
         'Stray nbsp\u00a0here and Unicode — dash.\n'
     )
-    result = lint_prose.lint_text(org_doc, filename='notes.org', use_vale=False)
+    result = lint_prose.lint_text(
+        org_doc, filename='notes.org', use_vale=False, use_harper=False
+    )
     self.assertEqual(
         [(finding.line, finding.rule) for finding in result.findings],
         [
@@ -1921,6 +2009,7 @@ class SafetyDirectivesAndOrgTest(unittest.TestCase):
         profile='bug',
         safety_only=True,
         use_vale=False,
+        use_harper=False,
         config=compiled,
     )
     self.assertEqual(
@@ -1955,7 +2044,9 @@ class OrgModeParityTest(unittest.TestCase):
     self.assertFalse(bool(doc.zones[10] & models.LineZone.FRONTMATTER))
     self.assertFalse(bool(doc.zones[11] & models.LineZone.FRONTMATTER))
 
-    result = lint_prose.lint_text(org_text, filename='doc.org', use_vale=False)
+    result = lint_prose.lint_text(
+        org_text, filename='doc.org', use_vale=False, use_harper=False
+    )
     self.assertEqual(
         [(finding.line, finding.rule) for finding in result.findings],
         [(12, 'em-dash')],
@@ -1999,7 +2090,11 @@ class OrgModeParityTest(unittest.TestCase):
     self.assertFalse(bool(doc.zones[19] & models.NON_PROSE))
 
     result = lint_prose.lint_text(
-        org_text, filename='doc.org', use_vale=False, config=compiled
+        org_text,
+        filename='doc.org',
+        use_vale=False,
+        use_harper=False,
+        config=compiled,
     )
     self.assertEqual(
         [(finding.line, finding.rule) for finding in result.findings],
@@ -2032,7 +2127,7 @@ class OrgModeParityTest(unittest.TestCase):
     self.assertTrue(bool(doc.zones[11] & models.LineZone.TOP_METADATA))
 
     result = lint_prose.lint_text(
-        org_text, filename='design.org', use_vale=False
+        org_text, filename='design.org', use_vale=False, use_harper=False
     )
     self.assertEqual(
         [
@@ -2049,7 +2144,9 @@ class OrgModeParityTest(unittest.TestCase):
         'Plain prose body with twenty plus ordinary English words and zero '
         'inline code spans anywhere inside this paragraph body.\n'
     )
-    md_result = lint_prose.lint_text(md_top_meta, use_vale=False)
+    md_result = lint_prose.lint_text(
+        md_top_meta, use_vale=False, use_harper=False
+    )
     self.assertEqual(_by_rule(md_result, 'backtick-density'), [])
 
   def test_org_inline_verbatim_code_links_citations_tables_and_hr(self):
@@ -2098,7 +2195,9 @@ class OrgModeParityTest(unittest.TestCase):
     self.assertEqual(doc.prose_lines[9].strip(), '')
     self.assertTrue(bool(doc.zones[12] & models.LineZone.HORIZONTAL_RULE))
 
-    result = lint_prose.lint_text(org_text, filename='doc.org', use_vale=False)
+    result = lint_prose.lint_text(
+        org_text, filename='doc.org', use_vale=False, use_harper=False
+    )
     self.assertEqual(_by_rule(result, 'em-dash'), [])
     self.assertEqual(
         [
@@ -2132,7 +2231,11 @@ class OrgModeParityTest(unittest.TestCase):
     self.assertFalse(bool(doc.zones[20] & models.LineZone.NOEXPORT))
 
     result = lint_prose.lint_text(
-        org_text, filename='doc.org', use_vale=False, config=compiled
+        org_text,
+        filename='doc.org',
+        use_vale=False,
+        use_harper=False,
+        config=compiled,
     )
     self.assertEqual(
         [(finding.line, finding.rule) for finding in result.findings],
@@ -2158,7 +2261,11 @@ class OrgModeParityTest(unittest.TestCase):
         '[fn:orphan] Never cited.\n'
     )
     result = lint_prose.lint_text(
-        org_text, filename='doc.org', profile='human-doc', use_vale=False
+        org_text,
+        filename='doc.org',
+        profile='human-doc',
+        use_vale=False,
+        use_harper=False,
     )
     typo = [
         (finding.line, finding.match)
@@ -2190,6 +2297,7 @@ class OrgModeParityTest(unittest.TestCase):
         filename='bug.org',
         profile='bug',
         use_vale=False,
+        use_harper=False,
         config=compiled,
     )
     self.assertEqual(
@@ -2288,7 +2396,11 @@ class EmailCommitAndCliFlagsTest(unittest.TestCase):
     self.assertEqual(vale_lines[14], 'Reply body with — dash.')
 
     result = lint_prose.lint_text(
-        email_text, filename='*unsent mail*', syntax='email', use_vale=False
+        email_text,
+        filename='*unsent mail*',
+        syntax='email',
+        use_vale=False,
+        use_harper=False,
     )
     self.assertEqual(
         [(finding.line, finding.rule) for finding in result.findings],
@@ -2298,7 +2410,11 @@ class EmailCommitAndCliFlagsTest(unittest.TestCase):
   def test_mask_email_preserves_headerless_note_colon_body(self):
     body_only = 'Note: keep this — dash.\nSecond line.\n'
     result = lint_prose.lint_text(
-        body_only, filename='draft', syntax='email', use_vale=False
+        body_only,
+        filename='draft',
+        syntax='email',
+        use_vale=False,
+        use_harper=False,
     )
     self.assertEqual(
         [(finding.line, finding.rule) for finding in result.findings],
@@ -2312,7 +2428,11 @@ class EmailCommitAndCliFlagsTest(unittest.TestCase):
     known_doc = mask_inline.mask_email(single_known, filename='draft')
     self.assertTrue(bool(known_doc.zones[0] & models.LineZone.FRONTMATTER))
     known_result = lint_prose.lint_text(
-        single_known, filename='draft', syntax='email', use_vale=False
+        single_known,
+        filename='draft',
+        syntax='email',
+        use_vale=False,
+        use_harper=False,
     )
     self.assertEqual(
         [(finding.line, finding.rule) for finding in known_result.findings],
@@ -2326,7 +2446,11 @@ class EmailCommitAndCliFlagsTest(unittest.TestCase):
     self.assertTrue(bool(two_doc.zones[0] & models.LineZone.FRONTMATTER))
     self.assertTrue(bool(two_doc.zones[1] & models.LineZone.FRONTMATTER))
     two_result = lint_prose.lint_text(
-        two_headers, filename='draft', syntax='email', use_vale=False
+        two_headers,
+        filename='draft',
+        syntax='email',
+        use_vale=False,
+        use_harper=False,
     )
     self.assertEqual(
         [(finding.line, finding.rule) for finding in two_result.findings],
@@ -2337,7 +2461,11 @@ class EmailCommitAndCliFlagsTest(unittest.TestCase):
     unknown_doc = mask_inline.mask_email(single_unknown_blank, filename='draft')
     self.assertEqual(unknown_doc.zones[0], models.LineZone.NONE)
     unknown_result = lint_prose.lint_text(
-        single_unknown_blank, filename='draft', syntax='email', use_vale=False
+        single_unknown_blank,
+        filename='draft',
+        syntax='email',
+        use_vale=False,
+        use_harper=False,
     )
     self.assertEqual(
         [(finding.line, finding.rule) for finding in unknown_result.findings],
@@ -2360,6 +2488,7 @@ class EmailCommitAndCliFlagsTest(unittest.TestCase):
         filename='*unsent mail*',
         syntax='email',
         use_vale=False,
+        use_harper=False,
         config=compiled,
     )
     self.assertEqual(
@@ -2399,7 +2528,11 @@ class EmailCommitAndCliFlagsTest(unittest.TestCase):
     self.assertEqual(vale_lines[14], '')
 
     result = lint_prose.lint_text(
-        email_text, filename='*unsent mail*', syntax='email', use_vale=False
+        email_text,
+        filename='*unsent mail*',
+        syntax='email',
+        use_vale=False,
+        use_harper=False,
     )
     self.assertEqual(
         [(finding.line, finding.rule) for finding in result.findings],
@@ -2416,7 +2549,11 @@ class EmailCommitAndCliFlagsTest(unittest.TestCase):
         '---\n'
     )
     quoted_result = lint_prose.lint_text(
-        quoted_markdown, filename='draft', syntax='email', use_vale=False
+        quoted_markdown,
+        filename='draft',
+        syntax='email',
+        use_vale=False,
+        use_harper=False,
     )
     self.assertEqual(
         [(finding.line, finding.rule) for finding in quoted_result.findings],
@@ -2433,7 +2570,11 @@ class EmailCommitAndCliFlagsTest(unittest.TestCase):
         'Active prose with — dash.\n'
     )
     header_result = lint_prose.lint_text(
-        folded_header, filename='draft', syntax='email', use_vale=False
+        folded_header,
+        filename='draft',
+        syntax='email',
+        use_vale=False,
+        use_harper=False,
     )
     self.assertEqual(
         [(finding.line, finding.rule) for finding in header_result.findings],
@@ -2461,6 +2602,7 @@ class EmailCommitAndCliFlagsTest(unittest.TestCase):
         filename='edit.jjdescription',
         profile='cl-desc',
         use_vale=False,
+        use_harper=False,
         config=compiled,
     )
     self.assertEqual(jj_result.findings, ())
@@ -2494,6 +2636,7 @@ class EmailCommitAndCliFlagsTest(unittest.TestCase):
         profile='cl-desc',
         require_footers=False,
         use_vale=False,
+        use_harper=False,
         config=compiled,
     )
     self.assertEqual(
@@ -2545,6 +2688,7 @@ class EmailCommitAndCliFlagsTest(unittest.TestCase):
         filename='COMMIT_EDITMSG',
         profile='cl-desc',
         use_vale=False,
+        use_harper=False,
         config=compiled,
     )
     self.assertEqual(
@@ -2584,6 +2728,7 @@ class EmailCommitAndCliFlagsTest(unittest.TestCase):
         filename='<cl-desc>',
         profile='cl-desc',
         use_vale=False,
+        use_harper=False,
         config=compiled,
     )
     self.assertEqual(
@@ -2600,6 +2745,7 @@ class EmailCommitAndCliFlagsTest(unittest.TestCase):
         profile='cl-desc',
         require_footers=False,
         use_vale=False,
+        use_harper=False,
         config=compiled,
     )
     self.assertEqual(empty_result.findings, ())
@@ -2611,6 +2757,7 @@ class EmailCommitAndCliFlagsTest(unittest.TestCase):
         profile='cl-desc',
         require_footers=False,
         use_vale=False,
+        use_harper=False,
         config=compiled,
     )
     self.assertEqual(
@@ -2632,6 +2779,7 @@ class EmailCommitAndCliFlagsTest(unittest.TestCase):
         safety_only=True,
         require_footers=False,
         use_vale=False,
+        use_harper=False,
         config=compiled,
     )
     self.assertEqual(safety_no_footers_result.findings, ())
@@ -2642,6 +2790,7 @@ class EmailCommitAndCliFlagsTest(unittest.TestCase):
         profile='cl-desc',
         safety_only=True,
         use_vale=False,
+        use_harper=False,
         config=compiled,
     )
     self.assertEqual(_rules(safety_default_result), ['cl-required-footer'])
@@ -2662,6 +2811,7 @@ class EmailCommitAndCliFlagsTest(unittest.TestCase):
         filename='COMMIT_EDITMSG',
         profile='cl-desc',
         use_vale=False,
+        use_harper=False,
         config=compiled,
     )
     self.assertEqual(_rules(trailing_result), ['cl-required-footer'])
@@ -2674,6 +2824,7 @@ class EmailCommitAndCliFlagsTest(unittest.TestCase):
         profile='cl-desc',
         require_footers=True,
         use_vale=False,
+        use_harper=False,
         config=compiled,
     )
     self.assertEqual(_rules(comment_only_result), ['cl-required-footer'])
@@ -2699,6 +2850,7 @@ class EmailCommitAndCliFlagsTest(unittest.TestCase):
     ):
       rc = lint_prose.main([
           '--no-vale',
+          '--no-harper',
           '--format=json',
           '--stdin-filename=buffer.org',
           '-',
@@ -2731,6 +2883,7 @@ class EmailCommitAndCliFlagsTest(unittest.TestCase):
             '--syntax=commit',
             '--no-required-footers',
             '--no-vale',
+            '--no-harper',
             f'--overlay={overlay_dir}',
             '--format=json',
             '-',
@@ -2739,12 +2892,24 @@ class EmailCommitAndCliFlagsTest(unittest.TestCase):
       self.assertTrue(json.loads(out_cl.getvalue())['ok'])
 
       for name, argv in (
-          ('explicit_file', ['--stdin-filename=a.org', '--no-vale', sample]),
+          (
+              'explicit_file',
+              ['--stdin-filename=a.org', '--no-vale', '--no-harper', sample],
+          ),
           (
               'multiple_inputs',
-              ['--stdin-filename=a.org', '--no-vale', '-', sample],
+              [
+                  '--stdin-filename=a.org',
+                  '--no-vale',
+                  '--no-harper',
+                  '-',
+                  sample,
+              ],
           ),
-          ('empty_name', ['--stdin-filename=', '--no-vale', '-']),
+          (
+              'empty_name',
+              ['--stdin-filename=', '--no-vale', '--no-harper', '-'],
+          ),
       ):
         with self.subTest(case=name):
           err = io.StringIO()
@@ -2774,6 +2939,7 @@ class EmailCommitAndCliFlagsTest(unittest.TestCase):
             '#+begin_comment\nHidden.\n#+end_comment\nVisible.\n',
             filename='note.org',
             use_vale=True,
+            use_harper=False,
             vale_bin=fake_vale,
         )
         lint_prose.lint_text(
@@ -2781,6 +2947,7 @@ class EmailCommitAndCliFlagsTest(unittest.TestCase):
             filename='*unsent mail*',
             syntax='email',
             use_vale=True,
+            use_harper=False,
             vale_bin=fake_vale,
         )
       self.assertEqual(len(seen), 2)
@@ -2907,6 +3074,7 @@ class ValeAndEngineTest(unittest.TestCase):
               'Clean sentence.\n',
               overlay_dir=overlay_dir,
               use_vale=True,
+              use_harper=False,
               use_user_glossary=False,
           )
         self.assertEqual(result.backends, ('structural', 'vale'))
@@ -3008,6 +3176,7 @@ class ValeAndEngineTest(unittest.TestCase):
         result = lint_prose.lint_files(
             [file_a, file_b],
             use_vale=True,
+            use_harper=False,
             vale_bin=fake_vale,
         )
 
@@ -3042,11 +3211,19 @@ class ValeAndEngineTest(unittest.TestCase):
 
       with self.assertRaisesRegex(ValueError, 'Cannot specify both config'):
         lint_prose.lint_text(
-            'Clean.\n', use_vale=False, overlay_dir=overlay, config=compiled
+            'Clean.\n',
+            use_vale=False,
+            use_harper=False,
+            overlay_dir=overlay,
+            config=compiled,
         )
       with self.assertRaisesRegex(ValueError, 'Cannot specify both config'):
         lint_prose.lint_files(
-            ['-'], use_vale=False, overlay_dir=overlay, config=compiled
+            ['-'],
+            use_vale=False,
+            use_harper=False,
+            overlay_dir=overlay,
+            config=compiled,
         )
 
       fake_vale = os.path.join(tmp_dir, 'vale')
@@ -3067,7 +3244,11 @@ class ValeAndEngineTest(unittest.TestCase):
           subprocess, 'run', autospec=True, side_effect=fake_run
       ):
         result = lint_prose.lint_text(
-            'Clean.\n', use_vale=True, vale_bin=fake_vale, config=compiled
+            'Clean.\n',
+            use_vale=True,
+            use_harper=False,
+            vale_bin=fake_vale,
+            config=compiled,
         )
       self.assertEqual(result.backends, ('structural', 'vale'))
       self.assertEqual(len(captured_ini), 1)
@@ -3159,7 +3340,7 @@ class ValeAndEngineTest(unittest.TestCase):
           subprocess, 'run', autospec=True, side_effect=partial_run
       ):
         partial_res = lint_prose.lint_files(
-            paths, use_vale=True, vale_bin=fake_vale
+            paths, use_vale=True, use_harper=False, vale_bin=fake_vale
         )
       self.assertEqual(partial_calls, 3)
       self.assertEqual(partial_res.backends, ('structural', 'vale'))
@@ -3181,7 +3362,7 @@ class ValeAndEngineTest(unittest.TestCase):
           subprocess, 'run', autospec=True, side_effect=exec_err_run
       ):
         err_res = lint_prose.lint_files(
-            paths, use_vale=True, vale_bin=fake_vale
+            paths, use_vale=True, use_harper=False, vale_bin=fake_vale
         )
       self.assertEqual(exec_err_calls, 1)
       self.assertEqual(err_res.backends, ('structural',))
@@ -3192,7 +3373,10 @@ class ValeAndEngineTest(unittest.TestCase):
 
   def test_missing_vale_binary_and_styles_degrade_gracefully(self):
     res_missing_bin = lint_prose.lint_text(
-        'Clean sentence.\n', use_vale=True, vale_bin='/nonexistent/vale'
+        'Clean sentence.\n',
+        use_vale=True,
+        use_harper=False,
+        vale_bin='/nonexistent/vale',
     )
     self.assertEqual(res_missing_bin.backends, ('structural',))
     self.assertEqual(
@@ -3230,8 +3414,12 @@ class ValeAndEngineTest(unittest.TestCase):
 
   def test_strict_mode_flips_warning_only_ok_and_cli_exit_code(self):
     warning_doc = 'Status returned `HTTP 403` on retry.\n'
-    non_strict = lint_prose.lint_text(warning_doc, strict=False, use_vale=False)
-    strict_res = lint_prose.lint_text(warning_doc, strict=True, use_vale=False)
+    non_strict = lint_prose.lint_text(
+        warning_doc, strict=False, use_vale=False, use_harper=False
+    )
+    strict_res = lint_prose.lint_text(
+        warning_doc, strict=True, use_vale=False, use_harper=False
+    )
     self.assertTrue(non_strict.ok)
     self.assertFalse(strict_res.ok)
     self.assertEqual(
@@ -3244,10 +3432,12 @@ class ValeAndEngineTest(unittest.TestCase):
         file_obj.write(warning_doc)
       out_default, out_strict = io.StringIO(), io.StringIO()
       with mock.patch.object(sys, 'stdout', out_default):
-        rc_default = lint_prose.main(['--no-vale', '--format=json', sample])
+        rc_default = lint_prose.main(
+            ['--no-vale', '--no-harper', '--format=json', sample]
+        )
       with mock.patch.object(sys, 'stdout', out_strict):
         rc_strict = lint_prose.main(
-            ['--no-vale', '--strict', '--format=json', sample]
+            ['--no-vale', '--no-harper', '--strict', '--format=json', sample]
         )
       self.assertEqual(rc_default, 0)
       self.assertTrue(json.loads(out_default.getvalue())['ok'])
@@ -3271,7 +3461,10 @@ class ValeAndEngineTest(unittest.TestCase):
           ('unknown_flag', ['--unknown-flag']),
           ('missing_file', [os.path.join(tmp_dir, 'missing.md')]),
           ('missing_overlay', ['--overlay=/nonexistent/overlay', sample]),
-          ('invalid_config', [f'--overlay={bad_overlay}', '--no-vale', sample]),
+          (
+              'invalid_config',
+              [f'--overlay={bad_overlay}', '--no-vale', '--no-harper', sample],
+          ),
       )
       for name, argv in exit_2_cases:
         with self.subTest(case=name):
@@ -3289,7 +3482,7 @@ class ValeAndEngineTest(unittest.TestCase):
           mock.patch.object(sys, 'stdout', out),
           mock.patch.object(sys, 'stderr', err),
       ):
-        rc = lint_prose.main(['--format=json', sample])
+        rc = lint_prose.main(['--no-harper', '--format=json', sample])
       self.assertEqual(rc, 0)
       payload = json.loads(out.getvalue())
       self.assertEqual(
@@ -3307,7 +3500,7 @@ class ValeAndEngineTest(unittest.TestCase):
           mock.patch.object(sys, 'stdout', out_override),
           mock.patch.object(sys, 'stderr', err_override),
       ):
-        rc_override = lint_prose.main(['--format=json', sample])
+        rc_override = lint_prose.main(['--no-harper', '--format=json', sample])
       self.assertEqual(rc_override, 0)
       override_payload = json.loads(out_override.getvalue())
       self.assertEqual(
@@ -3328,7 +3521,7 @@ class ValeAndEngineTest(unittest.TestCase):
           mock.patch.object(sys, 'stdout', out_bare),
           mock.patch.object(sys, 'stderr', err_bare),
       ):
-        rc_bare = lint_prose.main(['--format=json', sample])
+        rc_bare = lint_prose.main(['--no-harper', '--format=json', sample])
       self.assertEqual(rc_bare, 0)
       self.assertEqual(
           json.loads(out_bare.getvalue())['skipped_backends'],
@@ -3349,7 +3542,9 @@ class ValeAndEngineTest(unittest.TestCase):
       with open(file_b, 'w', encoding='utf-8') as file_obj:
         file_obj.write('Status `HTTP 403` here.\n')
 
-      result = lint_prose.lint_files([file_b, file_a], use_vale=False)
+      result = lint_prose.lint_files(
+          [file_b, file_a], use_vale=False, use_harper=False
+      )
       self.assertFalse(result.ok)
       self.assertEqual(
           [finding.file for finding in result.findings], [file_a, file_b]
@@ -3366,7 +3561,9 @@ class ValeAndEngineTest(unittest.TestCase):
           payload['counts'], {'errors': 1, 'warnings': 1, 'info': 0}
       )
 
-    clean_res = lint_prose.lint_text('Clean.\n', use_vale=False)
+    clean_res = lint_prose.lint_text(
+        'Clean.\n', use_vale=False, use_harper=False
+    )
     self.assertEqual(lint_prose.format_result_text(clean_res), '')
 
   def test_rules_patterns_direct_exports(self):
@@ -3401,6 +3598,7 @@ class CliErgonomicsAndStyleAsInfoTest(unittest.TestCase):
           text,
           overlay_dir=empty_dir,
           use_vale=False,
+          use_harper=False,
           use_user_glossary=False,
           **kwargs,
       )
@@ -3638,6 +3836,7 @@ class CliErgonomicsAndStyleAsInfoTest(unittest.TestCase):
             profile='cl-desc',
             overlay_dir=tmp_dir,
             use_vale=False,
+            use_harper=False,
         )
         self.assertTrue(no_vale_res.ok)
         safety_res = lint_prose.lint_text(
@@ -3812,6 +4011,7 @@ class CliErgonomicsAndStyleAsInfoTest(unittest.TestCase):
             require_footers=False,
             overlay_dir=tmp_dir,
             use_vale=True,
+            use_harper=False,
             vale_bin=fake_vale,
             use_user_glossary=False,
             disabled_rules=(
@@ -3930,6 +4130,7 @@ class CliErgonomicsAndStyleAsInfoTest(unittest.TestCase):
           [path_a, path_b],
           overlay_dir=tmp_dir,
           use_vale=False,
+          use_harper=False,
           use_user_glossary=False,
           include_stats=True,
       )
@@ -3971,6 +4172,7 @@ class CliErgonomicsAndStyleAsInfoTest(unittest.TestCase):
 
       base_args = [
           '--no-vale',
+          '--no-harper',
           f'--overlay={tmp_dir}',
           doc_path,
       ]
@@ -3999,6 +4201,7 @@ class AcronymsRulesTest(unittest.TestCase):
           text,
           overlay_dir=empty_dir,
           use_vale=False,
+          use_harper=False,
           use_user_glossary=False,
           **kwargs,
       )
@@ -4206,6 +4409,7 @@ class AcronymsRulesTest(unittest.TestCase):
           doc,
           overlay_dir=overlay_dir,
           use_vale=False,
+          use_harper=False,
           use_user_glossary=False,
       )
       self.assertEqual([finding.match for finding in result.findings], ['BAR'])
@@ -4218,6 +4422,7 @@ class AcronymsRulesTest(unittest.TestCase):
           doc,
           overlay_dir=overlay_dir,
           use_vale=False,
+          use_harper=False,
           use_user_glossary=False,
       )
       self.assertEqual(refreshed.findings, ())
@@ -4230,6 +4435,7 @@ class AcronymsRulesTest(unittest.TestCase):
           overlay_dir=overlay_dir,
           safety_only=True,
           use_vale=False,
+          use_harper=False,
           use_user_glossary=False,
       )
       self.assertFalse(safety_res.ok)
@@ -4412,6 +4618,7 @@ class GoldenRegressionCorpusTest(unittest.TestCase):
               glossary=tuple(case.get('glossary', ())),
               overlay_dir=empty_dir,
               use_vale=False,
+              use_harper=False,
               use_user_glossary=False,
           )
           if 'expect_ok_structural' in case:
@@ -4452,6 +4659,7 @@ class SurfaceProfilesAndOverlayRegistrationTest(unittest.TestCase):
         safety_only=safety_only,
         style_as_info=style_as_info,
         use_vale=False,
+        use_harper=False,
         use_user_glossary=False,
         config=compiled,
     )
@@ -4470,9 +4678,7 @@ class SurfaceProfilesAndOverlayRegistrationTest(unittest.TestCase):
     self.assertEqual(non_tech.backtick_density.max_per_sentence, 2)
     self.assertTrue(non_tech.nested_list.enabled)
     self.assertEqual(non_tech.nested_list.max_depth, 1)
-    self.assertIs(
-        non_tech.footnote_integrity.mode, models.FootnoteMode.BAN_ALL
-    )
+    self.assertIs(non_tech.footnote_integrity.mode, models.FootnoteMode.BAN_ALL)
     self.assertTrue(non_tech.acronyms.enabled)
 
     for profile in ('chat', 'review'):
@@ -4535,14 +4741,10 @@ class SurfaceProfilesAndOverlayRegistrationTest(unittest.TestCase):
             all(not finding.non_overridable for finding in details_findings)
         )
 
-        res_safety = self._lint_base(
-            snippet, profile=profile, safety_only=True
-        )
+        res_safety = self._lint_base(snippet, profile=profile, safety_only=True)
         self.assertNotIn('banned-details-tag', _rules(res_safety))
 
-        res_info = self._lint_base(
-            snippet, profile=profile, style_as_info=True
-        )
+        res_info = self._lint_base(snippet, profile=profile, style_as_info=True)
         self.assertFalse(res_info.ok)
         info_findings = _by_rule(res_info, 'banned-details-tag')
         self.assertTrue(info_findings)
@@ -4648,12 +4850,11 @@ class SurfaceProfilesAndOverlayRegistrationTest(unittest.TestCase):
         'Returned `HTTP 503` at `P99` for `12%` of traffic.\n',
         profile='custom-docs',
         use_vale=False,
+        use_harper=False,
         use_user_glossary=False,
         config=compiled,
     )
-    flagged = [
-        finding.match for finding in _by_rule(res, 'backticked-prose')
-    ]
+    flagged = [finding.match for finding in _by_rule(res, 'backticked-prose')]
     self.assertEqual(flagged, ['HTTP 503', 'P99', '12%'])
 
     for_agents_leak = '## For agents\n\nSee INTERNAL_SPEC.\n'
@@ -4661,6 +4862,7 @@ class SurfaceProfilesAndOverlayRegistrationTest(unittest.TestCase):
         for_agents_leak,
         profile='human-doc',
         use_vale=False,
+        use_harper=False,
         use_user_glossary=False,
         config=compiled,
     )
@@ -4670,6 +4872,7 @@ class SurfaceProfilesAndOverlayRegistrationTest(unittest.TestCase):
         for_agents_leak,
         profile='custom-docs',
         use_vale=False,
+        use_harper=False,
         use_user_glossary=False,
         config=compiled,
     )
@@ -4681,6 +4884,7 @@ class SurfaceProfilesAndOverlayRegistrationTest(unittest.TestCase):
             for_agents_leak,
             profile=excluded,
             use_vale=False,
+            use_harper=False,
             use_user_glossary=False,
             config=compiled,
         )
@@ -4778,6 +4982,7 @@ class SurfaceProfilesAndOverlayRegistrationTest(unittest.TestCase):
         'Contains SECRET_TOKEN here.\n',
         profile='custom-docs',
         use_vale=False,
+        use_harper=False,
         use_user_glossary=False,
         config=compiled,
     )
@@ -4806,6 +5011,7 @@ class SurfaceProfilesAndOverlayRegistrationTest(unittest.TestCase):
         code = lint_prose.main([
             '--profile=custom-docs',
             '--no-vale',
+            '--no-harper',
             f'--overlay={overlay_dir}',
             sample,
         ])
@@ -4819,12 +5025,972 @@ class SurfaceProfilesAndOverlayRegistrationTest(unittest.TestCase):
         missing_code = lint_prose.main([
             '--profile=custom-docs',
             '--no-vale',
+            '--no-harper',
             f'--overlay={empty_dir}',
             sample,
         ])
       self.assertEqual(missing_code, 2)
       self.assertIn('Unknown profile', err_buf.getvalue())
       self.assertIn('custom-docs', err_buf.getvalue())
+
+
+class HarperBackendTest(unittest.TestCase):
+
+  def test_harper_config_parsing_defaults_merge_and_validation(self):
+    base = _load_base_data()
+    compiled = config.parse_config(base)
+    self.assertEqual(compiled.harper_dialect, 'American')
+    self.assertEqual(
+        compiled.harper_disabled_rules,
+        (
+            'UseTitleCase',
+            'UseEllipsisCharacter',
+            'Dashes',
+            'NumericRangeEnDash',
+        ),
+    )
+    self.assertEqual(compiled.harper_bin_names, ())
+    self.assertEqual(compiled.harper_mask_patterns, ())
+    for profile_name in models.SUPPORTED_PROFILES:
+      self.assertEqual(
+          compiled.profiles[profile_name].harper_disabled_rules, ()
+      )
+
+    overlay: dict[str, object] = {
+        'harper_dialect': 'British',
+        'harper_disabled_rules': ['UseTitleCase', 'OxfordComma'],
+        'harper_bin_names': ['alt-harper', 'alt-harper', 'harper-v3'],
+        'harper_mask_patterns': [
+            r'(?<![/\w.])short/[A-Za-z0-9._-]+',
+            {'pattern': r'\bref/\d+\b', 'ignorecase': True},
+        ],
+        'profiles': {
+            'notes': {
+                'harper_disabled_rules': ['LongSentences', 'longsentences']
+            }
+        },
+    }
+    merged = config.parse_config(base, overlay)
+    self.assertEqual(merged.harper_dialect, 'British')
+    self.assertEqual(
+        merged.harper_disabled_rules,
+        (
+            'UseTitleCase',
+            'UseEllipsisCharacter',
+            'Dashes',
+            'NumericRangeEnDash',
+            'OxfordComma',
+        ),
+    )
+    self.assertEqual(merged.harper_bin_names, ('alt-harper', 'harper-v3'))
+    self.assertEqual(len(merged.harper_mask_patterns), 2)
+    self.assertTrue(merged.harper_mask_patterns[0].search('See short/abc-1'))
+    self.assertTrue(merged.harper_mask_patterns[1].search('See REF/42'))
+    self.assertEqual(
+        merged.profiles['notes'].harper_disabled_rules, ('LongSentences',)
+    )
+
+    for bad_dialect in ('', '   ', '-American', 'en US', 123):
+      with self.subTest(bad_dialect=bad_dialect):
+        with self.assertRaisesRegex(ValueError, 'harper_dialect'):
+          config.parse_config(base, {'harper_dialect': bad_dialect})
+
+    for bad_rules in (
+        'UseTitleCase',
+        [''],
+        ['Use,Title'],
+        ['-UseTitleCase'],
+        ['Use Title'],
+        [42],
+    ):
+      with self.subTest(bad_rules=bad_rules):
+        with self.assertRaisesRegex(ValueError, 'harper_disabled_rules'):
+          config.parse_config(base, {'harper_disabled_rules': bad_rules})
+
+    for bad_bins in ('alt-harper', ['bin/harper'], ['..'], ['my harper'], [7]):
+      with self.subTest(bad_bins=bad_bins):
+        with self.assertRaisesRegex(ValueError, 'harper_bin_names'):
+          config.parse_config(base, {'harper_bin_names': bad_bins})
+
+    for bad_masks in ('short/', ['[unclosed'], [''], [123]):
+      with self.subTest(bad_masks=bad_masks):
+        with self.assertRaisesRegex(
+            ValueError, 'harper_mask_patterns|regex|Pattern|pattern'
+        ):
+          config.parse_config(base, {'harper_mask_patterns': bad_masks})
+
+  def test_resolve_harper_binary_overrides_and_fallbacks(self):
+    with tempfile.TemporaryDirectory() as tmp_dir:
+      home_dir = os.path.join(tmp_dir, 'home')
+      local_bin = os.path.join(home_dir, '.local', 'bin')
+      path_dir = os.path.join(tmp_dir, 'path_bin')
+      os.makedirs(local_bin)
+      os.makedirs(path_dir)
+
+      explicit_bin = _make_exec(os.path.join(tmp_dir, 'explicit-harper'))
+      env_bin = _make_exec(os.path.join(home_dir, 'env-harper'))
+      fallback_path_bin = _make_exec(os.path.join(path_dir, 'alt-harper'))
+      fallback_local_bin = _make_exec(os.path.join(local_bin, 'local-harper'))
+      non_exec = os.path.join(tmp_dir, 'not-exec')
+      with open(non_exec, 'w', encoding='utf-8') as file_obj:
+        file_obj.write('not executable\n')
+
+      base_env = {'HOME': home_dir, 'PATH': path_dir}
+      with mock.patch.dict(os.environ, base_env, clear=True):
+        self.assertEqual(
+            harper.resolve_harper_binary(
+                explicit_bin, fallback_names=('alt-harper',)
+            ),
+            explicit_bin,
+        )
+        self.assertIsNone(
+            harper.resolve_harper_binary(
+                non_exec, fallback_names=('alt-harper',)
+            )
+        )
+        self.assertEqual(
+            harper.describe_rejected_harper_override(non_exec),
+            f'harper_bin={non_exec} is not an executable file',
+        )
+        self.assertEqual(
+            harper.describe_rejected_harper_override(''),
+            "harper_bin='' is not an executable file",
+        )
+
+        os.environ['LINT_PROSE_HARPER_BIN'] = ' ~/env-harper '
+        self.assertEqual(
+            harper.resolve_harper_binary(fallback_names=('alt-harper',)),
+            env_bin,
+        )
+        self.assertEqual(harper.describe_rejected_harper_override(), '')
+
+        os.environ['LINT_PROSE_HARPER_BIN'] = non_exec
+        self.assertIsNone(
+            harper.resolve_harper_binary(fallback_names=('alt-harper',))
+        )
+        self.assertEqual(
+            harper.describe_rejected_harper_override(),
+            f'LINT_PROSE_HARPER_BIN={non_exec} is not an executable file',
+        )
+
+        os.environ['LINT_PROSE_HARPER_BIN'] = '   '
+        self.assertEqual(
+            harper.resolve_harper_binary(
+                fallback_names=('alt-harper', 'local-harper')
+            ),
+            fallback_path_bin,
+        )
+        self.assertEqual(
+            harper.resolve_harper_binary(
+                fallback_names=('missing', 'local-harper')
+            ),
+            fallback_local_bin,
+        )
+
+        local_harper = _make_exec(os.path.join(local_bin, 'harper-cli'))
+        self.assertEqual(
+            harper.resolve_harper_binary(fallback_names=('alt-harper',)),
+            local_harper,
+        )
+        path_harper = _make_exec(os.path.join(path_dir, 'harper-cli'))
+        self.assertEqual(
+            harper.resolve_harper_binary(fallback_names=('alt-harper',)),
+            path_harper,
+        )
+
+        os.remove(path_harper)
+        os.remove(local_harper)
+        overlay_dir = os.path.join(tmp_dir, 'overlay')
+        os.makedirs(overlay_dir)
+        with open(
+            os.path.join(overlay_dir, 'overlay.json'), 'w', encoding='utf-8'
+        ) as overlay_file:
+          json.dump({'harper_bin_names': ['alt-harper']}, overlay_file)
+        invoked_bins: list[str] = []
+
+        def _fake_run(cmd, **_kwargs):
+          invoked_bins.append(cmd[0])
+          return subprocess.CompletedProcess(
+              cmd, 0, stdout='[{"file": "0000.md", "lints": []}]', stderr=''
+          )
+
+        with mock.patch.object(
+            subprocess, 'run', autospec=True, side_effect=_fake_run
+        ):
+          result = lint_prose.lint_text(
+              'Clean sentence.\n',
+              overlay_dir=overlay_dir,
+              use_vale=False,
+              use_harper=True,
+              use_user_glossary=False,
+          )
+        self.assertEqual(result.backends, ('structural', 'harper'))
+        self.assertEqual(invoked_bins, [fallback_path_bin])
+
+  def test_build_dictionary_words_filters_re2_and_expands_acronym_plurals(self):
+    words = harper.build_dictionary_words([
+        '# Comment line',
+        '',
+        '   ',
+        'AcmeTool',
+        'Cloud Service',
+        '(?i)casefree',
+        'bar(s)?',
+        r'foo\.bar',
+        'a+b',
+        'a*b',
+        'a[0]',
+        'a|b',
+        '^start',
+        'end$',
+        'brace{2}',
+        'foo-bar',
+        "don't",
+        'AST',
+        'RPC',
+        'IO',
+        'A',
+        'AST',
+        'Acme3',
+    ])
+    self.assertEqual(
+        words,
+        (
+            'AcmeTool',
+            'foo-bar',
+            "don't",
+            'AST',
+            'ASTs',
+            'RPC',
+            'RPCs',
+            'IO',
+            'IOs',
+            'A',
+            'Acme3',
+        ),
+    )
+
+  def test_prepare_harper_input_markdown_cl_and_mask_patterns(self):
+    md_text = (
+        '---\n'
+        'title: Frontmatter teh\n'
+        '---\n\n'
+        '```python\n'
+        'teh_code = 1\n'
+        '```\n\n'
+        '<!-- lint-prose: disable -->\n'
+        '<!-- lead --> Real teh typo.\n'
+        'See `short/in-code`, [doc](https://ex.org/short/url), '
+        'https://ex.org/short/bare, and short/my-slug plus `t`short/adj.\n'
+        '<details>\n\n'
+        '<summary>Logs</summary>\n\n'
+        'Inside details teh.\n\n'
+        '</details>\n'
+        'TRAILER: kept out\n'
+        'TAG=ok\n'
+    )
+    doc = lint_prose.mask_markdown(md_text)
+    spans = mask_blocks.locate_cl_trailers_and_footers(
+        doc.source_lines, ('TRAILER:',)
+    )
+    patterns = (re.compile(r'(?<![/\w.])short/[A-Za-z0-9._-]+'),)
+    prepared = harper.prepare_harper_input(
+        doc, cl_footer_spans=spans, mask_patterns=patterns
+    )
+    lines = prepared.split('\n')
+    self.assertEqual(len(lines), len(doc.source_lines))
+    for idx in (0, 1, 2, 4, 5, 6, 8, 11, 13, 15, 17, 18, 19):
+      self.assertEqual(lines[idx], '', msg=f'line {idx + 1}')
+
+    # Leading HTML comment does not create 4+ leading spaces; keeps columns.
+    self.assertEqual(len(lines[9]), len(doc.source_lines[9]))
+    self.assertTrue(lines[9].startswith('`'))
+    self.assertEqual(lines[9].index('teh'), doc.source_lines[9].index('teh'))
+
+    # Mask pattern masks bare shortlink as backtick span and preserves code/URL.
+    self.assertEqual(len(lines[10]), len(doc.source_lines[10]))
+    self.assertIn('`short/in-code`', lines[10])
+    self.assertIn('[doc](https://ex.org/short/url)', lines[10])
+    self.assertIn('https://ex.org/short/bare', lines[10])
+    self.assertNotIn('short/my-slug', lines[10])
+    self.assertIn('`           `', lines[10])
+    self.assertNotIn('short/adj', lines[10])
+    # Adjacent to an existing backtick masks with spaces instead of double tick.
+    self.assertNotIn('`t``', lines[10])
+
+  def test_prepare_harper_input_org_projection_preserves_lines_and_cols(self):
+    org_text = (
+        ':PROPERTIES:\n'
+        ':ID: abc-123\n'
+        ':END:\n'
+        '#+TITLE: My teh title\n'
+        '#+SUBTITLE: Sub teh title\n'
+        '#+DESCRIPTION: Desc teh with short/cap-ref\n'
+        '#+CAPTION: Cap teh text\n'
+        '#+AUTHOR: Jane\n'
+        '#+BEGIN_SRC python\n'
+        'teh_var = 1\n'
+        '#+END_SRC\n'
+        '#+BEGIN_QUOTE\n'
+        'Quoted teh text.\n'
+        '#+END_QUOTE\n'
+        '* Hidden :noexport:\n'
+        'Noexport teh text.\n'
+        '* TODO [#A] Heading teh with =code`tick= :work:tag:\n'
+        '# Comment teh line\n'
+        'See [[id:abc-def][teh =sym= link]] and [[https://ex.org/bare]].\n'
+        'Check ~code~ and [cite:@smith2024] and [fn:1] and src_py{x} and '
+        'short/body-ref.\n'
+        '| Col | Val |\n'
+        '|-----+-----|\n'
+        '| teh | val |\n'
+        '-----\n'
+    )
+    doc = mask_org.mask_org(org_text, filename='notes.org')
+    patterns = (re.compile(r'(?<![/\w.])short/[A-Za-z0-9._-]+'),)
+    prepared = harper.prepare_harper_input(doc, mask_patterns=patterns)
+    lines = prepared.split('\n')
+    self.assertEqual(len(lines), len(doc.source_lines))
+    for idx, (src, prep) in enumerate(
+        zip(doc.source_lines, lines, strict=True), start=1
+    ):
+      if prep:
+        self.assertEqual(len(prep), len(src), msg=f'line {idx}: {prep!r}')
+
+    for blank_idx in (0, 1, 2, 7, 8, 9, 10, 11, 12, 13, 14, 15, 17, 23):
+      self.assertEqual(lines[blank_idx], '', msg=f'line {blank_idx + 1}')
+    self.assertEqual(lines[21], '|-----|-----|')
+
+    for title_idx in (3, 4, 5, 6, 16):
+      self.assertTrue(lines[title_idx].startswith('# '))
+      self.assertEqual(
+          lines[title_idx].index('teh'),
+          doc.source_lines[title_idx].index('teh'),
+          msg=f'line {title_idx + 1}',
+      )
+    self.assertNotIn('short/cap-ref', lines[5])
+    self.assertNotIn('TODO', lines[16])
+    self.assertNotIn(':work:', lines[16])
+    self.assertNotIn('code`tick', lines[16])
+
+    self.assertEqual(lines[18].index('teh'), doc.source_lines[18].index('teh'))
+    self.assertEqual(
+        lines[18].index('link'), doc.source_lines[18].index('link')
+    )
+    self.assertNotIn('abc-def', lines[18])
+    self.assertNotIn('sym', lines[18])
+    self.assertNotIn('https://ex.org/bare', lines[18])
+    self.assertNotIn('smith2024', lines[19])
+    self.assertNotIn('fn:1', lines[19])
+    self.assertNotIn('src_py', lines[19])
+    self.assertNotIn('short/body-ref', lines[19])
+    self.assertEqual(lines[22].index('teh'), doc.source_lines[22].index('teh'))
+
+  def test_harper_post_filters_spaces_code_identifiers_and_long_sentences(self):
+    md_text = (
+        '    - Nested list item with camelCaseId and PascalCaseId.\n'
+        'Check HTTPServer and THe and snake_case and foo_barbaz and _typo_.\n'
+        'Real  double space here.\n'
+        '| Col | Long table cell sentence |\n'
+        '| --- | --- |\n'
+        '| A | Table cell text |\n'
+        'Regular paragraph sentence that is genuinely long.\n'
+    )
+    doc = lint_prose.mask_markdown(md_text, filename='doc.md')
+    line_starts = doc.line_starts
+
+    def _span(line_no: int, match_str: str) -> tuple[int, dict[str, int]]:
+      src_line = doc.source_lines[line_no - 1]
+      col0 = src_line.index(match_str)
+      start = line_starts[line_no - 1] + col0
+      return (
+          col0 + 1,
+          {'char_start': start, 'char_end': start + len(match_str)},
+      )
+
+    lints = []
+    cases = (
+        # Leading indent Spaces -> suppressed.
+        (1, 'Spaces', '    ', 'Leading indent'),
+        # camelCase / PascalCase -> suppressed.
+        (1, 'SpellCheck', 'camelCaseId', 'Unknown'),
+        (1, 'SpellCheck', 'PascalCaseId', 'Unknown'),
+        # LongSentences on list item -> suppressed.
+        (1, 'LongSentences', '- Nested list item', 'Too long'),
+        # Acronym PascalCase -> suppressed; 2-cap Shift-slip THe -> KEPT.
+        (2, 'SpellCheck', 'HTTPServer', 'Unknown'),
+        (2, 'SpellCheck', 'THe', 'Unknown'),
+        # snake_case & adjacent snake subword -> suppressed; _typo_ -> KEPT.
+        (2, 'SpellCheck', 'snake_case', 'Unknown'),
+        (2, 'SpellCheck', 'barbaz', 'Unknown'),
+        (2, 'SpellCheck', 'typo', 'Unknown'),
+        # Genuine mid-line double space -> KEPT.
+        (3, 'Spaces', '  ', 'Double space'),
+        # LongSentences inside table -> suppressed.
+        (6, 'LongSentences', '| A | Table cell text |', 'Too long'),
+        # LongSentences in normal prose -> KEPT.
+        (7, 'LongSentences', 'Regular paragraph sentence', 'Too long'),
+    )
+    for line_no, rule, matched, msg in cases:
+      col, span = _span(line_no, matched)
+      lints.append({
+          'rule': rule,
+          'line': line_no,
+          'column': col,
+          'matched_text': matched,
+          'message': msg,
+          'span': span,
+          'suggestions': [],
+      })
+
+    payload = json.dumps([{'file': '0000.md', 'lints': lints}])
+    findings = harper.parse_harper_json(payload, {'0000.md': doc})
+    if findings is None:
+      self.fail('Expected parsed Harper findings')
+    self.assertEqual(
+        [(f.line, f.rule, f.match) for f in findings],
+        [
+            (2, 'harper.SpellCheck', 'THe'),
+            (2, 'harper.SpellCheck', 'typo'),
+            (3, 'harper.Spaces', '  '),
+            (7, 'harper.LongSentences', 'Regular paragraph sentence'),
+        ],
+    )
+
+    # Synthetic Spaces/NoFrenchSpaces from Org link `]]` projection -> dropped.
+    org_doc = mask_org.mask_org('See [[id:1][link]] here.\n', filename='a.org')
+    prep_lines = harper.prepare_harper_input(org_doc).split('\n')
+    idx_close = org_doc.source_lines[0].index(']]')
+    synth_payload = json.dumps([{
+        'file': '0000.md',
+        'lints': [
+            {
+                'rule': 'Spaces',
+                'line': 1,
+                'column': idx_close + 1,
+                'matched_text': '  ',
+                'message': 'Two spaces',
+                'span': {'char_start': idx_close, 'char_end': idx_close + 2},
+                'suggestions': [],
+            },
+            {
+                'rule': 'NoFrenchSpaces',
+                'line': 1,
+                'column': idx_close + 1,
+                'matched_text': '  ',
+                'message': 'French space',
+                'span': {'char_start': idx_close, 'char_end': idx_close + 2},
+                'suggestions': [],
+            },
+        ],
+    }])
+    self.assertEqual(
+        harper.parse_harper_json(
+            synth_payload,
+            {'0000.md': org_doc},
+            prepared_lines_by_basename={'0000.md': prep_lines},
+        ),
+        (),
+    )
+
+  def test_harper_batch_flags_dict_isolation_and_basename_collision(self):
+    with tempfile.TemporaryDirectory() as tmp_dir:
+      home_dir = os.path.join(tmp_dir, 'home')
+      harper_cfg_dir = os.path.join(home_dir, '.config', 'harper-ls')
+      os.makedirs(harper_cfg_dir)
+      with open(
+          os.path.join(harper_cfg_dir, 'dictionary.txt'), 'w', encoding='utf-8'
+      ) as dict_f:
+        dict_f.write('# personal\nUserDictWord\n')
+
+      overlay_dir = os.path.join(tmp_dir, 'overlay')
+      vocab_dir = os.path.join(overlay_dir, 'vale_styles', 'vocab')
+      os.makedirs(vocab_dir)
+      with open(
+          os.path.join(vocab_dir, 'accept.txt'), 'w', encoding='utf-8'
+      ) as acc_f:
+        acc_f.write('OverlayWord\n(?i)RegexSkip\nACME\n')
+
+      dir1 = os.path.join(tmp_dir, 'dir1')
+      dir2 = os.path.join(tmp_dir, 'dir2')
+      os.makedirs(dir1)
+      os.makedirs(dir2)
+      file1 = os.path.join(dir1, 'same.md')
+      file2 = os.path.join(dir2, 'same.md')
+      with open(file1, 'w', encoding='utf-8') as f1:
+        f1.write('Line one teh typo.\nLine two a orange.\n')
+      with open(file2, 'w', encoding='utf-8') as f2:
+        f2.write('Second file teh typo.\n')
+
+      # Deliberately return lints in reverse/rule order & exit code 1.
+      fake_output = json.dumps([
+          {
+              'file': '0000.md',
+              'lint_count': 2,
+              'lints': [
+                  {
+                      'rule': 'The',
+                      'line': 1,
+                      'column': 10,
+                      'matched_text': 'teh',
+                      'message': 'Did you mean the?',
+                      'suggestions': ['Replace with: "the"'],
+                  },
+                  {
+                      'rule': 'AnA',
+                      'line': 2,
+                      'column': 10,
+                      'matched_text': 'a',
+                      'message': 'Incorrect article.',
+                      'suggestions': ['Replace with: "an"'],
+                  },
+              ],
+          },
+          {
+              'file': '0001.md',
+              'lint_count': 1,
+              'lints': [
+                  {
+                      'rule': 'The',
+                      'line': 1,
+                      'column': 13,
+                      'matched_text': 'teh',
+                      'message': 'Did you mean the?',
+                      'suggestions': [],
+                  },
+              ],
+          },
+      ])
+      fake_harper = _make_exec(os.path.join(tmp_dir, 'harper-cli'))
+      seen_cmds: list[list[str]] = []
+      seen_user_dicts: list[list[str]] = []
+      seen_file_dict_is_dir: list[bool] = []
+      seen_file_dict_entries: list[list[str] | None] = []
+      seen_staged_contents: list[dict[str, str]] = []
+
+      def _fake_harper_run(cmd, **_kwargs):
+        argv = list(cmd[1:])
+        user_dict_words: list[str] = []
+        file_dict_is_dir = False
+        file_dict_entries: list[str] | None = None
+        staged_contents: dict[str, str] = {}
+        idx = 0
+        while idx < len(argv):
+          arg = argv[idx]
+          if arg == '--user-dict-path' and idx + 1 < len(argv):
+            with open(argv[idx + 1], encoding='utf-8') as dict_f:
+              user_dict_words = dict_f.read().splitlines()
+            idx += 2
+          elif arg == '--file-dict-path' and idx + 1 < len(argv):
+            fdir = argv[idx + 1]
+            file_dict_is_dir = os.path.isdir(fdir)
+            file_dict_entries = (
+                sorted(os.listdir(fdir)) if file_dict_is_dir else None
+            )
+            idx += 2
+          elif arg in ('--format', '--dialect', '--ignore'):
+            idx += 2
+          elif arg.startswith('-') or arg == 'lint':
+            idx += 1
+          else:
+            if os.path.isfile(arg):
+              with open(arg, encoding='utf-8') as staged_f:
+                staged_contents[os.path.basename(arg)] = staged_f.read()
+            idx += 1
+        seen_cmds.append(list(cmd))
+        seen_user_dicts.append(user_dict_words)
+        seen_file_dict_is_dir.append(file_dict_is_dir)
+        seen_file_dict_entries.append(file_dict_entries)
+        seen_staged_contents.append(staged_contents)
+        return subprocess.CompletedProcess(
+            args=cmd,
+            returncode=1,
+            stdout=fake_output,
+            stderr=(
+                'Note: Using user dictionary at /tmp/d\n'
+                'Error: Lints were found\n'
+            ),
+        )
+
+      with (
+          mock.patch.dict(os.environ, {'HOME': home_dir}, clear=False),
+          mock.patch.object(
+              subprocess, 'run', autospec=True, side_effect=_fake_harper_run
+          ),
+      ):
+        res = lint_prose.lint_files(
+            [file1, file2],
+            overlay_dir=overlay_dir,
+            glossary=('CustomGlossary',),
+            use_vale=False,
+            use_harper=True,
+            harper_bin=fake_harper,
+            use_user_glossary=True,
+        )
+      self.assertEqual(res.backends, ('structural', 'harper'))
+      self.assertEqual(dict(res.skipped_backends), {})
+      self.assertTrue(res.ok)
+      self.assertEqual(
+          [
+              (f.file, f.line, f.col, f.rule, f.severity, f.fix)
+              for f in res.findings
+          ],
+          [
+              (file1, 1, 10, 'harper.The', 'warning', 'Replace with: "the"'),
+              (file1, 2, 10, 'harper.AnA', 'warning', 'Replace with: "an"'),
+              (file2, 1, 13, 'harper.The', 'warning', ''),
+          ],
+      )
+      self.assertEqual(len(seen_cmds), 1)
+      self.assertEqual(seen_cmds[0][0], fake_harper)
+      first_argv = seen_cmds[0][1:]
+      self.assertIn('--no-parallel', first_argv)
+      self.assertIn('--quiet', first_argv)
+      self.assertEqual(first_argv[first_argv.index('--format') + 1], 'json')
+      self.assertEqual(
+          first_argv[first_argv.index('--dialect') + 1], 'American'
+      )
+      self.assertTrue(seen_file_dict_is_dir[0])
+      self.assertEqual(seen_file_dict_entries[0], [])
+      self.assertEqual(
+          seen_staged_contents[0],
+          {
+              '0000.md': 'Line one teh typo.\nLine two a orange.',
+              '0001.md': 'Second file teh typo.',
+          },
+      )
+      self.assertIn('UserDictWord', seen_user_dicts[0])
+      self.assertIn('CustomGlossary', seen_user_dicts[0])
+      self.assertIn('OverlayWord', seen_user_dicts[0])
+      self.assertIn('ACME', seen_user_dicts[0])
+      self.assertIn('ACMEs', seen_user_dicts[0])
+      self.assertIn('ASTs', seen_user_dicts[0])
+      self.assertNotIn('(?i)RegexSkip', seen_user_dicts[0])
+
+      # use_user_glossary=False isolates host ~/.config/harper-ls/dictionary.txt
+      with (
+          mock.patch.dict(os.environ, {'HOME': home_dir}, clear=False),
+          mock.patch.object(
+              subprocess, 'run', autospec=True, side_effect=_fake_harper_run
+          ),
+      ):
+        lint_prose.lint_files(
+            [file1],
+            overlay_dir=overlay_dir,
+            use_vale=False,
+            use_harper=True,
+            harper_bin=fake_harper,
+            use_user_glossary=False,
+        )
+      self.assertEqual(len(seen_cmds), 2)
+      self.assertNotIn('UserDictWord', seen_user_dicts[1])
+      self.assertIn('OverlayWord', seen_user_dicts[1])
+      self.assertEqual(
+          seen_staged_contents[1],
+          {'0000.md': 'Line one teh typo.\nLine two a orange.'},
+      )
+
+  def test_harper_errors_timeout_invalid_json_and_missing_binary(self):
+    doc = lint_prose.mask_markdown('Clean sentence.\n', filename='a.md')
+    with tempfile.TemporaryDirectory() as tmp_dir:
+      fake_bin = _make_exec(os.path.join(tmp_dir, 'harper-cli'))
+
+      with mock.patch.object(
+          subprocess,
+          'run',
+          autospec=True,
+          side_effect=subprocess.TimeoutExpired(cmd=[fake_bin], timeout=1.0),
+      ):
+        timeout_out = harper.run_harper_batch(
+            ((doc, None),),
+            harper_bin=fake_bin,
+            use_user_glossary=False,
+            timeout_s=1.0,
+        )
+      self.assertEqual(timeout_out.skip_reason, 'timeout')
+      self.assertIn('timed out', timeout_out.detail)
+
+      with mock.patch.object(
+          subprocess,
+          'run',
+          autospec=True,
+          return_value=subprocess.CompletedProcess(
+              args=[fake_bin],
+              returncode=1,
+              stdout='',
+              stderr=(
+                  'Note: Using user dictionary at /tmp/d\n'
+                  "Error: Invalid dialect 'bogus'\n"
+              ),
+          ),
+      ):
+        bad_dialect = harper.run_harper_batch(
+            ((doc, None),), harper_bin=fake_bin, use_user_glossary=False
+        )
+      self.assertEqual(bad_dialect.skip_reason, 'execution_error')
+      self.assertEqual(bad_dialect.detail, "Error: Invalid dialect 'bogus'")
+
+      with mock.patch.object(
+          subprocess,
+          'run',
+          autospec=True,
+          return_value=subprocess.CompletedProcess(
+              args=[fake_bin],
+              returncode=1,
+              stdout='not json error output',
+              stderr='',
+          ),
+      ):
+        exit1_non_json = harper.run_harper_batch(
+            ((doc, None),), harper_bin=fake_bin, use_user_glossary=False
+        )
+      self.assertEqual(exit1_non_json.skip_reason, 'execution_error')
+
+      with mock.patch.object(
+          subprocess,
+          'run',
+          autospec=True,
+          return_value=subprocess.CompletedProcess(
+              args=[fake_bin], returncode=0, stdout='{broken', stderr=''
+          ),
+      ):
+        bad_json = harper.run_harper_batch(
+            ((doc, None),), harper_bin=fake_bin, use_user_glossary=False
+        )
+      self.assertEqual(bad_json.skip_reason, 'invalid_json')
+
+      with mock.patch.object(
+          subprocess,
+          'run',
+          autospec=True,
+          side_effect=OSError('exec format error'),
+      ):
+        os_err = harper.run_harper_batch(
+            ((doc, None),), harper_bin=fake_bin, use_user_glossary=False
+        )
+      self.assertEqual(os_err.skip_reason, 'execution_error')
+      self.assertIn('exec format error', os_err.detail)
+
+      # CLI stderr/JSON separation on rejected LINT_PROSE_HARPER_BIN.
+      sample = os.path.join(tmp_dir, 'clean.md')
+      with open(sample, 'w', encoding='utf-8') as sample_f:
+        sample_f.write('Clean sentence.\n')
+      bad_override = os.path.join(tmp_dir, 'missing-harper')
+      out = io.StringIO()
+      err = io.StringIO()
+      with (
+          mock.patch.dict(
+              os.environ, {'LINT_PROSE_HARPER_BIN': bad_override}, clear=False
+          ),
+          mock.patch.object(sys, 'stdout', out),
+          mock.patch.object(sys, 'stderr', err),
+      ):
+        rc = lint_prose.main(['--no-vale', '--format=json', sample])
+      self.assertEqual(rc, 0)
+      payload = json.loads(out.getvalue())
+      self.assertEqual(
+          payload['skipped_backends'], {'harper': 'binary_not_found'}
+      )
+      self.assertIn(
+          'skipped harper (binary_not_found; LINT_PROSE_HARPER_BIN='
+          f'{bad_override} is not an executable file)',
+          err.getvalue(),
+      )
+
+  def test_harper_engine_disable_suppressions_style_as_info_and_safety(self):
+    with tempfile.TemporaryDirectory() as tmp_dir:
+      fake_json = json.dumps([{
+          'file': '0000.md',
+          'lints': [
+              {
+                  'rule': 'SpellCheck',
+                  'line': 2,
+                  'column': 1,
+                  'matched_text': 'zxq',
+                  'message': 'Spelling.',
+                  'suggestions': [],
+              },
+              {
+                  'rule': 'AnA',
+                  'line': 5,
+                  'column': 1,
+                  'matched_text': 'a',
+                  'message': 'Article.',
+                  'suggestions': [],
+              },
+              {
+                  'rule': 'The',
+                  'line': 8,
+                  'column': 1,
+                  'matched_text': 'teh',
+                  'message': 'Typo.',
+                  'suggestions': [],
+              },
+          ],
+      }])
+      fake_harper = _make_exec(os.path.join(tmp_dir, 'harper-cli'))
+      captured_harper_cmds: list[list[str]] = []
+
+      def _fake_harper_run(cmd, **_kwargs):
+        captured_harper_cmds.append(list(cmd))
+        return subprocess.CompletedProcess(
+            args=cmd, returncode=1, stdout=fake_json, stderr=''
+        )
+
+      doc_text = (
+          '<!-- lint-prose: disable-next-line harper.SpellCheck -->\n'
+          'zxq suppressed on line 2.\n\n'
+          '<!-- vale off -->\n'
+          'a orange stays active for harper on line 5.\n'
+          '<!-- vale on -->\n\n'
+          'teh typo on line 8.\n'
+      )
+
+      # 1. Suppressions + --disable forwarding + --style-as-info + --strict.
+      with mock.patch.object(
+          subprocess, 'run', autospec=True, side_effect=_fake_harper_run
+      ):
+        res = lint_prose.lint_text(
+            doc_text,
+            overlay_dir=tmp_dir,
+            use_vale=False,
+            use_harper=True,
+            harper_bin=fake_harper,
+            use_user_glossary=False,
+            disabled_rules=('harper.The',),
+            strict=True,
+        )
+        soft = lint_prose.lint_text(
+            doc_text,
+            overlay_dir=tmp_dir,
+            use_vale=False,
+            use_harper=True,
+            harper_bin=fake_harper,
+            use_user_glossary=False,
+            disabled_rules=('harper.The',),
+            style_as_info=True,
+            strict=True,
+        )
+      self.assertFalse(res.ok)
+      self.assertEqual(
+          [(f.line, f.rule, f.severity) for f in res.findings],
+          [(5, 'harper.AnA', 'warning')],
+      )
+      self.assertEqual(len(captured_harper_cmds), 2)
+      self.assertEqual(captured_harper_cmds[0][0], fake_harper)
+      first_argv = captured_harper_cmds[0][1:]
+      ignore_val = first_argv[first_argv.index('--ignore') + 1]
+      self.assertIn('The', ignore_val.split(','))
+      self.assertIn('UseTitleCase', ignore_val.split(','))
+
+      self.assertTrue(soft.ok)
+      self.assertEqual(
+          [(f.line, f.rule, f.severity) for f in soft.findings],
+          [(5, 'harper.AnA', 'info')],
+      )
+
+      # 2. --disable=harper.X does not leak into Vale .vale.ini.
+      fake_vale = _make_exec(os.path.join(tmp_dir, 'vale'))
+      captured_ini: list[str] = []
+
+      def _fake_vale_run(cmd, **_kwargs):
+        ini_flag = next(arg for arg in cmd if arg.startswith('--config='))
+        with open(ini_flag.split('=', 1)[1], encoding='utf-8') as ini_f:
+          captured_ini.append(ini_f.read())
+        return subprocess.CompletedProcess(cmd, 0, stdout='{}', stderr='')
+
+      with mock.patch.object(
+          subprocess, 'run', autospec=True, side_effect=_fake_vale_run
+      ):
+        lint_prose.lint_text(
+            'Clean.\n',
+            overlay_dir=tmp_dir,
+            use_vale=True,
+            vale_bin=fake_vale,
+            use_harper=False,
+            use_user_glossary=False,
+            disabled_rules=('harper.SpellCheck', 'cashpw.Slop'),
+        )
+      self.assertEqual(len(captured_ini), 1)
+      self.assertIn('cashpw.Slop = NO', captured_ini[0])
+      self.assertNotIn('harper.SpellCheck', captured_ini[0])
+
+      # 3. --no-harper and --safety-only skip Harper cleanly.
+      with mock.patch.object(subprocess, 'run', autospec=True) as mock_run:
+        no_harper = lint_prose.lint_text(
+            doc_text,
+            overlay_dir=tmp_dir,
+            use_vale=False,
+            use_harper=False,
+            harper_bin=fake_harper,
+            use_user_glossary=False,
+        )
+        safety = lint_prose.lint_text(
+            'I hope this helps.\n',
+            overlay_dir=tmp_dir,
+            safety_only=True,
+            use_vale=False,
+            use_harper=True,
+            harper_bin=fake_harper,
+            use_user_glossary=False,
+        )
+      mock_run.assert_not_called()
+      self.assertEqual(no_harper.backends, ('structural',))
+      self.assertEqual(dict(no_harper.skipped_backends), {})
+      self.assertEqual(safety.backends, ('structural',))
+      self.assertEqual(dict(safety.skipped_backends), {})
+      self.assertEqual(_rules(safety), ['chatbot-residue'])
+
+      # 4. Email & commit masking plus CLI --no-harper and timeout export.
+      self.assertEqual(
+          lint_prose.DEFAULT_HARPER_TIMEOUT_S, models.DEFAULT_HARPER_TIMEOUT_S
+      )
+      email_doc = mask_inline.mask_email(
+          'From: Alice <a@example.com>\n'
+          '--text follows this line--\n'
+          '> Quoted teh line.\n'
+          '<#part type="text/plain">\n'
+          'Body teh line.\n'
+          '-- \n'
+          'Sig teh line.\n',
+          filename='*unsent mail*',
+      )
+      email_lines = harper.prepare_harper_input(email_doc).split('\n')
+      self.assertEqual(email_lines, ['', '', '', '', 'Body teh line.', '', ''])
+
+      commit_doc = mask_inline.mask_commit(
+          'Fix parser\n\nBody teh line.\n\n'
+          'JJ: ignored teh\n'
+          '# ignored teh\n'
+          '# ------------------------ >8 ------------------------\n'
+          '+diff teh line\n',
+          filename='COMMIT_EDITMSG',
+      )
+      commit_lines = harper.prepare_harper_input(commit_doc).split('\n')
+      self.assertEqual(
+          commit_lines[:4], ['Fix parser', '', 'Body teh line.', '']
+      )
+      self.assertEqual(commit_lines[4:], ['', '', '', ''])
+
+      sample = os.path.join(tmp_dir, 'sample.md')
+      with open(sample, 'w', encoding='utf-8') as sample_f:
+        sample_f.write('Clean sentence.\n')
+      cli_out = io.StringIO()
+      with (
+          mock.patch.dict(
+              os.environ, {'LINT_PROSE_HARPER_BIN': fake_harper}, clear=False
+          ),
+          mock.patch.object(sys, 'stdout', cli_out),
+          mock.patch.object(subprocess, 'run', autospec=True) as mock_cli_run,
+      ):
+        rc = lint_prose.main(
+            ['--no-vale', '--no-harper', '--format=json', sample]
+        )
+      mock_cli_run.assert_not_called()
+      self.assertEqual(rc, 0)
+      cli_payload = json.loads(cli_out.getvalue())
+      self.assertEqual(cli_payload['backends'], ['structural'])
+      self.assertEqual(cli_payload['skipped_backends'], {})
 
 
 if __name__ == '__main__':

@@ -286,24 +286,14 @@ def _extract_inline_code_spans(
   """Extracts and masks unescaped inline backtick spans on one line."""
   code_ranges: list[tuple[int, int]] = []
   spans: list[models.CodeSpan] = []
-  pos = 0
-  line_len = len(line_text)
-  while pos < line_len:
-    if line_text[pos] != '`' or mask_blocks.is_escaped(line_text, pos):
-      pos += 1
-      continue
-    inner_start, inner_end, next_pos = mask_blocks.scan_backtick_span(
-        line_text, pos
+  for pos, inner_start, inner_end, next_pos in mask_blocks.iter_backtick_spans(
+      line_text
+  ):
+    code_ranges.append((pos, next_pos))
+    spans.append(
+        models.CodeSpan(line_number, pos + 1, line_text[inner_start:inner_end])
     )
-    if inner_end is not None:
-      code_ranges.append((pos, next_pos))
-      spans.append(
-          models.CodeSpan(
-              line_number, pos + 1, line_text[inner_start:inner_end]
-          )
-      )
-      prose_chars[pos:next_pos] = [' '] * (next_pos - pos)
-    pos = next_pos
+    prose_chars[pos:next_pos] = [' '] * (next_pos - pos)
   return (code_ranges, spans)
 
 

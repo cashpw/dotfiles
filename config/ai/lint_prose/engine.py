@@ -1,9 +1,10 @@
-"""Composition root orchestrating masking, rules, Vale, and formatting."""
+"""Composition root orchestrating masking, rules, Vale, Harper, and output."""
 
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 import dataclasses
 import json
 import os
+import re
 import sys
 import types
 
@@ -443,6 +444,71 @@ def _format_vale_failure(
   return f'{skip_reason}: {filename}'
 
 
+def _format_harper_failure(
+    skip_reason: models.HarperSkipReason, detail: str
+) -> str:
+  cleaned = ' '.join(detail.split())
+  if cleaned:
+    return f'{skip_reason}: {cleaned}'
+  return skip_reason
+
+
+def _run_harper_batch(
+    prepared_docs: Sequence[
+        tuple[models.MaskedDocument, models.ClFooterSpans | None]
+    ],
+    *,
+    dialect: str,
+    disabled_rules: Sequence[str],
+    overlay_dir: str | None,
+    glossary_terms: Sequence[str],
+    known_acronyms: Iterable[str],
+    use_user_glossary: bool,
+    mask_patterns: Sequence[re.Pattern[str]],
+    harper_bin: str | None,
+    harper_timeout_s: float,
+    fallback_bin_names: Sequence[str] = (),
+) -> tuple[list[models.Finding], bool, str | None, str]:
+  """Runs one batched Harper CLI invocation across all prepared documents."""
+  # Deferred so `--safety-only` and `--no-harper` skip subprocess/tempfile.
+  from . import harper  # pylint: disable=g-import-not-at-top
+
+  outcome = harper.run_harper_batch(
+      prepared_docs,
+      dialect=dialect,
+      disabled_rules=disabled_rules,
+      overlay_dir=overlay_dir,
+      glossary_terms=glossary_terms,
+      known_acronyms=known_acronyms,
+      use_user_glossary=use_user_glossary,
+      mask_patterns=mask_patterns,
+      harper_bin=harper_bin,
+      fallback_bin_names=fallback_bin_names,
+      timeout_s=harper_timeout_s,
+  )
+  if outcome.skip_reason is not None:
+    if outcome.skip_reason == 'binary_not_found':
+      return ([], False, 'binary_not_found', outcome.detail)
+    return (
+        [],
+        False,
+        _format_harper_failure(outcome.skip_reason, outcome.detail),
+        '',
+    )
+  docs_by_file = {doc.filename: doc for doc, _ in prepared_docs}
+  grouped: dict[str, list[models.Finding]] = {}
+  for finding in outcome.findings:
+    grouped.setdefault(finding.file, []).append(finding)
+  findings: list[models.Finding] = []
+  for filename, doc_findings in grouped.items():
+    doc = docs_by_file.get(filename)
+    if doc is None:
+      findings.extend(doc_findings)
+    else:
+      findings.extend(filter_suppressed(doc_findings, doc))
+  return (findings, True, None, '')
+
+
 def _run_vale_batch(
     prepared_docs: Sequence[
         tuple[models.MaskedDocument, models.ClFooterSpans | None]
@@ -520,6 +586,9 @@ def _lint_sources(
     include_stats: bool = False,
     style_as_info: bool = False,
     use_user_glossary: bool = True,
+    use_harper: bool = True,
+    harper_bin: str | None = None,
+    harper_timeout_s: float = models.DEFAULT_HARPER_TIMEOUT_S,
 ) -> models.LintResult:
   """Resolves config once and lints all `(filename, text)` pairs in a batch."""
   validated_syntax = validate_syntax(syntax)
@@ -528,6 +597,7 @@ def _lint_sources(
   parsed_disabled = config_loader.parse_disabled_rules(disabled_rules)
   disabled_lower = frozenset(rule.lower() for rule in parsed_disabled)
   needs_vale = use_vale and not safety_only
+  needs_harper = use_harper and not safety_only
   compiled, base_dir, resolved_overlay = _resolve_lint_config(
       config=config,
       overlay_dir=overlay_dir,
@@ -536,8 +606,10 @@ def _lint_sources(
   )
   validated_profile = config_loader.validate_profile(profile, compiled.profiles)
   profile_config = compiled.profiles[validated_profile]
-  needs_glossary = needs_vale or (
-      not safety_only and profile_config.acronyms.enabled
+  needs_glossary = (
+      needs_vale
+      or needs_harper
+      or (not safety_only and profile_config.acronyms.enabled)
   )
   load_user_glossary = needs_glossary and use_user_glossary
   if glossary or load_user_glossary:
@@ -582,9 +654,14 @@ def _lint_sources(
     vale_disabled = list(profile_config.vale_disabled_rules)
     seen_vale = {rule.lower() for rule in vale_disabled}
     for rule in parsed_disabled:
-      if '.' in rule and rule.lower() not in seen_vale:
+      lower_rule = rule.lower()
+      if (
+          '.' in rule
+          and not lower_rule.startswith('harper.')
+          and lower_rule not in seen_vale
+      ):
         vale_disabled.append(rule)
-        seen_vale.add(rule.lower())
+        seen_vale.add(lower_rule)
     vale_findings, vale_ran, skip_diagnostic, skip_detail = _run_vale_batch(
         prepared_docs,
         base_dir=base_dir,
@@ -602,6 +679,37 @@ def _lint_sources(
       skipped['vale'] = skip_diagnostic
       if skip_detail:
         skipped_details['vale'] = skip_detail
+
+  if needs_harper:
+    harper_disabled = (
+        *compiled.harper_disabled_rules,
+        *profile_config.harper_disabled_rules,
+        *(
+            rule
+            for rule in parsed_disabled
+            if rule.lower().startswith('harper.')
+        ),
+    )
+    harper_findings, harper_ran, harper_skip, harper_detail = _run_harper_batch(
+        prepared_docs,
+        dialect=compiled.harper_dialect,
+        disabled_rules=harper_disabled,
+        overlay_dir=resolved_overlay,
+        glossary_terms=glossary_terms,
+        known_acronyms=compiled.known_acronyms,
+        use_user_glossary=use_user_glossary,
+        mask_patterns=compiled.harper_mask_patterns,
+        harper_bin=harper_bin,
+        harper_timeout_s=harper_timeout_s,
+        fallback_bin_names=compiled.harper_bin_names,
+    )
+    all_findings.extend(harper_findings)
+    if harper_ran:
+      backends.append('harper')
+    if harper_skip is not None:
+      skipped['harper'] = harper_skip
+      if harper_detail:
+        skipped_details['harper'] = harper_detail
 
   filtered = _filter_disabled_rules(all_findings, disabled_lower)
   final_findings = _apply_style_as_info(filtered) if style_as_info else filtered
@@ -648,8 +756,11 @@ def lint_text(
     include_stats: bool = False,
     style_as_info: bool = False,
     use_user_glossary: bool = True,
+    use_harper: bool = True,
+    harper_bin: str | None = None,
+    harper_timeout_s: float = models.DEFAULT_HARPER_TIMEOUT_S,
 ) -> models.LintResult:
-  """Lints a single text buffer using structural, safety, and Vale checks.
+  """Lints a single text buffer using structural, Vale, and Harper checks.
 
   Args:
     text: Source document content to lint.
@@ -659,8 +770,8 @@ def lint_text(
     syntax: Syntax parser (`'auto'`, `'markdown'`, `'org'`, `'email'`, or
       `'commit'`).
     strict: When True, warnings also cause `LintResult.ok` to be False.
-    safety_only: When True, skips Vale and non-safety checks (still enforces
-      non-overridable `'cl-required-footer'` on `'cl-desc'` unless
+    safety_only: When True, skips Vale, Harper, and non-safety checks (still
+      enforces non-overridable `'cl-required-footer'` on `'cl-desc'` unless
       `require_footers=False`).
     require_footers: When False, skips required final footer tag checks on
       `'cl-desc'`.
@@ -679,10 +790,13 @@ def lint_text(
     style_as_info: When True, downgrades advisory voice and style findings to
       `'info'` while keeping safety, leak, and broken-rendering syntax errors at
       `'error'`.
-    use_user_glossary: When True with `safety_only=False` and either
-      `use_vale=True` or acronym checks enabled for the profile, auto-loads
-      `~/.config/lint_prose/glossary.txt` (or `LINT_PROSE_GLOSSARY_PATH`) if
+    use_user_glossary: When True with `safety_only=False` and Vale, Harper, or
+      acronym checks active, auto-loads `~/.config/lint_prose/glossary.txt` (or
+      `LINT_PROSE_GLOSSARY_PATH`) and `~/.config/harper-ls/dictionary.txt` if
       present.
+    use_harper: Whether to invoke Harper CLI when `safety_only` is False.
+    harper_bin: Explicit `harper-cli` binary path, or None to auto-discover.
+    harper_timeout_s: Harper batch subprocess timeout in seconds.
 
   Returns:
     Aggregated immutable `LintResult`.
@@ -712,6 +826,9 @@ def lint_text(
       include_stats=include_stats,
       style_as_info=style_as_info,
       use_user_glossary=use_user_glossary,
+      use_harper=use_harper,
+      harper_bin=harper_bin,
+      harper_timeout_s=harper_timeout_s,
   )
 
 
@@ -734,8 +851,11 @@ def lint_files(
     include_stats: bool = False,
     style_as_info: bool = False,
     use_user_glossary: bool = True,
+    use_harper: bool = True,
+    harper_bin: str | None = None,
+    harper_timeout_s: float = models.DEFAULT_HARPER_TIMEOUT_S,
 ) -> models.LintResult:
-  """Lints one or more file paths (`'-'` reads stdin), batching Vale staging.
+  """Lints file paths (`'-'` reads stdin), batching Vale and Harper staging.
 
   Args:
     paths: Filesystem paths or `'-'` for stdin; empty defaults to `('-',)`
@@ -747,8 +867,8 @@ def lint_files(
       to label stdin as `'<stdin>'`. Valid only when `paths` resolves to a
       single `'-'` input.
     strict: When True, warnings also cause `LintResult.ok` to be False.
-    safety_only: When True, skips Vale and non-safety checks (still enforces
-      non-overridable `'cl-required-footer'` on `'cl-desc'` unless
+    safety_only: When True, skips Vale, Harper, and non-safety checks (still
+      enforces non-overridable `'cl-required-footer'` on `'cl-desc'` unless
       `require_footers=False`).
     require_footers: When False, skips required final footer tag checks on
       `'cl-desc'`.
@@ -766,10 +886,13 @@ def lint_files(
     style_as_info: When True, downgrades advisory voice and style findings to
       `'info'` while keeping safety, leak, and broken-rendering syntax errors at
       `'error'`.
-    use_user_glossary: When True with `safety_only=False` and either
-      `use_vale=True` or acronym checks enabled for the profile, auto-loads
-      `~/.config/lint_prose/glossary.txt` (or `LINT_PROSE_GLOSSARY_PATH`) if
+    use_user_glossary: When True with `safety_only=False` and Vale, Harper, or
+      acronym checks active, auto-loads `~/.config/lint_prose/glossary.txt` (or
+      `LINT_PROSE_GLOSSARY_PATH`) and `~/.config/harper-ls/dictionary.txt` if
       present.
+    use_harper: Whether to invoke Harper CLI when `safety_only` is False.
+    harper_bin: Explicit `harper-cli` binary path, or None to auto-discover.
+    harper_timeout_s: Harper batch subprocess timeout in seconds.
 
   Returns:
     Aggregated immutable `LintResult` across all inputs.
@@ -807,6 +930,9 @@ def lint_files(
       include_stats=include_stats,
       style_as_info=style_as_info,
       use_user_glossary=use_user_glossary,
+      use_harper=use_harper,
+      harper_bin=harper_bin,
+      harper_timeout_s=harper_timeout_s,
   )
 
 

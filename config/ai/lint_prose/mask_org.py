@@ -34,14 +34,14 @@ _ORG_KEYWORD_RE = re.compile(r'^[ \t]*#\+[A-Za-z0-9_-]+:(?:[ \t].*)?$')
 _ORG_FIXED_WIDTH_RE = re.compile(r'^[ \t]*:(?:[ \t].*)?$')
 _ORG_COMMENT_RE = re.compile(r'^[ \t]*#(?!\+)(?:[ \t](.*))?$')
 _ORG_HR_RE = re.compile(r'^[ \t]*-{5,}[ \t]*$')
-_ORG_TABLE_HLINE_RE = re.compile(r'^[ \t]*\|-')
-_ORG_HEADING_TAGS_RE = re.compile(r'(?:^|[ \t]+):([A-Za-z0-9_@#%:]+):[ \t]*$')
-_ORG_TODO_PREFIX_RE = re.compile(f'^{mask_blocks.ORG_TODO_PREFIX_PATTERN}')
-_ORG_PRIORITY_PREFIX_RE = re.compile(
+ORG_TABLE_HLINE_RE = re.compile(r'^[ \t]*\|-')
+ORG_HEADING_TAGS_RE = re.compile(r'(?:^|[ \t]+):([A-Za-z0-9_@#%:]+):[ \t]*$')
+ORG_TODO_PREFIX_RE = re.compile(f'^{mask_blocks.ORG_TODO_PREFIX_PATTERN}')
+ORG_PRIORITY_PREFIX_RE = re.compile(
     f'^{mask_blocks.ORG_PRIORITY_PREFIX_PATTERN}'
 )
 _ORG_FOOTNOTES_TITLE_RE = re.compile(r'^footnotes\b')
-_ORG_CITE_RE = re.compile(r'\[cite(?:/[A-Za-z0-9_-]+)?:[^\]]+\]')
+ORG_CITE_RE = re.compile(r'\[cite(?:/[A-Za-z0-9_-]+)?:[^\]]+\]')
 
 _ORG_EMPH_PRE: frozenset[str] = frozenset(' \t-({\'"[')
 _ORG_EMPH_POST: frozenset[str] = frozenset(' \t-.,;:!?\')}"]')
@@ -60,8 +60,18 @@ class _OrgBlockPass:
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
-class _OrgLinkSpan:
-  """Parsed half-open character spans for one Org `[[target][desc]]` link."""
+class OrgLinkSpan:
+  """Parsed half-open character spans for one Org `[[target][desc]]` link.
+
+  Attributes:
+    target_start: Inclusive 0-based start index of the link target.
+    target_end: Exclusive 0-based end index of the link target.
+    desc_start: Inclusive 0-based start index of the description, or None for
+      bare `[[target]]` links.
+    desc_end: Exclusive 0-based end index of the description, or None for bare
+      `[[target]]` links.
+    link_end: Exclusive 0-based end index after the closing `]]`.
+  """
 
   target_start: int
   target_end: int
@@ -202,13 +212,13 @@ def _parse_org_heading(line: str) -> tuple[int, str, frozenset[str]]:
   level = len(match.group(1))
   title = match.group(2).strip()
   tags: frozenset[str] = frozenset()
-  if tag_match := _ORG_HEADING_TAGS_RE.search(title):
+  if tag_match := ORG_HEADING_TAGS_RE.search(title):
     tags = frozenset(
         tag.lower() for tag in tag_match.group(1).split(':') if tag
     )
     title = title[: tag_match.start()].strip()
-  title = _ORG_TODO_PREFIX_RE.sub('', title)
-  title = _ORG_PRIORITY_PREFIX_RE.sub('', title)
+  title = ORG_TODO_PREFIX_RE.sub('', title)
+  title = ORG_PRIORITY_PREFIX_RE.sub('', title)
   normalized = mask_blocks.HEADING_NUM_PREFIX_RE.sub('', title).lower()
   return (level, normalized, tags)
 
@@ -313,7 +323,7 @@ def _mask_org_hr_tables_and_footnotes(
       continue
     if line.lstrip().startswith('|'):
       zones[line_index] |= models.LineZone.TABLE
-      if _ORG_TABLE_HLINE_RE.match(line):
+      if ORG_TABLE_HLINE_RE.match(line):
         prose[line_index] = ' ' * len(source_lines[line_index])
       elif row_cells := mask_inline.split_table_row(line):
         prose[line_index] = mask_inline.mask_table_dash_cells(
@@ -344,26 +354,13 @@ def _mask_org_hr_tables_and_footnotes(
     line_index = cursor
 
 
-def _mask_org_code_span(
-    line: str,
-    prose_chars: list[str],
-    start: int,
-    end_limit: int,
-    line_number: int,
-    spans: list[models.CodeSpan],
-) -> int | None:
-  """Masks an Org `=verbatim=` or `~code~` span starting at `start`.
-
-  When a valid span is matched, replaces its characters with spaces in
-  `prose_chars` and appends a `CodeSpan` to `spans` in place.
+def find_org_code_span_end(line: str, start: int, end_limit: int) -> int | None:
+  """Returns exclusive end index of an Org `=verbatim=` or `~code~` span.
 
   Args:
     line: Source line text.
-    prose_chars: Mutable per-character buffer updated in place.
     start: 0-based index of the candidate opening `=` or `~` delimiter.
     end_limit: Exclusive upper bound in `line` for the closing delimiter.
-    line_number: 1-based line number recorded on any extracted `CodeSpan`.
-    spans: Mutable list appended with the extracted `CodeSpan` on match.
 
   Returns:
     0-based index immediately after the closing delimiter, or None when `start`
@@ -390,17 +387,31 @@ def _mask_org_code_span(
         or line[search + 1] in _ORG_EMPH_POST
     )
     if not last_inner.isspace() and last_inner != delim and valid_post:
-      next_pos = search + 1
-      spans.append(
-          models.CodeSpan(line_number, start + 1, line[start + 1 : search])
-      )
-      prose_chars[start:next_pos] = [' '] * (next_pos - start)
-      return next_pos
+      return search + 1
     search += 1
   return None
 
 
-def _parse_org_link(line: str, start: int) -> _OrgLinkSpan | None:
+def _mask_org_code_span(
+    line: str,
+    prose_chars: list[str],
+    start: int,
+    end_limit: int,
+    line_number: int,
+    spans: list[models.CodeSpan],
+) -> int | None:
+  """Masks an Org `=verbatim=` or `~code~` span starting at `start`."""
+  next_pos = find_org_code_span_end(line, start, end_limit)
+  if next_pos is None:
+    return None
+  spans.append(
+      models.CodeSpan(line_number, start + 1, line[start + 1 : next_pos - 1])
+  )
+  prose_chars[start:next_pos] = [' '] * (next_pos - start)
+  return next_pos
+
+
+def parse_org_link(line: str, start: int) -> OrgLinkSpan | None:
   """Parses an Org `[[target]]` or `[[target][desc]]` bracket link at `start`.
 
   Args:
@@ -408,7 +419,7 @@ def _parse_org_link(line: str, start: int) -> _OrgLinkSpan | None:
     start: 0-based index of the opening `'[['`.
 
   Returns:
-    Parsed `_OrgLinkSpan`, or None when no matching closing `']]'` exists on
+    Parsed `OrgLinkSpan`, or None when no matching closing `']]'` exists on
     `line`.
   """
   line_len = len(line)
@@ -419,7 +430,7 @@ def _parse_org_link(line: str, start: int) -> _OrgLinkSpan | None:
       cursor += 2
       continue
     if line[cursor : cursor + 2] == ']]':
-      return _OrgLinkSpan(target_start, cursor, None, None, cursor + 2)
+      return OrgLinkSpan(target_start, cursor, None, None, cursor + 2)
     if line[cursor : cursor + 2] == '][':
       desc_start = cursor + 2
       depth = 0
@@ -432,7 +443,7 @@ def _parse_org_link(line: str, start: int) -> _OrgLinkSpan | None:
           if depth > 0:
             depth -= 1
           elif line[desc_cursor : desc_cursor + 2] == ']]':
-            return _OrgLinkSpan(
+            return OrgLinkSpan(
                 target_start,
                 cursor,
                 desc_start,
@@ -442,7 +453,7 @@ def _parse_org_link(line: str, start: int) -> _OrgLinkSpan | None:
         desc_cursor += 1
       fallback = line.find(']]', desc_start)
       if fallback != -1:
-        return _OrgLinkSpan(
+        return OrgLinkSpan(
             target_start, cursor, desc_start, fallback, fallback + 2
         )
       return None
@@ -460,7 +471,7 @@ def _mask_org_link_at(
     masked_cols: list[int],
 ) -> int | None:
   """Masks an Org bracket link at `start` in place; returns end pos or None."""
-  parsed = _parse_org_link(line_text, start)
+  parsed = parse_org_link(line_text, start)
   if parsed is None:
     return None
   if target_text := line_text[parsed.target_start : parsed.target_end].strip():
@@ -538,7 +549,7 @@ def _mask_org_inline_line(
         pos = next_pos
         continue
     elif line_text.startswith('[cite', pos):
-      if cite_match := _ORG_CITE_RE.match(line_text, pos):
+      if cite_match := ORG_CITE_RE.match(line_text, pos):
         cite_end = cite_match.end()
         prose_chars[pos:cite_end] = [' '] * (cite_end - pos)
         masked_cols.append(pos)

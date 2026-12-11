@@ -123,6 +123,30 @@ def scan_backtick_span(line: str, start: int) -> tuple[int, int | None, int]:
   return (tick_end, None, tick_end)
 
 
+def iter_backtick_spans(line: str) -> Iterator[tuple[int, int, int, int]]:
+  """Yields `(start, inner_start, inner_end, end)` for unescaped backticks.
+
+  Args:
+    line: Source line text to scan.
+
+  Yields:
+    Sorted non-overlapping `(start, inner_start, inner_end, end)` tuples for
+    each valid unescaped inline backtick span on `line`.
+  """
+  if '`' not in line:
+    return
+  pos = 0
+  line_len = len(line)
+  while pos < line_len:
+    if line[pos] != '`' or is_escaped(line, pos):
+      pos += 1
+      continue
+    inner_start, inner_end, next_pos = scan_backtick_span(line, pos)
+    if inner_end is not None:
+      yield (pos, inner_start, inner_end, next_pos)
+    pos = next_pos
+
+
 def match_fence_open(line: str) -> tuple[str, int] | None:
   """Returns `(fence_char, fence_len)` if `line` opens a fence, or None."""
   fence_match = FENCE_OPEN_RE.match(line)

@@ -34,6 +34,7 @@
         "enabled": false
       },
       "vale_disabled_rules": [],
+      "harper_disabled_rules": [],
       "acronyms": {
         "enabled": true,
         "min_count": 1
@@ -68,6 +69,7 @@
         "enabled": false
       },
       "vale_disabled_rules": [],
+      "harper_disabled_rules": [],
       "acronyms": {
         "enabled": true,
         "min_count": 1,
@@ -111,6 +113,7 @@
       "vale_disabled_rules": [
         "cashpw.Headings"
       ],
+      "harper_disabled_rules": [],
       "acronyms": {
         "enabled": false
       }
@@ -148,6 +151,7 @@
         "enabled": false
       },
       "vale_disabled_rules": [],
+      "harper_disabled_rules": [],
       "acronyms": {
         "enabled": true,
         "min_count": 1
@@ -184,6 +188,7 @@
       "vale_disabled_rules": [
         "cashpw.Headings"
       ],
+      "harper_disabled_rules": [],
       "acronyms": {
         "enabled": false
       }
@@ -219,6 +224,7 @@
       "vale_disabled_rules": [
         "cashpw.Headings"
       ],
+      "harper_disabled_rules": [],
       "acronyms": {
         "enabled": false
       }
@@ -251,6 +257,7 @@
         "enabled": false
       },
       "vale_disabled_rules": [],
+      "harper_disabled_rules": [],
       "acronyms": {
         "enabled": false
       }
@@ -285,6 +292,7 @@
       "vale_disabled_rules": [
         "cashpw.Headings"
       ],
+      "harper_disabled_rules": [],
       "acronyms": {
         "enabled": false
       }
@@ -323,6 +331,15 @@
     }
   ],
   "vale_bin_names": [],
+  "harper_dialect": "American",
+  "harper_disabled_rules": [
+    "UseTitleCase",
+    "UseEllipsisCharacter",
+    "Dashes",
+    "NumericRangeEnDash"
+  ],
+  "harper_bin_names": [],
+  "harper_mask_patterns": [],
   "footer_ignore_prefixes": [],
   "required_final_footer_tags": [],
   "shortlink_collision_prefixes": [],

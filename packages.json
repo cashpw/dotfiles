@@ -563,7 +563,7 @@
         "## Installation",
         "",
         "*   **Dotfiles Installation Script**:",
-        "    Run the repo script to install the pinned Linux release binary to `~/.local/bin/harper-ls`:",
+        "    Run the repo script to install the pinned Linux release binaries to `~/.local/bin/harper-ls` and `~/.local/bin/harper-cli`:",
         "    ```bash",
         "    bash scripts/config/install_harper.sh",
         "    ```"

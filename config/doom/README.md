@@ -45,7 +45,7 @@ public repository.
 | `]s` / `[s` | Jump to the next or previous Flymake prose diagnostic in motion state. |
 | `~/.config/harper-ls/dictionary.txt` | Local untracked Harper user dictionary (intentionally absent from dotfiles). |
 | `~/.config/lint_prose/glossary.txt` | Local untracked `lint_prose` glossary (override via `LINT_PROSE_GLOSSARY_PATH` or `cashpw-prose-glossary-file`). |
-| `scripts/config/install_harper.sh` | Pinned SHA-256 installer placing `harper-ls` in `~/.local/bin/harper-ls`. |
+| `scripts/config/install_harper.sh` | Pinned SHA-256 installer placing `harper-ls` and `harper-cli` in `~/.local/bin/`. |
 | `scripts/config/install_vale.sh` | Pinned SHA-256 installer placing `vale` in `~/.local/bin/vale`. |
 
 ## Planning workflow
