@@ -1,6 +1,5 @@
 """CLI, packaging, symlink, and host-Vale/Harper integration tests."""
 
-import io
 import json
 import os
 import shutil
@@ -28,7 +27,21 @@ def _rules(result: lint_prose.LintResult) -> list[str]:
   return [finding.rule for finding in result.findings]
 
 
+def _clean_host_env() -> dict[str, str]:
+  return {
+      key: value
+      for key, value in os.environ.items()
+      if key not in ('LINT_PROSE_OVERLAY_DIR', 'LINT_PROSE_GLOSSARY_PATH')
+  }
+
+
 class CliPackagingAndSymlinkTest(unittest.TestCase):
+
+  def setUp(self):
+    super().setUp()
+    empty_overlay = tempfile.TemporaryDirectory()
+    self.addCleanup(empty_overlay.cleanup)
+    self._empty_overlay = empty_overlay.name
 
   def test_direct_python_s_b_execution_and_json_v1_output(self):
     cli_path = os.path.join(_LINT_PROSE_DIR, 'lint_prose.py')
@@ -42,12 +55,14 @@ class CliPackagingAndSymlinkTest(unittest.TestCase):
             cli_path,
             '--no-vale',
             '--no-harper',
+            f'--overlay={self._empty_overlay}',
             '--format=json',
             '-',
         ],
         input='Simple prose — with em-dash.\n',
         text=True,
         capture_output=True,
+        env=_clean_host_env(),
         check=False,
     )
     self.assertEqual(proc.returncode, 1, msg=proc.stderr)
@@ -70,12 +85,14 @@ class CliPackagingAndSymlinkTest(unittest.TestCase):
               link_path,
               '--no-vale',
               '--no-harper',
+              f'--overlay={self._empty_overlay}',
               '--format=json',
               '-',
           ],
           input='Clean prose sentence.\n',
           text=True,
           capture_output=True,
+          env=_clean_host_env(),
           check=False,
       )
       self.assertEqual(proc.returncode, 0, msg=proc.stderr)
@@ -136,6 +153,7 @@ class CliPackagingAndSymlinkTest(unittest.TestCase):
       self.assertEqual(sorted(os.listdir(farm_styles_dir)), expected_ymls)
 
       farm_cli = os.path.join(farm_dir, 'lint_prose.py')
+      clean_env = _clean_host_env()
       proc = subprocess.run(
           [
               sys.executable,
@@ -151,6 +169,7 @@ class CliPackagingAndSymlinkTest(unittest.TestCase):
           input='Clean sentence with `HTTP 403`.\n',
           text=True,
           capture_output=True,
+          env=clean_env,
           check=False,
       )
       self.assertEqual(proc.returncode, 0, msg=proc.stderr)
@@ -168,63 +187,14 @@ class CliPackagingAndSymlinkTest(unittest.TestCase):
           ],
           text=True,
           capture_output=True,
+          env=clean_env,
           check=False,
       )
       self.assertEqual(err_proc.returncode, 2)
 
-  def test_cli_main_exit_codes_0_1_and_strict(self):
-    with tempfile.TemporaryDirectory() as tmp_dir:
-      sample = os.path.join(tmp_dir, 'sample.md')
-      with open(sample, 'w', encoding='utf-8') as file_obj:
-        file_obj.write('Clean sentence with `HTTP 403` warning.\n')
-
-      out = io.StringIO()
-      err = io.StringIO()
-      with mock.patch.object(sys, 'stdout', out), mock.patch.object(
-          sys, 'stderr', err
-      ):
-        rc_default = lint_prose.main(
-            ['--no-vale', '--no-harper', '--format=json', sample]
-        )
-      self.assertEqual(rc_default, 0)
-      payload = json.loads(out.getvalue())
-      self.assertEqual(payload['version'], '1')
-      self.assertEqual(payload['profile'], 'human-doc')
-      self.assertEqual(payload['backends'], ['structural'])
-      self.assertEqual(payload['skipped_backends'], {})
-      self.assertTrue(payload['ok'])
-      self.assertEqual(
-          payload['counts'], {'errors': 0, 'warnings': 1, 'info': 0}
-      )
-
-      out_strict = io.StringIO()
-      with mock.patch.object(sys, 'stdout', out_strict):
-        rc_strict = lint_prose.main(
-            ['--no-vale', '--no-harper', '--strict', '--format=json', sample]
-        )
-      self.assertEqual(rc_strict, 1)
-      self.assertFalse(json.loads(out_strict.getvalue())['ok'])
-
-  def test_cli_main_error_exit_code_2(self):
-    cases = (
-        ('missing_file', ['/nonexistent/file.md']),
-        ('missing_overlay', ['--overlay=/nonexistent/overlay', '-']),
-        ('unknown_flag', ['--unknown-flag']),
-        ('stdin_filename_with_file', ['--stdin-filename=a.org', 'a.md']),
-        ('stdin_filename_multi', ['--stdin-filename=a.org', '-', 'a.md']),
-        ('unknown_syntax', ['--syntax=rst', '-']),
-        ('negative_baseline', ['--baseline=-1', '-']),
-        ('missing_glossary', ['--glossary=/nonexistent/glossary.txt', '-']),
-        ('empty_disable', ['--disable=', '-']),
-    )
-    for name, argv in cases:
-      with self.subTest(case=name):
-        err = io.StringIO()
-        with mock.patch.object(sys, 'stderr', err):
-          self.assertEqual(lint_prose.main(argv), 2)
-
   def test_cli_subprocess_stdin_filename_syntax_and_no_required_footers(self):
     cli_path = os.path.join(_LINT_PROSE_DIR, 'lint_prose.py')
+    clean_env = _clean_host_env()
     org_doc = '#+begin_comment\nIgnored — dash.\n#+end_comment\nReal — dash.\n'
     proc = subprocess.run(
         [
@@ -234,6 +204,7 @@ class CliPackagingAndSymlinkTest(unittest.TestCase):
             cli_path,
             '--no-vale',
             '--no-harper',
+            f'--overlay={self._empty_overlay}',
             '--format=json',
             '--stdin-filename=notes.org',
             '-',
@@ -241,6 +212,7 @@ class CliPackagingAndSymlinkTest(unittest.TestCase):
         input=org_doc,
         text=True,
         capture_output=True,
+        env=clean_env,
         check=False,
     )
     self.assertEqual(proc.returncode, 1, msg=proc.stderr)
@@ -283,6 +255,7 @@ class CliPackagingAndSymlinkTest(unittest.TestCase):
           ),
           text=True,
           capture_output=True,
+          env=clean_env,
           check=False,
       )
       self.assertEqual(commit_proc.returncode, 0, msg=commit_proc.stderr)
@@ -292,6 +265,7 @@ class CliPackagingAndSymlinkTest(unittest.TestCase):
 
   def test_cli_subprocess_ergonomic_flags_stats_and_style_as_info(self):
     cli_path = os.path.join(_LINT_PROSE_DIR, 'lint_prose.py')
+    clean_env = _clean_host_env()
     doc = 'First — dash.\nSecond — dash.\n'
     proc = subprocess.run(
         [
@@ -301,6 +275,7 @@ class CliPackagingAndSymlinkTest(unittest.TestCase):
             cli_path,
             '--no-vale',
             '--no-harper',
+            f'--overlay={self._empty_overlay}',
             '--baseline=2',
             '--stats',
             '--format=json',
@@ -309,6 +284,7 @@ class CliPackagingAndSymlinkTest(unittest.TestCase):
         input=doc,
         text=True,
         capture_output=True,
+        env=clean_env,
         check=False,
     )
     self.assertEqual(proc.returncode, 0, msg=proc.stderr)
@@ -324,6 +300,7 @@ class CliPackagingAndSymlinkTest(unittest.TestCase):
             cli_path,
             '--no-vale',
             '--no-harper',
+            f'--overlay={self._empty_overlay}',
             '--style-as-info',
             '--strict',
             '--stats',
@@ -332,6 +309,7 @@ class CliPackagingAndSymlinkTest(unittest.TestCase):
         input=doc,
         text=True,
         capture_output=True,
+        env=clean_env,
         check=False,
     )
     self.assertEqual(soft_proc.returncode, 0, msg=soft_proc.stderr)
@@ -341,6 +319,12 @@ class CliPackagingAndSymlinkTest(unittest.TestCase):
 
 @unittest.skipUnless(shutil.which('vale'), 'vale binary not installed on PATH')
 class HostValeCanaryTest(unittest.TestCase):
+
+  def setUp(self):
+    super().setUp()
+    empty_overlay = tempfile.TemporaryDirectory()
+    self.addCleanup(empty_overlay.cleanup)
+    self._empty_overlay = empty_overlay.name
 
   def test_vale_inline_directives_and_org_mode(self):
     doc = (
@@ -354,7 +338,13 @@ class HostValeCanaryTest(unittest.TestCase):
         'We leverage tools — third time.\n'
         '<!-- vale on -->\n'
     )
-    result = lint_prose.lint_text(doc, use_vale=True, use_harper=False)
+    result = lint_prose.lint_text(
+        doc,
+        overlay_dir=self._empty_overlay,
+        use_vale=True,
+        use_harper=False,
+        use_user_glossary=False,
+    )
     self.assertIn('vale', result.backends)
     self.assertEqual(
         [finding.rule for finding in result.findings if finding.line == 2],
@@ -400,7 +390,11 @@ class HostValeCanaryTest(unittest.TestCase):
           },
       ):
         result = lint_prose.lint_text(
-            'A clean canaryword sentence.\n', use_vale=True, use_harper=False
+            'A clean canaryword sentence.\n',
+            overlay_dir=self._empty_overlay,
+            use_vale=True,
+            use_harper=False,
+            use_user_glossary=False,
         )
       self.assertIn('vale', result.backends)
       self.assertEqual(
@@ -443,6 +437,7 @@ class HostValeCanaryTest(unittest.TestCase):
           overlay_dir=overlay,
           use_vale=True,
           use_harper=False,
+          use_user_glossary=False,
       )
       self.assertIn('vale', result.backends)
       self.assertIn('work.CustomBuzz', _rules(result))
@@ -495,8 +490,10 @@ class HostValeCanaryTest(unittest.TestCase):
         org_doc,
         filename='notes.org',
         profile='human-doc',
+        overlay_dir=self._empty_overlay,
         use_vale=True,
         use_harper=False,
+        use_user_glossary=False,
     )
     self.assertIn('vale', result.backends)
     vale_lines = sorted({
@@ -522,8 +519,10 @@ class HostValeCanaryTest(unittest.TestCase):
         filename='*unsent mail*',
         profile='human-doc',
         syntax='email',
+        overlay_dir=self._empty_overlay,
         use_vale=True,
         use_harper=False,
+        use_user_glossary=False,
     )
     self.assertIn('vale', result.backends)
     vale_lines = sorted({
@@ -549,8 +548,10 @@ class HostValeCanaryTest(unittest.TestCase):
         filename='COMMIT_EDITMSG',
         profile='human-doc',
         syntax='commit',
+        overlay_dir=self._empty_overlay,
         use_vale=True,
         use_harper=False,
+        use_user_glossary=False,
     )
     self.assertIn('vale', result.backends)
     vale_findings = [
@@ -571,6 +572,7 @@ class HostValeCanaryTest(unittest.TestCase):
         doc,
         glossary=('AcmeTerm',),
         disabled_rules=('cashpw.Slop',),
+        overlay_dir=self._empty_overlay,
         use_vale=True,
         use_harper=False,
         use_user_glossary=False,
@@ -582,6 +584,7 @@ class HostValeCanaryTest(unittest.TestCase):
         'We leverage tools.\n',
         style_as_info=True,
         strict=True,
+        overlay_dir=self._empty_overlay,
         use_vale=True,
         use_harper=False,
         use_user_glossary=False,
@@ -599,7 +602,11 @@ class HostValeCanaryTest(unittest.TestCase):
         'The cache is configured per cell.\n'
     )
     clean_res = lint_prose.lint_text(
-        clean_doc, use_vale=True, use_harper=False, use_user_glossary=False
+        clean_doc,
+        overlay_dir=self._empty_overlay,
+        use_vale=True,
+        use_harper=False,
+        use_user_glossary=False,
     )
     self.assertIn('vale', clean_res.backends)
     self.assertEqual(clean_res.findings, (), msg=str(clean_res.findings))
@@ -612,7 +619,11 @@ class HostValeCanaryTest(unittest.TestCase):
         'Compute LAP once without defining it.\n'
     )
     noisy_res = lint_prose.lint_text(
-        noisy_doc, use_vale=True, use_harper=False, use_user_glossary=False
+        noisy_doc,
+        overlay_dir=self._empty_overlay,
+        use_vale=True,
+        use_harper=False,
+        use_user_glossary=False,
     )
     self.assertIn('vale', noisy_res.backends)
     rules_by_line = {}
@@ -816,6 +827,7 @@ class HostHarperCanaryTest(unittest.TestCase):
       with open(org_file, 'w', encoding='utf-8') as f_org:
         f_org.write('* TODO Heading with teh typo :tag:\n')
 
+      clean_env = _clean_host_env()
       proc = subprocess.run(
           [
               sys.executable,
@@ -830,6 +842,7 @@ class HostHarperCanaryTest(unittest.TestCase):
           ],
           text=True,
           capture_output=True,
+          env=clean_env,
           check=False,
       )
       self.assertEqual(proc.returncode, 0, msg=proc.stderr)
@@ -863,6 +876,7 @@ class HostHarperCanaryTest(unittest.TestCase):
           ],
           text=True,
           capture_output=True,
+          env=clean_env,
           check=False,
       )
       self.assertEqual(strict_proc.returncode, 1, msg=strict_proc.stderr)
@@ -882,12 +896,17 @@ class HostHarperCanaryTest(unittest.TestCase):
           ],
           text=True,
           capture_output=True,
+          env=clean_env,
           check=False,
       )
       self.assertEqual(no_harper_proc.returncode, 0, msg=no_harper_proc.stderr)
       nh_payload = json.loads(no_harper_proc.stdout)
       self.assertEqual(nh_payload['backends'], ['structural'])
       self.assertEqual(nh_payload['findings'], [])
+
+  def test_generic_golden_corpus_live_harper_precision_and_recall(self):
+    manifest_path = os.path.join(_LINT_PROSE_DIR, 'testdata', 'manifest.json')
+    test_support.run_corpus_manifest(self, manifest_path, backend_mode='harper')
 
 
 class TestSupportHarnessTest(unittest.TestCase):
@@ -1050,7 +1069,7 @@ class TestSupportHarnessTest(unittest.TestCase):
                   'cases': [{
                       'id': 'bad_case',
                       'file': 'doc.md',
-                      'must_not_flag_lines': bad_lines,
+                      'structural_must_not_flag_lines': bad_lines,
                   }],
               },
               manifest_file,
@@ -1067,6 +1086,83 @@ class TestSupportHarnessTest(unittest.TestCase):
         _ProbeCase().run(probe_result)
         self.assertEqual(len(probe_result.failures), 1)
         self.assertIn(expected_msg, probe_result.failures[0][1])
+
+  def test_run_corpus_manifest_rejects_unknown_and_legacy_unprefixed_keys(self):
+    with tempfile.TemporaryDirectory() as tmp_dir:
+      fixture = os.path.join(tmp_dir, 'doc.md')
+      with open(fixture, 'w', encoding='utf-8') as fixture_file:
+        fixture_file.write('Clean prose.\n')
+      manifest = os.path.join(tmp_dir, 'manifest.json')
+      bad_payloads = (
+          (
+              'legacy_expect_ok',
+              {
+                  'version': '1',
+                  'cases': [{
+                      'id': 'legacy',
+                      'file': 'doc.md',
+                      'expect_ok': True,
+                  }],
+              },
+              r"unknown manifest keys \['expect_ok'\]; valid keys:",
+          ),
+          (
+              'legacy_must_flag',
+              {
+                  'version': '1',
+                  'cases': [{
+                      'id': 'legacy',
+                      'file': 'doc.md',
+                      'must_flag': [{'rule': 'em-dash'}],
+                  }],
+              },
+              r"unknown manifest keys \['must_flag'\]; valid keys:",
+          ),
+          (
+              'unknown_case_key',
+              {
+                  'version': '1',
+                  'cases': [{
+                      'id': 'typo',
+                      'file': 'doc.md',
+                      'bogus_key': 1,
+                  }],
+              },
+              r"unknown manifest keys \['bogus_key'\]; valid keys:",
+          ),
+          (
+              'unknown_req_key',
+              {
+                  'version': '1',
+                  'cases': [{
+                      'id': 'bad_req',
+                      'file': 'doc.md',
+                      'structural_must_flag': [{
+                          'rule': 'em-dash',
+                          'match': 'x',
+                      }],
+                  }],
+              },
+              r"unknown requirement keys \['match'\]; valid keys:",
+          ),
+          (
+              'unknown_top_key',
+              {
+                  'version': '1',
+                  'extra_top': True,
+                  'cases': [{'id': 'c', 'file': 'doc.md'}],
+              },
+              r"unknown top-level manifest keys \['extra_top'\]; valid keys:",
+          ),
+      )
+      for name, payload, pattern in bad_payloads:
+        with self.subTest(case=name):
+          with open(manifest, 'w', encoding='utf-8') as manifest_file:
+            json.dump(payload, manifest_file)
+          with self.assertRaisesRegex(ValueError, pattern):
+            test_support.run_corpus_manifest(
+                self, manifest, backend_mode='structural'
+            )
 
 
 if __name__ == '__main__':

@@ -8,6 +8,7 @@
       "syntax": "auto",
       "expect_ok_structural": false,
       "expect_ok_vale": false,
+      "expect_ok_harper": false,
       "structural_must_flag": [
         {"rule": "backtick-density"},
         {"rule": "em-dash"},
@@ -34,6 +35,10 @@
         {"rule": "cashpw.PassiveVoice", "match_contains": "are deleted"},
         {"rule": "cashpw.PassiveVoice", "match_contains": "was deployed"},
         {"rule": "cashpw.Closers", "match_contains": "That distinction matters."}
+      ],
+      "harper_must_flag": [
+        {"rule": "harper.SpellCheck", "line": 7, "match_contains": "MTR"},
+        {"rule": "harper.ExpandConfiguration", "line": 13, "match_contains": "config"}
       ]
     },
     {
@@ -43,6 +48,7 @@
       "syntax": "auto",
       "expect_ok_structural": false,
       "expect_ok_vale": false,
+      "expect_ok_harper": false,
       "structural_must_flag": [
         {"rule": "em-dash"},
         {"rule": "unexpanded-acronym", "match_contains": "QOS"},
@@ -60,7 +66,12 @@
         {"rule": "cashpw.SoftPhrasalVerbs", "match_contains": "spin up"},
         {"rule": "cashpw.PassiveVoice", "match_contains": "were routed"}
       ],
-      "vale_must_not_flag_lines": [8, 14, 36]
+      "vale_must_not_flag_lines": [8, 14, 36],
+      "harper_must_flag": [
+        {"rule": "harper.OrthographicConsistency", "line": 19, "match_contains": "QOS"},
+        {"rule": "harper.SpellCheck", "line": 20, "match_contains": "RWL"}
+      ],
+      "harper_must_not_flag_lines": [8, 14, 36]
     },
     {
       "id": "clean_human_design_md",
@@ -69,8 +80,10 @@
       "syntax": "auto",
       "expect_ok_structural": true,
       "expect_ok_vale": true,
+      "expect_ok_harper": true,
       "structural_must_not_flag": ["*"],
-      "vale_must_not_flag": ["*"]
+      "vale_must_not_flag": ["*"],
+      "harper_must_not_flag_lines": [25]
     },
     {
       "id": "clean_human_design_org",
@@ -79,8 +92,10 @@
       "syntax": "auto",
       "expect_ok_structural": true,
       "expect_ok_vale": true,
+      "expect_ok_harper": true,
       "structural_must_not_flag": ["*"],
-      "vale_must_not_flag": ["*"]
+      "vale_must_not_flag": ["*"],
+      "harper_must_not_flag_lines": [29, 38]
     },
     {
       "id": "edge_cases_masking_and_pos",
@@ -89,6 +104,7 @@
       "syntax": "auto",
       "expect_ok_structural": false,
       "expect_ok_vale": false,
+      "expect_ok_harper": false,
       "structural_must_flag": [
         {"rule": "unexpanded-acronym", "match_contains": "LAP (Lane Aware Polyline)"},
         {"rule": "ai-citation-leak", "match_contains": "oaicite:"}
@@ -101,7 +117,8 @@
         {"rule": "cashpw.PassiveVoice", "line": 27, "match_contains": "are deleted"}
       ],
       "vale_must_not_flag": ["cashpw.Slop"],
-      "vale_must_not_flag_lines": [2, 8, 9, 20, 23, 30, 34, 37]
+      "vale_must_not_flag_lines": [2, 8, 9, 20, 23, 30, 34, 37],
+      "harper_must_not_flag_lines": [2, 8, 9, 20, 30, 34, 37]
     },
     {
       "id": "clean_human_with_glossary",
@@ -111,8 +128,10 @@
       "glossary": ["LAP,MTR,AcmeRouter"],
       "expect_ok_structural": true,
       "expect_ok_vale": true,
+      "expect_ok_harper": true,
       "structural_must_not_flag": ["*"],
-      "vale_must_not_flag": ["*"]
+      "vale_must_not_flag": ["*"],
+      "harper_must_not_flag": ["*"]
     },
     {
       "id": "human_draft_style_as_info",
@@ -123,6 +142,7 @@
       "strict": true,
       "expect_ok_structural": true,
       "expect_ok_vale": true,
+      "expect_ok_harper": true,
       "structural_must_flag": [
         {"rule": "typography", "severity": "info"},
         {"rule": "em-dash", "severity": "info"},
@@ -131,7 +151,8 @@
       ],
       "vale_must_flag": [
         {"rule": "cashpw.Slop", "severity": "info", "match_contains": "leverage"}
-      ]
+      ],
+      "harper_must_not_flag": ["*"]
     },
     {
       "id": "commit_edge_cases",
@@ -140,13 +161,73 @@
       "syntax": "auto",
       "expect_ok_structural": false,
       "expect_ok_vale": false,
+      "expect_ok_harper": false,
       "structural_must_flag": [
         {"rule": "cl-hygiene", "line": 1, "match_contains": "."},
         {"rule": "cl-hygiene", "line": 3, "match_contains": "What?"}
       ],
       "structural_must_not_flag": ["em-dash", "unexpanded-acronym"],
       "structural_must_not_flag_lines": [7, 8, 9, 10, 11, 12, 13],
-      "vale_must_not_flag": ["*"]
+      "vale_must_not_flag": ["*"],
+      "harper_must_not_flag": ["*"],
+      "harper_must_not_flag_lines": [7, 8, 9, 10, 11, 12, 13]
+    },
+    {
+      "id": "bug_layered",
+      "file": "bug_layered.md",
+      "profile": "bug",
+      "syntax": "auto",
+      "expect_ok_structural": false,
+      "expect_ok_vale": false,
+      "expect_ok_harper": false,
+      "structural_must_flag": [
+        {"rule": "details-layer", "line": 1, "match_contains": "WorkerPool"},
+        {"rule": "backticked-prose", "line": 1, "match_contains": "HTTP 503"},
+        {"rule": "unexpanded-acronym", "line": 4, "match_contains": "MTR"},
+        {"rule": "footnote-integrity", "line": 4, "match_contains": "[^1]"}
+      ],
+      "structural_must_not_flag_lines": [10, 11, 12, 15],
+      "vale_must_flag": [
+        {"rule": "cashpw.Slop", "line": 2, "match_contains": "leverage"}
+      ],
+      "vale_must_not_flag_lines": [10, 11, 12, 15],
+      "harper_must_flag": [
+        {"rule": "harper.The", "line": 2, "match_contains": "teh"},
+        {"rule": "harper.AnA", "line": 2, "match_contains": "a"}
+      ],
+      "harper_must_not_flag_lines": [10, 11, 12, 15]
+    },
+    {
+      "id": "email_reply",
+      "file": "email_reply.eml",
+      "profile": "human-doc",
+      "syntax": "email",
+      "expect_ok_structural": true,
+      "expect_ok_vale": true,
+      "expect_ok_harper": true,
+      "structural_must_not_flag": ["*"],
+      "structural_must_not_flag_lines": [1, 2, 3, 6, 7, 8, 10, 11, 21, 22],
+      "vale_must_flag": [
+        {"rule": "cashpw.Slop", "line": 18, "match_contains": "utilize"}
+      ],
+      "vale_must_not_flag_lines": [1, 2, 3, 6, 7, 8, 10, 11, 21, 22],
+      "harper_must_flag": [
+        {"rule": "harper.The", "line": 18, "match_contains": "teh"}
+      ],
+      "harper_must_not_flag_lines": [1, 2, 3, 6, 7, 8, 10, 11, 21, 22]
+    },
+    {
+      "id": "review_and_chat",
+      "file": "review_and_chat.md",
+      "profile": "review",
+      "syntax": "auto",
+      "expect_ok_structural": true,
+      "expect_ok_vale": true,
+      "expect_ok_harper": true,
+      "structural_must_not_flag": ["*"],
+      "vale_must_not_flag": ["*"],
+      "harper_must_not_flag": ["*"],
+      "harper_must_not_flag_lines": [12]
     }
   ]
 }

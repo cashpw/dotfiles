@@ -1,0 +1,22 @@
+From: Alice <alice@example.com>
+To: Bob <bob@example.com>
+Subject: Re: Utilize robust seamless teh cache — MTR
+--text follows this line--
+
+> On Tue, Bob wrote:
+> We should leverage and utilize robust tools — tracking MTR and teh bug.
+> That distinction matters.
+
+<#part type="text/plain" filename="/tmp/utilize_report.txt">
+<#/part>
+
+Hi Bob,
+
+Thanks for the trace. Request SLO latency stayed flat after the worker cap
+landed yesterday.
+
+We still utilize teh legacy queue for replay jobs, so I will switch that path
+next week.
+
+-- 
+Alice — utilizing robust seamless teh tools

@@ -88,6 +88,7 @@ _SAFETY_ONLY_FORBIDDEN_MODULES: frozenset[str] = frozenset({
 
 _SKIPPED_HYGIENE_TESTS: frozenset[str] = frozenset({
     'architecture_test.py',
+    'work_overlay_live_smoke_test.py',
     'work_overlay_test.py',
 })
 

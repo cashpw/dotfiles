@@ -19,17 +19,56 @@ from . import lint_prose
 from . import models
 
 _MANIFEST_LINE_LIST_KEYS: tuple[str, ...] = (
-    'must_not_flag_lines',
     'structural_must_not_flag_lines',
     'vale_must_not_flag_lines',
     'harper_must_not_flag_lines',
 )
 _MANIFEST_REQ_LIST_KEYS: tuple[str, ...] = (
-    'must_flag',
     'structural_must_flag',
     'vale_must_flag',
     'harper_must_flag',
 )
+_MANIFEST_BOOL_KEYS: tuple[str, ...] = (
+    'strict',
+    'require_footers',
+    'style_as_info',
+    'expect_ok_structural',
+    'expect_ok_vale',
+    'expect_ok_harper',
+)
+_VALID_MANIFEST_KEYS: frozenset[str] = frozenset({'version', 'cases'})
+_REQUIRED_MANIFEST_CASE_KEYS: frozenset[str] = frozenset({'id', 'file'})
+_VALID_MANIFEST_CASE_KEYS: frozenset[str] = frozenset({
+    'id',
+    'file',
+    'profile',
+    'syntax',
+    'strict',
+    'require_footers',
+    'style_as_info',
+    'disabled_rules',
+    'glossary',
+    'description',
+    'notes',
+    'expect_ok_structural',
+    'structural_must_flag',
+    'structural_must_not_flag',
+    'structural_must_not_flag_lines',
+    'expect_ok_vale',
+    'vale_must_flag',
+    'vale_must_not_flag',
+    'vale_must_not_flag_lines',
+    'expect_ok_harper',
+    'harper_must_flag',
+    'harper_must_not_flag',
+    'harper_must_not_flag_lines',
+})
+_VALID_MANIFEST_REQ_KEYS: frozenset[str] = frozenset({
+    'rule',
+    'match_contains',
+    'line',
+    'severity',
+})
 _ISOLATED_ENV_VARS: frozenset[str] = frozenset(
     {'LINT_PROSE_OVERLAY_DIR', 'LINT_PROSE_GLOSSARY_PATH'}
 )
@@ -474,26 +513,89 @@ def _validate_manifest_line_bounds(
         )
 
 
-def _manifest_value(
-    case: Mapping[str, object],
-    prefixed_key: str,
-    unprefixed_key: str,
-    *,
-    allow_unprefixed: bool,
-) -> object:
-  if prefixed_key in case:
-    return case[prefixed_key]
-  if allow_unprefixed and unprefixed_key in case:
-    return case[unprefixed_key]
-  return None
-
-
 def _require_sequence(raw: object, label: str) -> Sequence[object]:
   if raw is None:
     return ()
   if not isinstance(raw, Sequence) or isinstance(raw, str):
     raise ValueError(f'{label}: expected list, got {raw!r}')
   return raw
+
+
+def _validate_manifest_schema(
+    manifest: object, manifest_path: str
+) -> Sequence[Mapping[str, object]]:
+  """Validates top-level and per-case keys against the unified manifest schema."""
+  if not isinstance(manifest, Mapping):
+    raise ValueError(f'{manifest_path}: expected JSON object at top level')
+  unknown_top = sorted(set(manifest) - _VALID_MANIFEST_KEYS)
+  if unknown_top:
+    raise ValueError(
+        f'{manifest_path}: unknown top-level manifest keys {unknown_top!r}; '
+        f'valid keys: {sorted(_VALID_MANIFEST_KEYS)!r}'
+    )
+  raw_cases = manifest.get('cases')
+  if (
+      not isinstance(raw_cases, Sequence)
+      or isinstance(raw_cases, str)
+      or not raw_cases
+  ):
+    raise ValueError(
+        f'{manifest_path}: manifest "cases" must be a non-empty list'
+    )
+
+  cases: list[Mapping[str, object]] = []
+  for idx, case in enumerate(raw_cases):
+    if not isinstance(case, Mapping):
+      raise ValueError(
+          f'{manifest_path}: case[{idx}] must be an object, got {case!r}'
+      )
+    missing = sorted(_REQUIRED_MANIFEST_CASE_KEYS - set(case))
+    if missing:
+      raise ValueError(
+          f'{manifest_path}: case[{idx}] missing required keys {missing!r}'
+      )
+    case_id = case['id']
+    if not isinstance(case_id, str) or not case_id.strip():
+      raise ValueError(
+          f'{manifest_path}: case[{idx}].id must be a non-empty string'
+      )
+    case_file = case['file']
+    if not isinstance(case_file, str) or not case_file.strip():
+      raise ValueError(f'{case_id}: "file" must be a non-empty string')
+    unknown_keys = sorted(set(case) - _VALID_MANIFEST_CASE_KEYS)
+    if unknown_keys:
+      raise ValueError(
+          f'{case_id}: unknown manifest keys {unknown_keys!r}; '
+          f'valid keys: {sorted(_VALID_MANIFEST_CASE_KEYS)!r}'
+      )
+    for bool_key in _MANIFEST_BOOL_KEYS:
+      if bool_key in case and not isinstance(case[bool_key], bool):
+        raise ValueError(
+            f'{case_id}:{bool_key}: expected bool, got {case[bool_key]!r}'
+        )
+    for req_field in _MANIFEST_REQ_LIST_KEYS:
+      if req_field not in case:
+        continue
+      raw_reqs = _require_sequence(case[req_field], f'{case_id}:{req_field}')
+      for req in raw_reqs:
+        if not isinstance(req, Mapping):
+          raise ValueError(
+              f'{case_id}:{req_field} entry must be an object: {req!r}'
+          )
+        unknown_req = sorted(set(req) - _VALID_MANIFEST_REQ_KEYS)
+        if unknown_req:
+          raise ValueError(
+              f'{case_id}:{req_field}: unknown requirement keys '
+              f'{unknown_req!r}; valid keys: '
+              f'{sorted(_VALID_MANIFEST_REQ_KEYS)!r}'
+          )
+        rule = req.get('rule')
+        if not isinstance(rule, str) or not rule.strip():
+          raise ValueError(
+              f'{case_id}:{req_field}: missing non-empty "rule" in {req!r}'
+          )
+    cases.append(case)
+  return cases
 
 
 def run_corpus_manifest(
@@ -516,8 +618,9 @@ def run_corpus_manifest(
       `base_config()` when both `overlay_dir` and `config` are None).
 
   Raises:
-    ValueError: If `backend_mode` is unsupported or both `overlay_dir` and
-      `config` are provided.
+    ValueError: If `backend_mode` is unsupported, both `overlay_dir` and
+      `config` are provided, or the manifest violates the unified prefixed key
+      schema.
   """
   if backend_mode not in ('structural', 'vale', 'harper'):
     raise ValueError(f'Unsupported backend_mode: {backend_mode!r}')
@@ -530,10 +633,8 @@ def run_corpus_manifest(
   testdata_dir = os.path.dirname(manifest_path)
   with open(manifest_path, encoding='utf-8') as manifest_file:
     manifest = json.load(manifest_file)
-  cases = manifest['cases']
-  test_case.assertTrue(cases, msg=f'Empty corpus manifest: {manifest_path}')
+  cases = _validate_manifest_schema(manifest, manifest_path)
 
-  allow_unprefixed = backend_mode == 'structural'
   for case in cases:
     case_id = str(case['id'])
     with test_case.subTest(case=case_id):
@@ -543,6 +644,12 @@ def run_corpus_manifest(
       _validate_manifest_line_bounds(
           test_case, case_id, case, text.splitlines()
       )
+      raw_disabled = _require_sequence(
+          case.get('disabled_rules'), f'{case_id}:disabled_rules'
+      )
+      raw_glossary = _require_sequence(
+          case.get('glossary'), f'{case_id}:glossary'
+      )
       result = lint_prose.lint_text(
           text,
           filename=str(case['file']),
@@ -551,8 +658,8 @@ def run_corpus_manifest(
           strict=bool(case.get('strict', False)),
           require_footers=bool(case.get('require_footers', True)),
           style_as_info=bool(case.get('style_as_info', False)),
-          disabled_rules=tuple(case.get('disabled_rules', ())),
-          glossary=tuple(case.get('glossary', ())),
+          disabled_rules=tuple(str(item) for item in raw_disabled),
+          glossary=tuple(str(item) for item in raw_glossary),
           overlay_dir=overlay_dir,
           config=resolved_config,
           use_vale=backend_mode == 'vale',
@@ -565,12 +672,7 @@ def run_corpus_manifest(
             result.backends,
             msg=f'{case_id}: skipped={dict(result.skipped_backends)!r}',
         )
-      expect_ok = _manifest_value(
-          case,
-          f'expect_ok_{backend_mode}',
-          'expect_ok',
-          allow_unprefixed=allow_unprefixed,
-      )
+      expect_ok = case.get(f'expect_ok_{backend_mode}')
       if expect_ok is not None:
         test_case.assertEqual(
             result.ok,
@@ -585,50 +687,38 @@ def run_corpus_manifest(
             for finding in result.findings
             if finding.backend == backend_mode
         )
+      must_flag_key = f'{backend_mode}_must_flag'
+      must_not_flag_key = f'{backend_mode}_must_not_flag'
+      must_not_flag_lines_key = f'{backend_mode}_must_not_flag_lines'
       raw_must_flag = _require_sequence(
-          _manifest_value(
-              case,
-              f'{backend_mode}_must_flag',
-              'must_flag',
-              allow_unprefixed=allow_unprefixed,
-          ),
-          f'{case_id}:must_flag',
+          case.get(must_flag_key), f'{case_id}:{must_flag_key}'
       )
       raw_must_not_flag = _require_sequence(
-          _manifest_value(
-              case,
-              f'{backend_mode}_must_not_flag',
-              'must_not_flag',
-              allow_unprefixed=allow_unprefixed,
-          ),
-          f'{case_id}:must_not_flag',
+          case.get(must_not_flag_key), f'{case_id}:{must_not_flag_key}'
       )
       raw_must_not_flag_lines = _require_sequence(
-          _manifest_value(
-              case,
-              f'{backend_mode}_must_not_flag_lines',
-              'must_not_flag_lines',
-              allow_unprefixed=allow_unprefixed,
-          ),
-          f'{case_id}:must_not_flag_lines',
+          case.get(must_not_flag_lines_key),
+          f'{case_id}:{must_not_flag_lines_key}',
       )
       must_flag: list[Mapping[str, object]] = []
       for item in raw_must_flag:
         if not isinstance(item, Mapping):
-          raise ValueError(f'{case_id}:must_flag entry must be dict: {item!r}')
+          raise ValueError(
+              f'{case_id}:{must_flag_key} entry must be dict: {item!r}'
+          )
         must_flag.append(item)
       must_not_flag: list[str] = []
       for item in raw_must_not_flag:
         if not isinstance(item, str):
           raise ValueError(
-              f'{case_id}:must_not_flag entry must be str: {item!r}'
+              f'{case_id}:{must_not_flag_key} entry must be str: {item!r}'
           )
         must_not_flag.append(item)
       must_not_flag_lines: list[int] = []
       for item in raw_must_not_flag_lines:
         if not isinstance(item, int) or isinstance(item, bool):
           raise ValueError(
-              f'{case_id}:must_not_flag_lines entry must be int: {item!r}'
+              f'{case_id}:{must_not_flag_lines_key} entry must be int: {item!r}'
           )
         must_not_flag_lines.append(item)
       assert_corpus_expectations(
