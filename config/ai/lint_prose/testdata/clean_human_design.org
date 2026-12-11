@@ -15,6 +15,9 @@ finish without disk reads. When the flag is enabled, the cap is required across
 every worker and the table is configured at startup. Run the test harness before
 changing key formats[fn:1].
 
+- Keep routing counters bounded per worker.
+  - Drop cold keys before slowing active lookups.
+
 * Comparison
 
 | Policy | Entry point | Memory cap |

@@ -16,6 +16,13 @@
         "warn_ratio": 0.5,
         "warn_whole_paragraph": true
       },
+      "bold_label_echo": {
+        "enabled": true
+      },
+      "nested_list": {
+        "enabled": true,
+        "max_depth": 2
+      },
       "footnote_integrity": {
         "enabled": true,
         "ban_all": false
@@ -26,10 +33,7 @@
       "cl_hygiene": {
         "enabled": false
       },
-      "vale_disabled_rules": [
-        "cashpw.EmDash",
-        "cashpw.Acronyms"
-      ],
+      "vale_disabled_rules": [],
       "acronyms": {
         "enabled": true,
         "min_count": 1
@@ -46,6 +50,12 @@
         "warn_ratio": 0.5,
         "warn_whole_paragraph": true
       },
+      "bold_label_echo": {
+        "enabled": true
+      },
+      "nested_list": {
+        "enabled": false
+      },
       "footnote_integrity": {
         "enabled": true,
         "ban_all": true
@@ -57,10 +67,7 @@
       "cl_hygiene": {
         "enabled": false
       },
-      "vale_disabled_rules": [
-        "cashpw.EmDash",
-        "cashpw.Acronyms"
-      ],
+      "vale_disabled_rules": [],
       "acronyms": {
         "enabled": true,
         "min_count": 1,
@@ -77,6 +84,12 @@
         "warn_min_list_items": 4,
         "warn_ratio": 0.5,
         "warn_whole_paragraph": true
+      },
+      "bold_label_echo": {
+        "enabled": true
+      },
+      "nested_list": {
+        "enabled": false
       },
       "footnote_integrity": {
         "enabled": true,
@@ -96,8 +109,6 @@
         "require_markdown_tag": "MARKDOWN=true"
       },
       "vale_disabled_rules": [
-        "cashpw.EmDash",
-        "cashpw.Acronyms",
         "cashpw.Headings"
       ],
       "acronyms": {
@@ -140,6 +151,7 @@
       ]
     }
   ],
+  "vale_bin_names": [],
   "footer_ignore_prefixes": [],
   "required_final_footer_tags": [],
   "shortlink_collision_prefixes": [],

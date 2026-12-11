@@ -31,9 +31,7 @@ _COMMIT_BASENAMES: frozenset[str] = frozenset({
     'TAG_EDITMSG',
 })
 _VALE_BLANK_ZONES = (
-    models.LineZone.FENCE
-    | models.LineZone.QUOTE
-    | models.LineZone.NOEXPORT
+    models.LineZone.FENCE | models.LineZone.QUOTE | models.LineZone.NOEXPORT
 )
 
 
@@ -235,6 +233,14 @@ def _run_structural(
             doc, profile_config.bold_colon_wall
         )
     )
+  if profile_config.bold_label_echo.enabled:
+    findings.extend(rules_structure.check_bold_label_echo(doc))
+  if profile_config.nested_list.enabled:
+    findings.extend(
+        rules_structure.check_nested_bullet_depth(
+            doc, profile_config.nested_list
+        )
+    )
   footnote_mode = profile_config.footnote_integrity.mode
   if footnote_mode is models.FootnoteMode.BAN_ALL:
     findings.extend(rules_structure.check_banned_footnotes(doc))
@@ -348,6 +354,7 @@ def _make_result(
     backends: Sequence[str],
     skipped: Mapping[str, str],
     *,
+    skipped_details: Mapping[str, str] | None = None,
     baseline: int | None = None,
     stats: models.DocumentStats | None = None,
 ) -> models.LintResult:
@@ -384,6 +391,9 @@ def _make_result(
       findings=sorted_findings,
       ok=non_overridable_failing == 0 and overridable_failing <= limit,
       stats=stats,
+      skipped_backend_details=types.MappingProxyType(
+          dict(skipped_details) if skipped_details else {}
+      ),
   )
 
 
@@ -442,7 +452,8 @@ def _run_vale_batch(
     glossary_terms: Sequence[str],
     vale_bin: str | None,
     vale_timeout_s: float,
-) -> tuple[list[models.Finding], bool, str | None]:
+    fallback_bin_names: Sequence[str] = (),
+) -> tuple[list[models.Finding], bool, str | None, str]:
   """Stages one Vale workspace and runs Vale across all prepared documents."""
   # Deferred so `--safety-only` and `--no-vale` skip subprocess/tempfile.
   from . import vale  # pylint: disable=g-import-not-at-top
@@ -453,9 +464,15 @@ def _run_vale_batch(
       disabled_rules=disabled_rules,
       glossary_terms=glossary_terms,
       vale_bin=vale_bin,
+      fallback_bin_names=fallback_bin_names,
   ) as staged:
     if not isinstance(staged, vale.ValeSession):
-      return ([], False, staged)
+      detail = (
+          vale.describe_rejected_vale_override(vale_bin)
+          if staged == 'binary_not_found'
+          else ''
+      )
+      return ([], False, staged, detail)
     findings: list[models.Finding] = []
     vale_ran = False
     failure_notes: list[str] = []
@@ -479,7 +496,7 @@ def _run_vale_batch(
         vale_ran = True
         findings.extend(filter_suppressed(outcome.findings, doc))
     skip_diagnostic = '; '.join(failure_notes) if failure_notes else None
-    return (findings, vale_ran, skip_diagnostic)
+    return (findings, vale_ran, skip_diagnostic, '')
 
 
 def _lint_sources(
@@ -533,6 +550,7 @@ def _lint_sources(
   all_findings: list[models.Finding] = []
   backends = ['structural']
   skipped: dict[str, str] = {}
+  skipped_details: dict[str, str] = {}
 
   for filename, source_text in sources:
     doc_syntax = resolve_syntax(filename, validated_syntax)
@@ -565,7 +583,7 @@ def _lint_sources(
       if '.' in rule and rule.lower() not in seen_vale:
         vale_disabled.append(rule)
         seen_vale.add(rule.lower())
-    vale_findings, vale_ran, skip_diagnostic = _run_vale_batch(
+    vale_findings, vale_ran, skip_diagnostic, skip_detail = _run_vale_batch(
         prepared_docs,
         base_dir=base_dir,
         overlay_dir=resolved_overlay,
@@ -573,12 +591,15 @@ def _lint_sources(
         glossary_terms=glossary_terms,
         vale_bin=vale_bin,
         vale_timeout_s=vale_timeout_s,
+        fallback_bin_names=compiled.vale_bin_names,
     )
     all_findings.extend(vale_findings)
     if vale_ran:
       backends.append('vale')
     if skip_diagnostic is not None:
       skipped['vale'] = skip_diagnostic
+      if skip_detail:
+        skipped_details['vale'] = skip_detail
 
   filtered = _filter_disabled_rules(all_findings, disabled_lower)
   final_findings = _apply_style_as_info(filtered) if style_as_info else filtered
@@ -599,6 +620,7 @@ def _lint_sources(
       final_findings,
       backends,
       skipped,
+      skipped_details=skipped_details,
       baseline=baseline,
       stats=stats,
   )

@@ -11,6 +11,9 @@ and the cache is configured with a fixed memory cap. Run the test harness and
 the fuzz harness before merging any eviction change, and check README.org for
 local setup steps.
 
+- Keep cache entries bounded per shard.
+  - Evict cold keys before rejecting new writes.
+
 ## Comparison
 
 | Policy | Code entry point | Memory cap | Notes |

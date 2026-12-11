@@ -26,6 +26,10 @@ _WALL_SKIP = (
 _DETAILS_CAP_SKIP = (
     models.NON_PROSE | models.LineZone.TABLE | models.LineZone.DETAILS
 )
+_NESTED_LIST_EMBEDDED_ZONES = (
+    models.LineZone.FENCE | models.LineZone.TABLE | models.LineZone.QUOTE
+)
+_NESTED_LIST_RESET_ZONES = _DENSITY_SKIP & ~_NESTED_LIST_EMBEDDED_ZONES
 
 _SENTENCE_SPLIT_RE = re.compile(r'([.!?]+)(?:\s+|$)')
 _ABBREV_END_RE = re.compile(
@@ -63,6 +67,17 @@ _ORG_BOLD_COLON_ITEM_RE = re.compile(
     r'(?:\*\*[^*\n]+?(?::\*\*|\*\*[ \t]*:)|'
     r'\*[^\s*\n][^*\n]*?(?::\*|(?<!\s)\*[ \t]*:))'
 )
+_MD_BOLD_LABEL_RE = re.compile(
+    r'^[ \t]*(?:[-*+]|\d+[.)])[ \t]+(?:\[[ xX]\][ \t]+)?'
+    r'\*\*([^\n*]+?)(?::\*\*|\*\*[ \t]*:)[ \t]*'
+)
+_ORG_BOLD_LABEL_RE = re.compile(
+    r'^(?:[ \t]*(?:[-+]|\d+[.)])|[ \t]+\*)[ \t]+(?:\[[ xX-]\][ \t]+)?'
+    r'(?:\*\*([^\n*]+?)(?::\*\*|\*\*[ \t]*:)|'
+    r'\*([^\s*\n][^*\n]*?)(?::\*|(?<!\s)\*[ \t]*:))[ \t]*'
+)
+_ORG_INLINE_CODE_RE = re.compile(r'=[^=\s][^=]*=|~[^~\s][^~]*~')
+_LEADING_ARTICLES: frozenset[str] = frozenset({'a', 'an', 'the'})
 _FOOTNOTE_REF_RE = re.compile(r'\[\^([A-Za-z0-9_-]+)\](?!:)')
 _ORG_FOOTNOTE_TOKEN_RE = re.compile(
     r'\[fn:(?:([A-Za-z0-9_-]+)(?::([^\]]*))?|:([^\]]*))\]'
@@ -584,6 +599,271 @@ def check_bold_colon_wall(
     ):
       if para_finding := _evaluate_whole_paragraph_bold(doc, paragraph):
         findings.append(para_finding)
+  return tuple(findings)
+
+
+def _label_has_inline_code(
+    doc: models.MaskedDocument,
+    line_index: int,
+    label_start: int,
+    label_end: int,
+    raw_label: str,
+) -> bool:
+  """Returns True if the bold label contains inline code or verbatim markup.
+
+  Falls back to raw Org/Markdown inline-code checks after scanning
+  `doc.spans_by_line` because bold markers around `=code=` or `~code~` can
+  prevent Org emphasis boundaries from recording a `CodeSpan`.
+
+  Args:
+    doc: Masked document containing extracted inline code spans.
+    line_index: 0-based index of the list item line.
+    label_start: 0-based inclusive start offset of the label text (compared
+      against 1-based `span.col`).
+    label_end: 0-based exclusive end offset of the label text.
+    raw_label: Raw extracted bold label substring before word splitting.
+
+  Returns:
+    True when the bold label contains inline code or Org verbatim markup.
+  """
+  for span in doc.spans_by_line.get(line_index, ()):
+    if label_start <= span.col - 1 < label_end:
+      return True
+  if doc.syntax == 'org':
+    return bool(_ORG_INLINE_CODE_RE.search(raw_label))
+  return '`' in raw_label
+
+
+def _is_singular_plural_pair(first: str, second: str) -> bool:
+  """Returns True when two alpha words differ by a trivial plural suffix."""
+  if not (first.isalpha() and second.isalpha()):
+    return False
+  short, long_word = (
+      (first, second) if len(first) <= len(second) else (second, first)
+  )
+  if len(short) < 3:
+    return False
+  return (
+      long_word == f'{short}s'
+      or long_word == f'{short}es'
+      or (short.endswith('y') and long_word == f'{short[:-1]}ies')
+  )
+
+
+def _body_tokens_after_colon(
+    doc: models.MaskedDocument, line_index: int, body_start: int
+) -> Sequence[str | None]:
+  """Returns ordered lowercase prose words and None sentinels for masked spans."""
+  prose_line = doc.prose_lines[line_index]
+  tokens: list[tuple[int, str | None]] = [
+      (word_match.start(), word_match.group(0).lower())
+      for word_match in mask_blocks.WORD_RE.finditer(prose_line, body_start)
+  ]
+  for span in doc.spans_by_line.get(line_index, ()):
+    if span.col - 1 >= body_start:
+      tokens.append((span.col - 1, None))
+  for col in doc.masked_token_cols_by_line.get(line_index, ()):
+    if col >= body_start:
+      tokens.append((col, None))
+  tokens.sort(key=lambda item: item[0])
+  return [token for _, token in tokens]
+
+
+def _matches_label_echo(
+    label_words: Sequence[str], body_tokens: Sequence[str | None]
+) -> bool:
+  """Returns True when opening body tokens repeat the normalized bold label."""
+  if label_words and label_words[0] in _LEADING_ARTICLES:
+    label_words = label_words[1:]
+  if not label_words:
+    return False
+  if body_tokens and body_tokens[0] in _LEADING_ARTICLES:
+    body_tokens = body_tokens[1:]
+  if len(body_tokens) < len(label_words):
+    return False
+  if len(label_words) == 1:
+    body_first = body_tokens[0]
+    if body_first is None:
+      return False
+    return label_words[0] == body_first or _is_singular_plural_pair(
+        label_words[0], body_first
+    )
+  return tuple(body_tokens[: len(label_words)]) == tuple(label_words)
+
+
+def check_bold_label_echo(
+    doc: models.MaskedDocument,
+) -> tuple[models.Finding, ...]:
+  """Flags bold-colon list items whose opening prose repeats the bold label."""
+  is_org = doc.syntax == 'org'
+  label_re = _ORG_BOLD_LABEL_RE if is_org else _MD_BOLD_LABEL_RE
+  findings: list[models.Finding] = []
+  for line_index, line in enumerate(doc.uncommented_lines):
+    if doc.zones[line_index] & _WALL_SKIP:
+      continue
+    label_match = label_re.match(line)
+    if not label_match:
+      continue
+    label_group = 2 if is_org and label_match.group(1) is None else 1
+    raw_label = label_match.group(label_group)
+    label_start = label_match.start(label_group)
+    label_end = label_match.end(label_group)
+    if _label_has_inline_code(
+        doc, line_index, label_start, label_end, raw_label
+    ):
+      continue
+    label_words = [
+        word.lower() for word in mask_blocks.WORD_RE.findall(raw_label)
+    ]
+    if not label_words:
+      continue
+    body_tokens = _body_tokens_after_colon(doc, line_index, label_match.end())
+    if not _matches_label_echo(label_words, body_tokens):
+      continue
+    label_display = raw_label.strip()
+    findings.append(
+        _finding(
+            doc,
+            line_index + 1,
+            label_start + 1,
+            'bold-label-echo',
+            label_display[:40],
+            f'Bold bullet label "{label_display}" is repeated by the opening '
+            'prose.',
+            'Drop the bold label and open directly with the sentence, or use '
+            'a distinct opening.',
+        )
+    )
+  return tuple(findings)
+
+
+def _is_indented_list_continuation(
+    line: str, heading_re: re.Pattern[str]
+) -> bool:
+  """Returns True when `line` is an indented non-heading list continuation."""
+  return line.startswith((' ', '\t')) and not heading_re.match(line)
+
+
+def _embedded_list_block_zone(
+    doc: models.MaskedDocument,
+    line_index: int,
+    active_embedded: models.LineZone = models.LineZone.NONE,
+) -> models.LineZone:
+  """Returns embedded block zone when `line_index` stays inside a list."""
+  zone = doc.zones[line_index]
+  embedded = zone & _NESTED_LIST_EMBEDDED_ZONES
+  if not embedded or (zone & _NESTED_LIST_RESET_ZONES):
+    return models.LineZone.NONE
+  if embedded == active_embedded or doc.source_lines[line_index].startswith(
+      (' ', '\t')
+  ):
+    return embedded
+  return models.LineZone.NONE
+
+
+def _blank_line_keeps_list(
+    doc: models.MaskedDocument,
+    line_index: int,
+    list_item_re: re.Pattern[str],
+    heading_re: re.Pattern[str],
+) -> bool:
+  """Returns True when a blank line sits inside an active list structure."""
+  line_count = len(doc.uncommented_lines)
+  lookahead = line_index + 1
+  while (
+      lookahead < line_count
+      and not doc.uncommented_lines[lookahead].strip()
+      and not (doc.zones[lookahead] & _DENSITY_SKIP)
+  ):
+    lookahead += 1
+  if lookahead >= line_count:
+    return False
+  if doc.zones[lookahead] & _DENSITY_SKIP:
+    return bool(_embedded_list_block_zone(doc, lookahead))
+  next_line = doc.uncommented_lines[lookahead]
+  return bool(list_item_re.match(next_line)) or _is_indented_list_continuation(
+      next_line, heading_re
+  )
+
+
+def _push_list_indent(indent_stack: list[int], line: str) -> tuple[int, int]:
+  """Updates `indent_stack` for a list item and returns `(leading_len, depth)`."""
+  leading_len = len(line) - len(line.lstrip(' \t'))
+  indent = len(line[:leading_len].expandtabs(4))
+  while indent_stack and indent_stack[-1] > indent:
+    indent_stack.pop()
+  if not indent_stack or indent > indent_stack[-1]:
+    indent_stack.append(indent)
+  return (leading_len, len(indent_stack))
+
+
+def check_nested_bullet_depth(
+    doc: models.MaskedDocument, cfg: models.NestedListConfig
+) -> tuple[models.Finding, ...]:
+  """Flags list nesting deeper than `cfg.max_depth` once per deep sublist."""
+  is_org = doc.syntax == 'org'
+  list_item_re = (
+      mask_blocks.ORG_LIST_ANY_ITEM_RE
+      if is_org
+      else mask_blocks.LIST_ANY_ITEM_RE
+  )
+  heading_re = (
+      mask_blocks.ORG_HEADING_RE if is_org else mask_blocks.ATX_HEADING_RE
+  )
+  indent_stack: list[int] = []
+  reported_deep = False
+  active_embedded = models.LineZone.NONE
+  findings: list[models.Finding] = []
+
+  for line_index, line in enumerate(doc.uncommented_lines):
+    if doc.zones[line_index] & _DENSITY_SKIP:
+      if indent_stack and (
+          embedded := _embedded_list_block_zone(
+              doc, line_index, active_embedded
+          )
+      ):
+        active_embedded = embedded
+        continue
+      indent_stack.clear()
+      reported_deep = False
+      active_embedded = models.LineZone.NONE
+      continue
+
+    active_embedded = models.LineZone.NONE
+    if list_item_re.match(line):
+      leading_len, depth = _push_list_indent(indent_stack, line)
+      if depth > cfg.max_depth and not reported_deep:
+        findings.append(
+            _finding(
+                doc,
+                line_index + 1,
+                leading_len + 1,
+                'nested-bullet-depth',
+                doc.source_lines[line_index].strip()[:40],
+                f'List nested {depth} levels deep (max {cfg.max_depth}).',
+                'Flatten deep sublists into prose, a table, or a subheading.',
+                severity='warning',
+            )
+        )
+        reported_deep = True
+      elif depth <= cfg.max_depth:
+        reported_deep = False
+      continue
+
+    if not line.strip():
+      if indent_stack and not _blank_line_keeps_list(
+          doc, line_index, list_item_re, heading_re
+      ):
+        indent_stack.clear()
+        reported_deep = False
+      continue
+
+    if indent_stack and _is_indented_list_continuation(line, heading_re):
+      continue
+
+    indent_stack.clear()
+    reported_deep = False
+
   return tuple(findings)
 
 

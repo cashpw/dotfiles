@@ -3,6 +3,7 @@
 from collections.abc import Sequence
 import dataclasses
 import re
+import types
 
 from . import mask_blocks
 from . import mask_inline
@@ -456,6 +457,7 @@ def _mask_org_link_at(
     line_number: int,
     spans: list[models.CodeSpan],
     dests: list[models.LinkDestination],
+    masked_cols: list[int],
 ) -> int | None:
   """Masks an Org bracket link at `start` in place; returns end pos or None."""
   parsed = _parse_org_link(line_text, start)
@@ -472,6 +474,7 @@ def _mask_org_link_at(
     )
   if parsed.desc_start is None or parsed.desc_end is None:
     prose_chars[start : parsed.link_end] = [' '] * (parsed.link_end - start)
+    masked_cols.append(start)
     return parsed.link_end
   prose_chars[start : parsed.desc_start] = [' '] * (parsed.desc_start - start)
   prose_chars[parsed.desc_end : parsed.link_end] = [' '] * (
@@ -488,7 +491,9 @@ def _mask_org_link_at(
 
 def _mask_org_inline_line(
     line_text: str, line_number: int
-) -> tuple[str, list[models.CodeSpan], list[models.LinkDestination]]:
+) -> tuple[
+    str, list[models.CodeSpan], list[models.LinkDestination], tuple[int, ...]
+]:
   """Masks Org inline code, bracket links, citations, and bare URLs."""
   has_inline = (
       '=' in line_text
@@ -499,11 +504,12 @@ def _mask_org_inline_line(
       or 'https://' in line_text
   )
   if not has_inline:
-    return (line_text, [], [])
+    return (line_text, [], [], ())
 
   prose_chars = list(line_text)
   spans: list[models.CodeSpan] = []
   dests: list[models.LinkDestination] = []
+  masked_cols: list[int] = []
   pos = 0
   line_len = len(line_text)
 
@@ -520,7 +526,13 @@ def _mask_org_inline_line(
     elif line_text.startswith('[[', pos):
       if (
           next_pos := _mask_org_link_at(
-              line_text, prose_chars, pos, line_number, spans, dests
+              line_text,
+              prose_chars,
+              pos,
+              line_number,
+              spans,
+              dests,
+              masked_cols,
           )
       ) is not None:
         pos = next_pos
@@ -529,6 +541,7 @@ def _mask_org_inline_line(
       if cite_match := _ORG_CITE_RE.match(line_text, pos):
         cite_end = cite_match.end()
         prose_chars[pos:cite_end] = [' '] * (cite_end - pos)
+        masked_cols.append(pos)
         pos = cite_end
         continue
     pos += 1
@@ -538,9 +551,12 @@ def _mask_org_inline_line(
   )
   if bare_dests:
     dests.extend(bare_dests)
+    masked_cols.extend(dest.col - 1 for dest in bare_dests)
     if len(dests) > 1:
       dests.sort(key=lambda dest: dest.col)
-  return (''.join(prose_chars), spans, dests)
+  if len(masked_cols) > 1:
+    masked_cols.sort()
+  return (''.join(prose_chars), spans, dests, tuple(masked_cols))
 
 
 def mask_org(
@@ -567,17 +583,20 @@ def mask_org(
 
   code_spans: list[models.CodeSpan] = []
   link_dests: list[models.LinkDestination] = []
+  masked_cols_by_line: dict[int, tuple[int, ...]] = {}
   for line_index, prose_line in enumerate(block_pass.prose):
     if (
         block_pass.zones[line_index] & models.NON_PROSE
     ) or not prose_line.strip():
       continue
-    masked_line, line_spans, line_dests = _mask_org_inline_line(
-        prose_line, line_index + 1
+    masked_line, line_spans, line_dests, line_masked_cols = (
+        _mask_org_inline_line(prose_line, line_index + 1)
     )
     block_pass.prose[line_index] = masked_line
     code_spans.extend(line_spans)
     link_dests.extend(line_dests)
+    if line_masked_cols:
+      masked_cols_by_line[line_index] = line_masked_cols
 
   prose_tuple = tuple(block_pass.prose)
   spans_tuple = tuple(code_spans)
@@ -595,4 +614,5 @@ def mask_org(
       line_starts=source.line_starts,
       spans_by_line=mask_inline.index_spans_by_line(spans_tuple),
       syntax='org',
+      masked_token_cols_by_line=types.MappingProxyType(masked_cols_by_line),
   )

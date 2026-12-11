@@ -550,8 +550,41 @@ class HostValeCanaryTest(unittest.TestCase):
     self.assertEqual(rules_by_line[2], [('cashpw.HarnessVerb', 'warning')])
     self.assertEqual(rules_by_line[3], [('cashpw.PassiveVoice', 'info')])
     self.assertEqual(rules_by_line[4], [('cashpw.PassiveVoice', 'info')])
-    # Python owns acronyms; cashpw.Acronyms stays disabled in Vale to avoid dupes.
+    # Python owns acronyms; cashpw.Acronyms was retired so Vale never dupes it.
     self.assertEqual(rules_by_line[5], [('unexpanded-acronym', 'warning')])
+
+  def test_cashpw_vale_styles_retired_rules_and_cl_desc_headings(self):
+    styles_dir = os.path.join(
+        _DOTFILES_ROOT, 'config', 'vale', 'styles', 'cashpw'
+    )
+    yml_files = sorted(
+        name for name in os.listdir(styles_dir) if name.endswith('.yml')
+    )
+    self.assertEqual(len(yml_files), 14, msg=str(yml_files))
+    self.assertNotIn('Acronyms.yml', yml_files)
+    self.assertNotIn('EmDash.yml', yml_files)
+
+    heading_doc = '# Title Case Heading\n\nClean body sentence.\n'
+    with tempfile.TemporaryDirectory() as empty_dir:
+      human_res = lint_prose.lint_text(
+          heading_doc,
+          profile='human-doc',
+          overlay_dir=empty_dir,
+          use_vale=True,
+          use_user_glossary=False,
+      )
+      cl_res = lint_prose.lint_text(
+          'Fix Parser Logic\n\n# Title Case Heading\n',
+          profile='cl-desc',
+          require_footers=False,
+          overlay_dir=empty_dir,
+          use_vale=True,
+          use_user_glossary=False,
+      )
+    self.assertIn('vale', human_res.backends)
+    self.assertIn('cashpw.Headings', _rules(human_res))
+    self.assertIn('vale', cl_res.backends)
+    self.assertNotIn('cashpw.Headings', _rules(cl_res))
 
   def test_generic_golden_corpus_live_vale_precision_and_recall(self):
     testdata_dir = os.path.join(_LINT_PROSE_DIR, 'testdata')

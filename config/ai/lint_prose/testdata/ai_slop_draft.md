@@ -12,6 +12,9 @@ LAP (Lane Aware Polyline) updates in memory.
 - **Auditability:** We perform an evaluation after each shard rebalance.
 - **Velocity:** Old entries are deleted by a background sweeper and the config
   was deployed yesterday.
+- **Cache:** The cache keeps hot keys in memory.
+  - Warm entries stay pinned during traffic spikes.
+    - Cold buckets expire after five minutes.
 
 That distinction matters. See the rollout note[^1] and the duplicate note[^1].
 I hope this helps.

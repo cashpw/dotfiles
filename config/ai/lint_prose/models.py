@@ -98,6 +98,8 @@ class CodeSpan:
 
 
 _EMPTY_SPANS: Mapping[int, tuple[CodeSpan, ...]] = types.MappingProxyType({})
+_EMPTY_COLS: Mapping[int, tuple[int, ...]] = types.MappingProxyType({})
+_EMPTY_SKIP_DETAILS: Mapping[str, str] = types.MappingProxyType({})
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -139,6 +141,7 @@ class InlineMaskedDocument:
   zones: tuple[LineZone, ...]
   code_spans: tuple[CodeSpan, ...]
   link_dests: tuple[LinkDestination, ...]
+  masked_token_cols_by_line: Mapping[int, tuple[int, ...]] = _EMPTY_COLS
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -167,6 +170,9 @@ class MaskedDocument:
     spans_by_line: Read-only map from 0-based `line_index` to line code spans.
     syntax: Resolved document syntax (`'markdown'`, `'org'`, `'email'`, or
       `'commit'`).
+    masked_token_cols_by_line: Read-only map from 0-based `line_index` to sorted
+      0-based column offsets of masked non-display tokens (bare URLs, angle
+      autolinks, bare Org links, and Org citations).
   """
 
   filename: str
@@ -182,6 +188,7 @@ class MaskedDocument:
   line_starts: tuple[int, ...]
   spans_by_line: Mapping[int, tuple[CodeSpan, ...]] = _EMPTY_SPANS
   syntax: DocSyntax = 'markdown'
+  masked_token_cols_by_line: Mapping[int, tuple[int, ...]] = _EMPTY_COLS
 
   def offset_to_line_col(self, offset: int) -> tuple[int, int]:
     """Converts a 0-based offset in joined views to 1-based `(line, col)`."""
@@ -308,6 +315,9 @@ class LintResult:
     findings: Deterministically sorted tuple of non-suppressed findings.
     ok: True when no finding exceeds the active failure threshold.
     stats: Optional aggregate prose and diagnostic statistics when requested.
+    skipped_backend_details: Read-only mapping from skipped backend name to
+      optional human-readable diagnostic detail for stderr output (excluded from
+      JSON serialization and equality comparisons).
   """
 
   profile: ProfileName
@@ -316,6 +326,9 @@ class LintResult:
   findings: tuple[Finding, ...]
   ok: bool
   stats: DocumentStats | None = None
+  skipped_backend_details: Mapping[str, str] = dataclasses.field(
+      default=_EMPTY_SKIP_DETAILS, compare=False, repr=False
+  )
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -340,13 +353,37 @@ class BacktickDensityConfig:
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class BoldColonWallConfig:
-  """Thresholds for bold-lead bullet wall and whole-paragraph bold checks."""
+  """Thresholds for bold-lead bullet wall and bold paragraph checks."""
 
   enabled: bool = False
   error_consecutive: int = 4
   warn_min_list_items: int = 4
   warn_ratio: float = 0.5
   warn_whole_paragraph: bool = True
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class BoldLabelEchoConfig:
+  """Settings for bold-colon list label subject-echo checks.
+
+  Attributes:
+    enabled: Whether bold-label subject-echo checks run on this profile.
+  """
+
+  enabled: bool = False
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class NestedListConfig:
+  """Thresholds for nested bullet and ordered list depth checks.
+
+  Attributes:
+    enabled: Whether nested list depth checks run on this profile.
+    max_depth: Maximum permitted list nesting depth (1-based) before flagging.
+  """
+
+  enabled: bool = False
+  max_depth: int = 2
 
 
 class FootnoteMode(str, enum.Enum):
@@ -412,6 +449,8 @@ class ProfileConfig:
 
   backtick_density: BacktickDensityConfig = BacktickDensityConfig()
   bold_colon_wall: BoldColonWallConfig = BoldColonWallConfig()
+  bold_label_echo: BoldLabelEchoConfig = BoldLabelEchoConfig()
+  nested_list: NestedListConfig = NestedListConfig()
   footnote_integrity: FootnoteIntegrityConfig = FootnoteIntegrityConfig()
   details_layer: DetailsLayerConfig = DetailsLayerConfig()
   cl_hygiene: ClHygieneConfig = ClHygieneConfig()
@@ -493,6 +532,8 @@ class CompiledConfig:
       when no overlay directory is active.
     known_acronyms: Uppercase acronyms accepted without expansion from base
       config, overlay config, and overlay Vale `accept.txt` vocabularies.
+    vale_bin_names: Ordered fallback executable names searched after `'vale'`
+      when locating a Vale binary.
   """
 
   version: str
@@ -504,3 +545,4 @@ class CompiledConfig:
   base_dir: str = ''
   overlay_dir: str | None = None
   known_acronyms: frozenset[str] = frozenset()
+  vale_bin_names: tuple[str, ...] = ()

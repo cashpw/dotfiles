@@ -23,6 +23,9 @@ RWL (Read-Write Lock) metrics. Requests were routed to a standby node.
 - *Second:* We harness new batch queues.
 - *Third:* We spin up worker threads.
 - *Fourth:* We delve into shard logs.
+- *Retries:* Retries back off after failures.
+  - Backoff doubles on each attempt.
+    - Cap total delay at thirty seconds.
 
 See the note[fn:1] and repeat[fn:1].
 

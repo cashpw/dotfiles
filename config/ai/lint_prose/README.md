@@ -12,12 +12,13 @@ tables, metadata, email headers, quoted replies, commit comments, and inline
 code spans) in a length-preserving pass, then runs structural and safety rules
 in Python, and finally pipes masked prose to an isolated Vale v3 subprocess.
 
-When Vale is available on your search path or in the user local bin directory,
-the engine builds a temporary workspace with symlinked styles and vocabularies,
-strips inherited Vale environment variables, and runs Vale with global
-configuration disabled so host configs cannot inject unrequested rules. If Vale
-is absent, the linter degrades cleanly to Python structural and safety checks
-and records the skipped backend in JSON metadata.
+When Vale is available via the `LINT_PROSE_VALE_BIN` override (which disables
+fallback when non-blank), your search path, the user local bin directory, or
+configured fallback binary names, the engine builds a temporary workspace with
+symlinked styles and vocabularies, strips inherited Vale environment variables,
+and runs Vale with global configuration disabled so host configs cannot inject
+unrequested rules. If Vale is absent, the linter degrades cleanly to Python
+structural and safety checks and records the skipped backend in JSON metadata.
 
 | Path | Purpose |
 | :--- | :--- |
@@ -28,7 +29,7 @@ and records the skipped backend in JSON metadata.
 | `mask_inline.py` | Inline Markdown masker (code spans, links, tables, URLs), email and commit pre-maskers, and shared masking helpers. |
 | `mask_org.py` | Length-preserving Org-mode masker (drawers, blocks, `:noexport:`, tables, links, citations, and verbatim spans). |
 | `rules_patterns.py` | Configurable safety, channel-fence, dismissive-triage, shortlink-collision, and backticked-prose checks. |
-| `rules_structure.py` | Structural prose checks (code-span density, typography, bold-colon walls, footnotes, details layering, and document stats). |
+| `rules_structure.py` | Structural prose checks (code-span density, typography, bold-colon walls, bold-label echoes, nested list depth, footnotes, details layering, and document stats). |
 | `rules_acronyms.py` | Unexpanded acronym and reverse-definition (`ACR (Full Name)`) checks honoring known acronyms, overlay vocabularies, and glossaries. |
 | `rules_cl.py` | Commit and changelist hygiene (subject length, banned section headers, and footer tag placement). |
 | `vale.py` | Ephemeral `.vale.ini` staging, `--no-global` subprocess execution, and JSON output parsing. |

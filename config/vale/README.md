@@ -11,7 +11,7 @@ configured in the legacy root config never leak into automated or editor checks.
 
 | Path | Role |
 | :--- | :--- |
-| `styles/cashpw/*.yml` | Personal Vale v3 rules (AI phrasing, headings, acronyms, transitions, nominalizations, punctuation) loaded by `config/ai/lint_prose/` with `--no-global`. |
+| `styles/cashpw/*.yml` | Personal Vale v3 rules (AI phrasing, headings, transitions, nominalizations, passive voice) loaded by `config/ai/lint_prose/` with `--no-global`. |
 | `.vale.ini` | Legacy standalone Vale config referencing third-party packs under `styles/` (`proselint`, `write-good`, `alex`, `Readability`, and related packs); ignored by `lint_prose`. |
 | `styles/` | Installed third-party pack directories alongside `cashpw/`. |
 | `~/.local/bin/vale` | Pinned Vale v3 executable installed by `scripts/config/install_vale.sh`. |

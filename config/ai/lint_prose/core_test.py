@@ -32,6 +32,13 @@ def _by_rule(result: models.LintResult, rule: str) -> list[models.Finding]:
   return [finding for finding in result.findings if finding.rule == rule]
 
 
+def _make_exec(path: str) -> str:
+  with open(path, 'w', encoding='utf-8') as file_obj:
+    file_obj.write('#!/bin/sh\nprintf "{}"\n')
+  os.chmod(path, 0o755)
+  return path
+
+
 def _synthetic_overlay_data() -> dict[str, object]:
   return {
       'footer_ignore_prefixes': ['TRAILER:'],
@@ -380,9 +387,13 @@ class ConfigParsingTest(unittest.TestCase):
     base = _load_base_data()
     overlay: dict[str, object] = {
         'profiles': {
-            'bug': {'vale_disabled_rules': ['cashpw.EmDash', 'cashpw.Slop']},
-            'cl-desc': {'cl_hygiene': {'banned_headers': ['What?', 'Summary']}},
+            'bug': {'vale_disabled_rules': ['cashpw.Slop', 'cashpw.Slop']},
+            'cl-desc': {
+                'vale_disabled_rules': ['cashpw.Headings', 'cashpw.Slop'],
+                'cl_hygiene': {'banned_headers': ['What?', 'Summary']},
+            },
         },
+        'vale_bin_names': ['alt-vale', 'alt-vale', 'vale-v3'],
         'shortlink_collision_prefixes': ['docs/', 'docs'],
         'shortlink_collision_profiles': ['bug', 'bug'],
         'footer_ignore_prefixes': ['TRAILER:', 'TRAILER:'],
@@ -392,14 +403,17 @@ class ConfigParsingTest(unittest.TestCase):
     cl_hygiene = compiled.profiles['cl-desc'].cl_hygiene
     self.assertEqual(
         compiled.profiles['bug'].vale_disabled_rules,
-        ('cashpw.EmDash', 'cashpw.Acronyms', 'cashpw.Slop'),
+        ('cashpw.Slop',),
     )
-    self.assertIn(
-        'cashpw.Acronyms', compiled.profiles['human-doc'].vale_disabled_rules
+    self.assertEqual(
+        compiled.profiles['human-doc'].vale_disabled_rules,
+        (),
     )
-    self.assertIn(
-        'cashpw.Acronyms', compiled.profiles['cl-desc'].vale_disabled_rules
+    self.assertEqual(
+        compiled.profiles['cl-desc'].vale_disabled_rules,
+        ('cashpw.Headings', 'cashpw.Slop'),
     )
+    self.assertEqual(compiled.vale_bin_names, ('alt-vale', 'vale-v3'))
     self.assertEqual(cl_hygiene.footer_ignore_prefixes, ('TRAILER:',))
     self.assertEqual(cl_hygiene.required_final_footer_tags, ('TAG=ok',))
     self.assertIn('what?', cl_hygiene.banned_headers)
@@ -408,6 +422,50 @@ class ConfigParsingTest(unittest.TestCase):
     if shortlinks is None:
       self.fail('Expected compiled shortlink_collisions config')
     self.assertEqual(shortlinks.profiles, frozenset({'bug'}))
+
+  def test_vale_bin_names_and_new_structural_config_validation(self):
+    base = _load_base_data()
+    compiled = config.parse_config(base)
+    self.assertEqual(compiled.vale_bin_names, ())
+    self.assertTrue(compiled.profiles['human-doc'].nested_list.enabled)
+    self.assertEqual(compiled.profiles['human-doc'].nested_list.max_depth, 2)
+    self.assertFalse(compiled.profiles['bug'].nested_list.enabled)
+    self.assertFalse(compiled.profiles['cl-desc'].nested_list.enabled)
+    for profile_name in ('human-doc', 'bug', 'cl-desc'):
+      self.assertTrue(compiled.profiles[profile_name].bold_label_echo.enabled)
+
+    clamped = config.parse_config(
+        base,
+        {'profiles': {'human-doc': {'nested_list': {'max_depth': 0}}}},
+    )
+    self.assertEqual(clamped.profiles['human-doc'].nested_list.max_depth, 1)
+
+    for bad_value in (
+        'alt-vale',
+        [''],
+        ['bin/vale'],
+        [r'bin\vale'],
+        ['..'],
+        ['../vale'],
+        ['.'],
+        ['my vale'],
+        ['vale\tbin'],
+        [123],
+    ):
+      with self.subTest(bad_value=bad_value):
+        with self.assertRaisesRegex(ValueError, 'vale_bin_names'):
+          config.parse_config(base, {'vale_bin_names': bad_value})
+
+    with self.assertRaisesRegex(ValueError, 'enabled'):
+      config.parse_config(
+          base,
+          {'profiles': {'human-doc': {'bold_label_echo': {'enabled': 'yes'}}}},
+      )
+    with self.assertRaisesRegex(ValueError, 'enabled'):
+      config.parse_config(
+          base,
+          {'profiles': {'human-doc': {'nested_list': {'enabled': 'true'}}}},
+      )
 
   def test_profile_overrides_shares_regex_and_applies_per_profile_scopes(self):
     compiled = config.parse_config(_load_base_data(), _synthetic_overlay_data())
@@ -873,6 +931,563 @@ class BoldColonWallAndFootnotesTest(unittest.TestCase):
         'unordered list items use bold-colon leads', findings[0].message
     )
     self.assertIn('Entire paragraph is wrapped in bold', findings[1].message)
+
+  def test_bold_label_echo_markdown_and_org_matches(self):
+    md_doc = textwrap.dedent("""\
+        ## Behavior
+
+        - **Cache:** Cache stores recent keys.
+        * **Cache**: The cache evicts old entries.
+        + [ ] **The cache:** Cache stays bounded.
+        1. **Memory safety:** Memory safety prevents crashes.
+        2) [x] **Memory safety**: The memory safety model holds.
+        - **Timeout:** Timeouts abort stalled calls.
+        - **Retry:** Retries use exponential backoff.
+        - **Retries:** Retry budgets cap traffic.
+        - **Batch:** Batches flush every second.
+        - **Latency:** Latencies stay under 10 ms.
+        - **Error:** An error aborts the write.
+        - **Docs:** [Docs](https://example.com/setup) explain installs.
+        - **Docs setup:** [Docs](https://example.com/setup) setup covers installs.
+    """)
+    with tempfile.TemporaryDirectory() as empty_dir:
+      result = lint_prose.lint_text(
+          md_doc, overlay_dir=empty_dir, use_vale=False
+      )
+    echoes = _by_rule(result, 'bold-label-echo')
+    self.assertEqual(
+        [
+            (
+                finding.line,
+                finding.severity,
+                finding.non_overridable,
+                finding.match,
+            )
+            for finding in echoes
+        ],
+        [
+            (3, 'error', False, 'Cache'),
+            (4, 'error', False, 'Cache'),
+            (5, 'error', False, 'The cache'),
+            (6, 'error', False, 'Memory safety'),
+            (7, 'error', False, 'Memory safety'),
+            (8, 'error', False, 'Timeout'),
+            (9, 'error', False, 'Retry'),
+            (10, 'error', False, 'Retries'),
+            (11, 'error', False, 'Batch'),
+            (12, 'error', False, 'Latency'),
+            (13, 'error', False, 'Error'),
+            (14, 'error', False, 'Docs'),
+            (15, 'error', False, 'Docs setup'),
+        ],
+    )
+
+    org_doc = textwrap.dedent("""\
+        * Behavior
+
+        - *Cache:* Cache stores recent keys.
+        + *Cache*: The cache evicts old entries.
+          * **Retries:** Retries back off after failures.
+        1. [X] *Memory safety:* Memory safety prevents crashes.
+        2) [-] **Latency**: Latencies stay bounded.
+        - *Docs:* [[https://example.com/setup][Docs]] explain installs.
+        - *Docs setup:* [[https://example.com/setup][Docs]] setup covers installs.
+    """)
+    with tempfile.TemporaryDirectory() as empty_dir:
+      org_res = lint_prose.lint_text(
+          org_doc, filename='notes.org', overlay_dir=empty_dir, use_vale=False
+      )
+    org_echoes = _by_rule(org_res, 'bold-label-echo')
+    self.assertEqual(
+        [
+            (finding.line, finding.severity, finding.match)
+            for finding in org_echoes
+        ],
+        [
+            (3, 'error', 'Cache'),
+            (4, 'error', 'Cache'),
+            (5, 'error', 'Retries'),
+            (6, 'error', 'Memory safety'),
+            (7, 'error', 'Latency'),
+            (8, 'error', 'Docs'),
+            (9, 'error', 'Docs setup'),
+        ],
+    )
+
+    for profile in ('bug', 'cl-desc'):
+      with self.subTest(profile=profile):
+        sample = 'Update cache\n\n- **Cache:** Cache stores keys.\n'
+        with tempfile.TemporaryDirectory() as empty_dir:
+          prof_res = lint_prose.lint_text(
+              sample,
+              profile=profile,
+              require_footers=False,
+              overlay_dir=empty_dir,
+              use_vale=False,
+          )
+        self.assertEqual(
+            [
+                finding.match
+                for finding in _by_rule(prof_res, 'bold-label-echo')
+            ],
+            ['Cache'],
+        )
+
+    wall_and_echo = textwrap.dedent("""\
+        ## Behavior
+
+        - **One:** First item.
+        - **Two:** Second item.
+        - **Three:** Third item.
+        - **Cache:** Cache stores keys.
+    """)
+    echo_off_cfg = config.parse_config(
+        _load_base_data(),
+        {'profiles': {'human-doc': {'bold_label_echo': {'enabled': False}}}},
+    )
+    echo_off_res = lint_prose.lint_text(
+        wall_and_echo, config=echo_off_cfg, use_vale=False
+    )
+    self.assertEqual(_by_rule(echo_off_res, 'bold-label-echo'), [])
+    self.assertEqual(len(_by_rule(echo_off_res, 'bold-colon-wall')), 1)
+
+    wall_off_cfg = config.parse_config(
+        _load_base_data(),
+        {
+            'profiles': {
+                'human-doc': {
+                    'bold_colon_wall': {'enabled': False},
+                    'bold_label_echo': {'enabled': True},
+                }
+            }
+        },
+    )
+    wall_off_res = lint_prose.lint_text(
+        wall_and_echo, config=wall_off_cfg, use_vale=False
+    )
+    self.assertEqual(_by_rule(wall_off_res, 'bold-colon-wall'), [])
+    self.assertEqual(
+        [
+            finding.match
+            for finding in _by_rule(wall_off_res, 'bold-label-echo')
+        ],
+        ['Cache'],
+    )
+
+  def test_bold_label_echo_negative_cases_and_exemptions(self):
+    md_clean = textwrap.dedent("""\
+        # Design Title
+
+        - **Status:** Status is draft in top metadata.
+
+        ## Negative cases
+
+        - **Error handling:** Error messages include the request ID.
+        - **`Cache`:** Cache stores recent entries.
+        - **Cache:** `Cache` stores recent entries.
+        - **Cache:** `foo` Cache stores recent entries.
+        - **Cache:** The `cache` stores recent entries.
+        - **Memory safety:** Memory `safety` prevents crashes.
+        - **Docs:** https://example.com/setup docs cover installs.
+        - **Docs:** <https://example.com/setup> docs cover installs.
+        - **Docs:** The https://example.com/setup docs cover installs.
+        - **Docs setup:** Docs https://example.com/setup setup covers installs.
+        - **IO:** IOs complete quickly.
+        - **A:** A new approach avoids lock contention.
+        - **---:** ---
+        - **Cache:**
+
+        ```markdown
+        - **Cache:** Cache inside fence stays quiet.
+        ```
+
+        | Column | Value |
+        | :--- | :--- |
+        | Item | - **Cache:** Cache inside table stays quiet. |
+
+        Note[^1].
+
+        [^1]:
+            - **Cache:** Cache inside footnote stays quiet.
+    """)
+    with tempfile.TemporaryDirectory() as empty_dir:
+      md_res = lint_prose.lint_text(
+          md_clean, overlay_dir=empty_dir, use_vale=False
+      )
+    self.assertEqual(_by_rule(md_res, 'bold-label-echo'), [])
+
+    org_clean = textwrap.dedent("""\
+        #+title: Org exemptions
+
+        - *Status:* Status in top metadata stays quiet.
+
+        * *Cache:* Cache in heading is not a bullet
+
+        - *Error handling:* Error messages include the request ID.
+        - *=Cache=:* Cache stores recent entries.
+        - *Use =Cache=:* Use cache entries.
+        - *Cache:* =Cache= stores recent entries.
+        - *Cache:* ~foo~ Cache stores recent entries.
+        - *Docs:* https://example.com/setup docs cover installs.
+        - *Docs:* <https://example.com/setup> docs cover installs.
+        - *Docs:* [[https://example.com/setup]] docs cover installs.
+        - *Docs:* [[file:setup.org]] docs cover installs.
+        - *Docs:* [cite:@knuth] docs cover installs.
+        - *Docs:* [cite/t:@knuth] docs cover installs.
+
+        * Scratch :noexport:
+
+        - *Cache:* Cache inside noexport stays quiet.
+    """)
+    with tempfile.TemporaryDirectory() as empty_dir:
+      org_res = lint_prose.lint_text(
+          org_clean, filename='notes.org', overlay_dir=empty_dir, use_vale=False
+      )
+    self.assertEqual(_by_rule(org_res, 'bold-label-echo'), [])
+
+  def test_bold_label_echo_suppression_and_style_as_info(self):
+    md_suppressed = (
+        '<!-- lint-prose: disable-next-line bold-label-echo -->\n'
+        '- **Cache:** Cache stores keys.\n'
+    )
+    org_suppressed = (
+        '# lint-prose: disable-next-line bold-label-echo\n'
+        '- *Cache:* Cache stores keys.\n'
+    )
+    with tempfile.TemporaryDirectory() as empty_dir:
+      self.assertEqual(
+          _by_rule(
+              lint_prose.lint_text(
+                  md_suppressed, overlay_dir=empty_dir, use_vale=False
+              ),
+              'bold-label-echo',
+          ),
+          [],
+      )
+      self.assertEqual(
+          _by_rule(
+              lint_prose.lint_text(
+                  org_suppressed,
+                  filename='notes.org',
+                  overlay_dir=empty_dir,
+                  use_vale=False,
+              ),
+              'bold-label-echo',
+          ),
+          [],
+      )
+      cli_disabled = lint_prose.lint_text(
+          '- **Cache:** Cache stores keys.\n',
+          overlay_dir=empty_dir,
+          use_vale=False,
+          disabled_rules=('bold-label-echo',),
+      )
+      self.assertEqual(_by_rule(cli_disabled, 'bold-label-echo'), [])
+
+      soft = lint_prose.lint_text(
+          '- **Cache:** Cache stores keys.\n',
+          overlay_dir=empty_dir,
+          use_vale=False,
+          style_as_info=True,
+          strict=True,
+      )
+    self.assertTrue(soft.ok)
+    self.assertEqual(
+        [(finding.rule, finding.severity) for finding in soft.findings],
+        [('bold-label-echo', 'info')],
+    )
+
+  def test_nested_bullet_depth_markdown_and_org(self):
+    md_doc = textwrap.dedent("""\
+        # Design
+
+        - Top metadata
+          - Level 2 metadata
+            - Level 3 metadata is skipped
+
+        ## Body
+
+        - Level 1
+          - Level 2a
+            continuation line stays inside list
+            - Level 3a flags once
+            - Level 3b does not duplicate
+              - Level 4 does not duplicate
+          - Level 2b resets depth
+            - Level 3c flags again
+
+        Paragraph resets active list.
+
+        - Loose level 1
+
+          Indented continuation paragraph stays in list.
+
+          1. Loose level 2
+
+             - Loose level 3 flags once
+
+        ## Appendix
+
+        - Level 1 in appendix
+          - Level 2 in appendix
+            - Level 3 in appendix is skipped
+
+        ## For agents
+
+        - Level 1 in for-agents
+          - Level 2 in for-agents
+            - Level 3 in for-agents is skipped
+
+        <details>
+
+        <summary>Details</summary>
+
+        - Level 1 in details
+          - Level 2 in details
+            - Level 3 in details is skipped
+
+        </details>
+    """)
+    with tempfile.TemporaryDirectory() as empty_dir:
+      md_res = lint_prose.lint_text(
+          md_doc, profile='human-doc', overlay_dir=empty_dir, use_vale=False
+      )
+    nested_md = _by_rule(md_res, 'nested-bullet-depth')
+    self.assertEqual(
+        [
+            (finding.line, finding.severity, finding.col)
+            for finding in nested_md
+        ],
+        [(12, 'warning', 5), (16, 'warning', 5), (26, 'warning', 6)],
+    )
+    self.assertIn('3 levels deep (max 2)', nested_md[0].message)
+
+    org_doc = (
+        '* Body\n\n'
+        '- Level 1\n'
+        '  + Level 2\n'
+        '    * Level 3 flags once\n'
+        '    * Level 3 sibling suppressed\n'
+        '  1) Level 2 resets\n'
+        '\t- Tab level 3 flags again\n'
+        '* Next heading resets\n'
+        '    - Indented new list starts at depth 1\n'
+        '* Scratch :noexport:\n'
+        '- L1\n'
+        '  - L2\n'
+        '    - L3 skipped in noexport\n'
+    )
+    with tempfile.TemporaryDirectory() as empty_dir:
+      org_res = lint_prose.lint_text(
+          org_doc,
+          filename='doc.org',
+          profile='human-doc',
+          overlay_dir=empty_dir,
+          use_vale=False,
+      )
+    nested_org = _by_rule(org_res, 'nested-bullet-depth')
+    self.assertEqual(
+        [(finding.line, finding.severity) for finding in nested_org],
+        [(5, 'warning'), (8, 'warning')],
+    )
+
+  def test_nested_bullet_depth_indented_blocks_keep_list_and_top_level_resets(
+      self,
+  ):
+    md_embedded = textwrap.dedent("""\
+        ## Embedded blocks
+
+        - Level 1
+          - Level 2 with indented fence
+
+            ```bash
+        echo "col zero interior"
+            ```
+
+            - Level 3 after fence flags once
+              ```bash
+              echo "inside level 3"
+              ```
+            - Level 3 sibling after fence does not duplicate
+
+          - Level 2 with indented table
+
+            | Key | Value |
+            | :--- | :--- |
+            | a | b |
+
+            - Level 3 after table flags
+
+        - Reset by top-level fence
+          - Level 2
+
+        ```bash
+          indented interior line
+        ```
+
+            - New list after top-level fence starts at depth 1
+
+        - Reset by top-level table
+          - Level 2
+
+        | Key | Value |
+        | :--- | :--- |
+        | a | b |
+
+            - New list after top-level table starts at depth 1
+
+        - Reset by adjacent top-level fence
+          - Level 2
+        ```bash
+          indented interior line
+        ```
+            - New list after adjacent top-level fence starts at depth 1
+    """)
+    with tempfile.TemporaryDirectory() as empty_dir:
+      md_res = lint_prose.lint_text(
+          md_embedded,
+          profile='human-doc',
+          overlay_dir=empty_dir,
+          use_vale=False,
+      )
+    self.assertEqual(
+        [
+            (finding.line, finding.severity)
+            for finding in _by_rule(md_res, 'nested-bullet-depth')
+        ],
+        [(10, 'warning'), (22, 'warning')],
+    )
+
+    org_embedded = textwrap.dedent("""\
+        * Embedded blocks
+
+        - Level 1
+          - Level 2 with indented quote
+
+            #+begin_quote
+        Quoted line at column zero.
+            #+end_quote
+
+            - Level 3 after quote flags
+
+          - Level 2 with indented table
+            | Key | Value |
+            |-----+-------|
+            | a   | b     |
+            - Level 3 after table flags
+
+          - Level 2 with indented src block
+            #+begin_src bash
+        echo "col zero src"
+            #+end_src
+            - Level 3 after src flags
+
+        - Reset by top-level quote
+          - Level 2
+
+        #+begin_quote
+          Indented interior quote line.
+        #+end_quote
+
+            - New list after top-level quote starts at depth 1
+    """)
+    with tempfile.TemporaryDirectory() as empty_dir:
+      org_res = lint_prose.lint_text(
+          org_embedded,
+          filename='doc.org',
+          profile='human-doc',
+          overlay_dir=empty_dir,
+          use_vale=False,
+      )
+    self.assertEqual(
+        [
+            (finding.line, finding.severity)
+            for finding in _by_rule(org_res, 'nested-bullet-depth')
+        ],
+        [(10, 'warning'), (16, 'warning'), (22, 'warning')],
+    )
+
+  def test_nested_bullet_depth_profiles_suppression_and_style_as_info(self):
+    deep_md = '- L1\n  - L2\n    - L3\n'
+    with tempfile.TemporaryDirectory() as empty_dir:
+      for profile in ('bug', 'cl-desc'):
+        with self.subTest(profile=profile):
+          res = lint_prose.lint_text(
+              'Subject line\n\n' + deep_md,
+              profile=profile,
+              require_footers=False,
+              overlay_dir=empty_dir,
+              use_vale=False,
+          )
+          self.assertEqual(_by_rule(res, 'nested-bullet-depth'), [])
+
+      suppressed_md = (
+          '- L1\n'
+          '  - L2\n'
+          '    <!-- lint-prose: disable-next-line nested-bullet-depth -->\n'
+          '    - L3\n'
+      )
+      self.assertEqual(
+          _by_rule(
+              lint_prose.lint_text(
+                  suppressed_md, overlay_dir=empty_dir, use_vale=False
+              ),
+              'nested-bullet-depth',
+          ),
+          [],
+      )
+      suppressed_org = (
+          '- L1\n'
+          '  - L2\n'
+          '    # lint-prose: disable-next-line nested-bullet-depth\n'
+          '    - L3\n'
+      )
+      self.assertEqual(
+          _by_rule(
+              lint_prose.lint_text(
+                  suppressed_org,
+                  filename='doc.org',
+                  overlay_dir=empty_dir,
+                  use_vale=False,
+              ),
+              'nested-bullet-depth',
+          ),
+          [],
+      )
+      soft = lint_prose.lint_text(
+          deep_md,
+          overlay_dir=empty_dir,
+          use_vale=False,
+          style_as_info=True,
+          strict=True,
+      )
+    self.assertTrue(soft.ok)
+    self.assertEqual(
+        [(finding.rule, finding.severity) for finding in soft.findings],
+        [('nested-bullet-depth', 'info')],
+    )
+
+    depth3_cfg = config.parse_config(
+        _load_base_data(),
+        {'profiles': {'human-doc': {'nested_list': {'max_depth': 3}}}},
+    )
+    self.assertEqual(
+        _by_rule(
+            lint_prose.lint_text(deep_md, config=depth3_cfg, use_vale=False),
+            'nested-bullet-depth',
+        ),
+        [],
+    )
+    depth4 = _by_rule(
+        lint_prose.lint_text(
+            deep_md + '      - L4\n', config=depth3_cfg, use_vale=False
+        ),
+        'nested-bullet-depth',
+    )
+    self.assertEqual(
+        [(finding.line, finding.severity) for finding in depth4],
+        [(4, 'warning')],
+    )
 
   def test_footnote_integrity_valid_human_doc(self):
     valid = (
@@ -2181,7 +2796,7 @@ class ValeAndEngineTest(unittest.TestCase):
     ini = vale.render_vale_ini(
         enabled_styles=('cashpw', 'work'),
         vocab_names=('work',),
-        disabled_rules=('cashpw.EmDash', 'cashpw.Acronyms'),
+        disabled_rules=('cashpw.Slop', 'cashpw.Headings'),
     )
     self.assertEqual(
         ini,
@@ -2192,8 +2807,8 @@ class ValeAndEngineTest(unittest.TestCase):
 
             [*]
             BasedOnStyles = cashpw, work
-            cashpw.EmDash = NO
-            cashpw.Acronyms = NO
+            cashpw.Slop = NO
+            cashpw.Headings = NO
         """),
     )
 
@@ -2201,10 +2816,101 @@ class ValeAndEngineTest(unittest.TestCase):
     ini = vale.render_vale_ini(
         enabled_styles=('cashpw',),
         vocab_names=(),
-        disabled_rules=('cashpw.EmDash',),
+        disabled_rules=('cashpw.Headings',),
     )
     self.assertNotIn('Vocab =', ini)
     self.assertIn('BasedOnStyles = cashpw\n', ini)
+
+  def test_resolve_vale_binary_env_and_fallback_names(self):
+    with tempfile.TemporaryDirectory() as tmp_dir:
+      home_dir = os.path.join(tmp_dir, 'home')
+      local_bin = os.path.join(home_dir, '.local', 'bin')
+      path_dir = os.path.join(tmp_dir, 'path_bin')
+      os.makedirs(local_bin)
+      os.makedirs(path_dir)
+
+      explicit_bin = _make_exec(os.path.join(tmp_dir, 'explicit-vale'))
+      env_bin = _make_exec(os.path.join(home_dir, 'env-vale'))
+      fallback_path_bin = _make_exec(os.path.join(path_dir, 'alt-vale'))
+      fallback_local_bin = _make_exec(os.path.join(local_bin, 'local-vale'))
+      non_exec = os.path.join(tmp_dir, 'not-exec')
+      with open(non_exec, 'w', encoding='utf-8') as file_obj:
+        file_obj.write('not executable\n')
+
+      base_env = {'HOME': home_dir, 'PATH': path_dir}
+      with mock.patch.dict(os.environ, base_env, clear=True):
+        # 1. Explicit arg takes highest precedence and never falls back.
+        self.assertEqual(
+            vale.resolve_vale_binary(
+                explicit_bin, fallback_names=('alt-vale',)
+            ),
+            explicit_bin,
+        )
+        self.assertIsNone(
+            vale.resolve_vale_binary(non_exec, fallback_names=('alt-vale',))
+        )
+
+        # 2. LINT_PROSE_VALE_BIN expands ~ and never silently falls back.
+        os.environ['LINT_PROSE_VALE_BIN'] = ' ~/env-vale '
+        self.assertEqual(
+            vale.resolve_vale_binary(fallback_names=('alt-vale',)),
+            env_bin,
+        )
+        os.environ['LINT_PROSE_VALE_BIN'] = non_exec
+        self.assertIsNone(
+            vale.resolve_vale_binary(fallback_names=('alt-vale',))
+        )
+
+        # 3. Blank env var falls through to PATH and ~/.local/bin fallbacks.
+        os.environ['LINT_PROSE_VALE_BIN'] = '   '
+        self.assertEqual(
+            vale.resolve_vale_binary(fallback_names=('alt-vale', 'local-vale')),
+            fallback_path_bin,
+        )
+        self.assertEqual(
+            vale.resolve_vale_binary(fallback_names=('missing', 'local-vale')),
+            fallback_local_bin,
+        )
+
+        # 4. Per-name lookup: ~/.local/bin/vale beats fallback on PATH, and
+        #    PATH/vale beats ~/.local/bin/vale.
+        local_vale = _make_exec(os.path.join(local_bin, 'vale'))
+        self.assertEqual(
+            vale.resolve_vale_binary(fallback_names=('alt-vale',)),
+            local_vale,
+        )
+        standard_vale = _make_exec(os.path.join(path_dir, 'vale'))
+        self.assertEqual(
+            vale.resolve_vale_binary(fallback_names=('alt-vale',)),
+            standard_vale,
+        )
+
+        # 5. End-to-end engine threads overlay `vale_bin_names`.
+        os.remove(standard_vale)
+        os.remove(local_vale)
+        overlay_dir = os.path.join(tmp_dir, 'overlay')
+        os.makedirs(overlay_dir)
+        with open(
+            os.path.join(overlay_dir, 'overlay.json'), 'w', encoding='utf-8'
+        ) as overlay_file:
+          json.dump({'vale_bin_names': ['alt-vale']}, overlay_file)
+        invoked_bins: list[str] = []
+
+        def _fake_run(cmd, **_kwargs):
+          invoked_bins.append(cmd[0])
+          return subprocess.CompletedProcess(cmd, 0, stdout='{}', stderr='')
+
+        with mock.patch.object(
+            subprocess, 'run', autospec=True, side_effect=_fake_run
+        ):
+          result = lint_prose.lint_text(
+              'Clean sentence.\n',
+              overlay_dir=overlay_dir,
+              use_vale=True,
+              use_user_glossary=False,
+          )
+        self.assertEqual(result.backends, ('structural', 'vale'))
+        self.assertEqual(invoked_bins, [fallback_path_bin])
 
   def test_parse_vale_json_normalizes_alerts_and_edge_cases(self):
     payload = json.dumps({
@@ -2492,6 +3198,10 @@ class ValeAndEngineTest(unittest.TestCase):
     self.assertEqual(
         dict(res_missing_bin.skipped_backends), {'vale': 'binary_not_found'}
     )
+    self.assertIn(
+        '/nonexistent/vale',
+        res_missing_bin.skipped_backend_details['vale'],
+    )
     self.assertTrue(res_missing_bin.ok)
 
     with vale.stage_vale_workspace(
@@ -2586,6 +3296,49 @@ class ValeAndEngineTest(unittest.TestCase):
           payload['skipped_backends'], {'vale': 'binary_not_found'}
       )
       self.assertIn('skipped vale (binary_not_found)', err.getvalue())
+
+      out_override = io.StringIO()
+      err_override = io.StringIO()
+      bad_override = os.path.join(tmp_dir, 'missing-vale')
+      with (
+          mock.patch.dict(
+              os.environ, {'LINT_PROSE_VALE_BIN': bad_override}, clear=False
+          ),
+          mock.patch.object(sys, 'stdout', out_override),
+          mock.patch.object(sys, 'stderr', err_override),
+      ):
+        rc_override = lint_prose.main(['--format=json', sample])
+      self.assertEqual(rc_override, 0)
+      override_payload = json.loads(out_override.getvalue())
+      self.assertEqual(
+          override_payload['skipped_backends'], {'vale': 'binary_not_found'}
+      )
+      self.assertIn(
+          f'skipped vale (binary_not_found; LINT_PROSE_VALE_BIN={bad_override}'
+          ' is not an executable file)',
+          err_override.getvalue(),
+      )
+
+      out_bare = io.StringIO()
+      err_bare = io.StringIO()
+      with (
+          mock.patch.dict(
+              os.environ, {'LINT_PROSE_VALE_BIN': 'vale'}, clear=False
+          ),
+          mock.patch.object(sys, 'stdout', out_bare),
+          mock.patch.object(sys, 'stderr', err_bare),
+      ):
+        rc_bare = lint_prose.main(['--format=json', sample])
+      self.assertEqual(rc_bare, 0)
+      self.assertEqual(
+          json.loads(out_bare.getvalue())['skipped_backends'],
+          {'vale': 'binary_not_found'},
+      )
+      self.assertIn(
+          'skipped vale (binary_not_found; LINT_PROSE_VALE_BIN=vale is not an'
+          ' executable file)',
+          err_bare.getvalue(),
+      )
 
   def test_format_result_text_and_json_multi_file(self):
     with tempfile.TemporaryDirectory() as tmp_dir:
@@ -3054,15 +3807,16 @@ class CliErgonomicsAndStyleAsInfoTest(unittest.TestCase):
           subprocess, 'run', side_effect=_fake_run, autospec=True
       ):
         res_disabled = lint_prose.lint_text(
-            'Leverage various tools.\n',
-            profile='bug',
+            'Leverage various tools\n',
+            profile='cl-desc',
+            require_footers=False,
             overlay_dir=tmp_dir,
             use_vale=True,
             vale_bin=fake_vale,
             use_user_glossary=False,
             disabled_rules=(
                 'cashpw.Slop',
-                'CASHPW.ACRONYMS',
+                'CASHPW.HEADINGS',
                 'em-dash',
             ),
             style_as_info=True,
@@ -3070,7 +3824,7 @@ class CliErgonomicsAndStyleAsInfoTest(unittest.TestCase):
       self.assertEqual(len(captured_ini), 1)
       ini_text = captured_ini[0]
       self.assertIn('cashpw.Slop = NO', ini_text)
-      self.assertEqual(ini_text.lower().count('cashpw.acronyms = no'), 1)
+      self.assertEqual(ini_text.lower().count('cashpw.headings = no'), 1)
       self.assertNotIn('em-dash = NO', ini_text)
       self.assertEqual(
           [
@@ -3156,10 +3910,7 @@ class CliErgonomicsAndStyleAsInfoTest(unittest.TestCase):
     self.assertEqual(fence_stats.backticks_per_100w, 0.0)
 
     # Multi-line wrapped paragraph with inline code span on continuation line.
-    wrapped = (
-        'First sentence here.\n'
-        'Second line has `code_span` inside it.\n'
-    )
+    wrapped = 'First sentence here.\nSecond line has `code_span` inside it.\n'
     wrapped_res = self._personal_lint(wrapped, include_stats=True)
     wrapped_stats = wrapped_res.stats
     self.assertIsNotNone(wrapped_stats)
@@ -3174,9 +3925,7 @@ class CliErgonomicsAndStyleAsInfoTest(unittest.TestCase):
       with open(path_a, 'w', encoding='utf-8') as file_obj:
         file_obj.write('One. Two.\n')
       with open(path_b, 'w', encoding='utf-8') as file_obj:
-        file_obj.write(
-            'One two three four five six seven eight nine ten.\n'
-        )
+        file_obj.write('One two three four five six seven eight nine ten.\n')
       multi_res = lint_prose.lint_files(
           [path_a, path_b],
           overlay_dir=tmp_dir,
@@ -3354,8 +4103,7 @@ class AcronymsRulesTest(unittest.TestCase):
 
     # Direct check_unexpanded_acronyms returns findings in document order.
     order_doc = lint_prose.mask_markdown(
-        'Line one uses ZZZ bare.\n\n'
-        'Line three has LAP (Lane Aware Polyline).\n'
+        'Line one uses ZZZ bare.\n\nLine three has LAP (Lane Aware Polyline).\n'
     )
     direct = rules_acronyms.check_unexpanded_acronyms(
         order_doc,
@@ -3426,9 +4174,7 @@ class AcronymsRulesTest(unittest.TestCase):
     )
 
     # Long hyphenated strings without `(ACR)` do not backtrack exponentially.
-    hyphenated = (
-        'Check foo' + '--a' * 40 + ' and bar' + '-b' * 40 + '.\n'
-    )
+    hyphenated = 'Check foo' + '--a' * 40 + ' and bar' + '-b' * 40 + '.\n'
     self.assertEqual(self._personal_lint(hyphenated).findings, ())
 
   def test_overlay_vocab_accept_txt_and_min_count_override(self):
@@ -3638,9 +4384,7 @@ class GoldenRegressionCorpusTest(unittest.TestCase):
               )
               self.assertTrue(
                   raw_lines[line_no - 1].strip(),
-                  msg=(
-                      f'{case_id}:{field} points to blank line {line_no}'
-                  ),
+                  msg=f'{case_id}:{field} points to blank line {line_no}',
               )
           for field in ('structural_must_flag', 'vale_must_flag'):
             for req in case.get(field, ()):
@@ -3655,9 +4399,7 @@ class GoldenRegressionCorpusTest(unittest.TestCase):
                 )
                 self.assertTrue(
                     raw_lines[line_no - 1].strip(),
-                    msg=(
-                        f'{case_id}:{field} points to blank line {line_no}'
-                    ),
+                    msg=f'{case_id}:{field} points to blank line {line_no}',
                 )
 
           result = lint_prose.lint_text(

@@ -16,6 +16,8 @@
         {"rule": "unexpanded-acronym", "match_contains": "MTR"},
         {"rule": "unexpanded-acronym", "match_contains": "LAP (Lane Aware Polyline)"},
         {"rule": "bold-colon-wall"},
+        {"rule": "bold-label-echo", "match_contains": "Cache"},
+        {"rule": "nested-bullet-depth", "severity": "warning"},
         {"rule": "footnote-integrity", "match_contains": "[^1]"},
         {"rule": "chatbot-residue", "match_contains": "I hope this helps"}
       ],
@@ -32,8 +34,7 @@
         {"rule": "cashpw.PassiveVoice", "match_contains": "are deleted"},
         {"rule": "cashpw.PassiveVoice", "match_contains": "was deployed"},
         {"rule": "cashpw.Closers", "match_contains": "That distinction matters."}
-      ],
-      "vale_must_not_flag": ["cashpw.Acronyms", "cashpw.EmDash"]
+      ]
     },
     {
       "id": "ai_slop_draft_org",
@@ -47,9 +48,11 @@
         {"rule": "unexpanded-acronym", "match_contains": "QOS"},
         {"rule": "unexpanded-acronym", "match_contains": "RWL (Read-Write Lock)"},
         {"rule": "bold-colon-wall"},
+        {"rule": "bold-label-echo", "match_contains": "Retries"},
+        {"rule": "nested-bullet-depth", "severity": "warning"},
         {"rule": "footnote-integrity", "match_contains": "[fn:1]"}
       ],
-      "structural_must_not_flag_lines": [8, 14, 33],
+      "structural_must_not_flag_lines": [8, 14, 36],
       "vale_must_flag": [
         {"rule": "cashpw.Slop", "match_contains": "leverage"},
         {"rule": "cashpw.Slop", "match_contains": "utilize"},
@@ -57,7 +60,7 @@
         {"rule": "cashpw.SoftPhrasalVerbs", "match_contains": "spin up"},
         {"rule": "cashpw.PassiveVoice", "match_contains": "were routed"}
       ],
-      "vale_must_not_flag_lines": [8, 14, 33]
+      "vale_must_not_flag_lines": [8, 14, 36]
     },
     {
       "id": "clean_human_design_md",

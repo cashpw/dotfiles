@@ -1,7 +1,0 @@
-extends: existence
-message: "Avoid em-dash '%s'; omit Unicode em-dashes and put spaces around ASCII '---' if needed."
-level: error
-nonword: true
-tokens:
-  - "—"
-  - '(?<!-)(?:(?<=\S)---|---(?=\S))(?!-)'

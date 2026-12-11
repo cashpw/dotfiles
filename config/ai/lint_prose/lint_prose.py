@@ -189,7 +189,9 @@ def _write_cli_output(
 ) -> int:
   """Writes formatted lint output and skip notices, returning exit code."""
   for backend, reason in result.skipped_backends.items():
-    stderr.write(f'lint_prose: skipped {backend} ({reason})\n')
+    detail = result.skipped_backend_details.get(backend, '')
+    suffix = f'; {detail}' if detail else ''
+    stderr.write(f'lint_prose: skipped {backend} ({reason}{suffix})\n')
   if output_format == 'json':
     stdout.write(format_result_json(result) + '\n')
   elif rendered := format_result_text(result):

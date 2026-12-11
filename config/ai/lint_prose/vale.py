@@ -14,6 +14,7 @@ import types
 from . import config as config_loader
 from . import models
 
+_VALE_BIN_ENV_VAR = 'LINT_PROSE_VALE_BIN'
 # Paired with `--no-global` so host `~/.vale.ini` or exported env vars cannot
 # inject unrequested styles into deterministic ephemeral Vale invocations.
 _VALE_ENV_STRIP: frozenset[str] = frozenset(
@@ -38,23 +39,59 @@ def _is_executable_file(path: str) -> bool:
   return os.path.isfile(path) and os.access(path, os.X_OK)
 
 
-def resolve_vale_binary(vale_bin: str | None = None) -> str | None:
-  """Resolves an executable `vale` binary from override, `PATH`, or local.
+def describe_rejected_vale_override(vale_bin: str | None = None) -> str:
+  """Returns a diagnostic when an explicit or env Vale override is unusable."""
+  if vale_bin is not None:
+    if _is_executable_file(vale_bin):
+      return ''
+    rendered = vale_bin if vale_bin.strip() else repr(vale_bin)
+    return f'vale_bin={rendered} is not an executable file'
+  env_bin = os.environ.get(_VALE_BIN_ENV_VAR, '').strip()
+  if env_bin and not _is_executable_file(os.path.expanduser(env_bin)):
+    return f'{_VALE_BIN_ENV_VAR}={env_bin} is not an executable file'
+  return ''
+
+
+def resolve_vale_binary(
+    vale_bin: str | None = None,
+    *,
+    fallback_names: Sequence[str] = (),
+) -> str | None:
+  """Resolves an executable Vale binary from override, env, `PATH`, or local.
+
+  Resolution order:
+    1. Explicit `vale_bin` argument (returns None if non-executable; no
+       fallback).
+    2. `LINT_PROSE_VALE_BIN` environment variable when non-empty after stripping
+       whitespace (expands `~`; returns None if non-executable; no fallback).
+    3. Each name in `('vale', *fallback_names)` in order, checking
+       `shutil.which(name)` and then `~/.local/bin/<name>`.
 
   Args:
-    vale_bin: Explicit path to a `vale` binary, or None to search `PATH` and
-      then `~/.local/bin/vale`. An explicit non-executable path returns None
-      without falling back.
+    vale_bin: Explicit path to a Vale binary, or None to check environment and
+      search paths.
+    fallback_names: Optional ordered executable names searched after `'vale'`.
 
   Returns:
-    Path to an executable `vale` binary, or None when none is found.
+    Path to an executable Vale binary, or None when none is found.
   """
   if vale_bin is not None:
     return vale_bin if _is_executable_file(vale_bin) else None
-  if found := shutil.which('vale'):
-    return found
-  fallback = os.path.expanduser(os.path.join('~', '.local', 'bin', 'vale'))
-  return fallback if _is_executable_file(fallback) else None
+  env_bin = os.environ.get(_VALE_BIN_ENV_VAR, '').strip()
+  if env_bin:
+    expanded = os.path.expanduser(env_bin)
+    return expanded if _is_executable_file(expanded) else None
+  seen: set[str] = set()
+  for name in ('vale', *fallback_names):
+    if not name or name in seen:
+      continue
+    seen.add(name)
+    if found := shutil.which(name):
+      return found
+    fallback = os.path.expanduser(os.path.join('~', '.local', 'bin', name))
+    if _is_executable_file(fallback):
+      return fallback
+  return None
 
 
 def resolve_base_styles_dir(base_dir: str) -> str | None:
@@ -248,6 +285,7 @@ def stage_vale_workspace(
     disabled_rules: Sequence[str],
     glossary_terms: Sequence[str] = (),
     vale_bin: str | None = None,
+    fallback_bin_names: Sequence[str] = (),
 ) -> Iterator[ValeSession | models.ValeSkipReason]:
   """Stages one ephemeral `.vale.ini` and style symlink tree for a batch.
 
@@ -258,15 +296,19 @@ def stage_vale_workspace(
     disabled_rules: Vale rule names disabled in the generated `.vale.ini`.
     glossary_terms: Optional extra glossary terms written to an ephemeral Vale
       vocabulary `accept.txt`.
-    vale_bin: Explicit `vale` binary path, or None to auto-discover via
+    vale_bin: Explicit Vale binary path, or None to auto-discover via
       `resolve_vale_binary`.
+    fallback_bin_names: Optional ordered executable names searched after
+      `'vale'` when `vale_bin` and `LINT_PROSE_VALE_BIN` are unset.
 
   Returns:
     A `ValeSession` when Vale and base styles are available, or a
     `models.ValeSkipReason` (`'binary_not_found'` or `'styles_not_found'`) when
     staging is skipped.
   """
-  resolved_bin = resolve_vale_binary(vale_bin)
+  resolved_bin = resolve_vale_binary(
+      vale_bin, fallback_names=fallback_bin_names
+  )
   if resolved_bin is None:
     yield 'binary_not_found'
     return

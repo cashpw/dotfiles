@@ -415,6 +415,7 @@ def mask_inline_structures(
 
   code_spans: list[models.CodeSpan] = []
   link_dests: list[models.LinkDestination] = []
+  masked_cols_by_line: dict[int, tuple[int, ...]] = {}
   for line_index, line_text in enumerate(uncommented_lines):
     if (zones[line_index] & models.NON_PROSE) or (
         (zones[line_index] & models.LineZone.TABLE)
@@ -448,9 +449,12 @@ def mask_inline_structures(
       link_dests.extend(
           _mask_inline_links(line_text, prose_chars, code_ranges, line_number)
       )
-      link_dests.extend(
-          mask_angle_and_bare_urls(line_text, prose_chars, line_number)
-      )
+      bare_dests = mask_angle_and_bare_urls(line_text, prose_chars, line_number)
+      if bare_dests:
+        link_dests.extend(bare_dests)
+        masked_cols_by_line[line_index] = tuple(
+            sorted(dest.col - 1 for dest in bare_dests)
+        )
     prose_lines[line_index] = ''.join(prose_chars)
 
   return models.InlineMaskedDocument(
@@ -459,6 +463,7 @@ def mask_inline_structures(
       zones=tuple(zones),
       code_spans=tuple(code_spans),
       link_dests=tuple(link_dests),
+      masked_token_cols_by_line=types.MappingProxyType(masked_cols_by_line),
   )
 
 
@@ -518,6 +523,7 @@ def mask_markdown_with_premasked(
       line_starts=source.line_starts,
       spans_by_line=index_spans_by_line(inlined.code_spans),
       syntax=syntax,
+      masked_token_cols_by_line=inlined.masked_token_cols_by_line,
   )
 
 

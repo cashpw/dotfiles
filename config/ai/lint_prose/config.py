@@ -431,6 +431,8 @@ def _parse_profile_config(
   """Parses one profile section into an immutable `ProfileConfig`."""
   density = _as_mapping(profile_data.get('backtick_density'))
   wall = _as_mapping(profile_data.get('bold_colon_wall'))
+  label_echo = _as_mapping(profile_data.get('bold_label_echo'))
+  nested_list = _as_mapping(profile_data.get('nested_list'))
   footnote = _as_mapping(profile_data.get('footnote_integrity'))
   details = _as_mapping(profile_data.get('details_layer'))
   cl_data = _as_mapping(profile_data.get('cl_hygiene'))
@@ -454,6 +456,13 @@ def _parse_profile_config(
           warn_min_list_items=_get_int(wall, 'warn_min_list_items', 4),
           warn_ratio=_get_float(wall, 'warn_ratio', 0.5),
           warn_whole_paragraph=_get_bool(wall, 'warn_whole_paragraph', True),
+      ),
+      bold_label_echo=models.BoldLabelEchoConfig(
+          enabled=_get_bool(label_echo, 'enabled', False),
+      ),
+      nested_list=models.NestedListConfig(
+          enabled=_get_bool(nested_list, 'enabled', False),
+          max_depth=max(1, _get_int(nested_list, 'max_depth', 2)),
       ),
       footnote_integrity=models.FootnoteIntegrityConfig(
           mode=_parse_footnote_mode(footnote),
@@ -639,6 +648,34 @@ def _parse_shortlink_config(
   )
 
 
+def _parse_vale_bin_names(raw: object) -> tuple[str, ...]:
+  """Parses and validates fallback Vale executable names from config JSON."""
+  if raw is None:
+    return ()
+  if not isinstance(raw, Sequence) or isinstance(raw, (str, bytes)):
+    raise ValueError(
+        f'Invalid vale_bin_names {raw!r}; expected a list of binary names.'
+    )
+  seen: dict[str, None] = {}
+  for item in raw:
+    if (
+        not isinstance(item, str)
+        or not item
+        or '/' in item
+        or '\\' in item
+        or os.sep in item
+        or item == '.'
+        or '..' in item
+        or any(ch.isspace() for ch in item)
+    ):
+      raise ValueError(
+          f'Invalid vale_bin_names entry {item!r}; expected a bare binary '
+          'name without path separators, "..", or whitespace.'
+      )
+    seen[item] = None
+  return tuple(seen)
+
+
 def extract_known_acronyms(
     raw_entries: Iterable[object],
 ) -> frozenset[str]:
@@ -770,6 +807,7 @@ def parse_config(
       base_dir=base_dir,
       overlay_dir=overlay_dir,
       known_acronyms=known_acronyms,
+      vale_bin_names=_parse_vale_bin_names(merged.get('vale_bin_names')),
   )
 
 
