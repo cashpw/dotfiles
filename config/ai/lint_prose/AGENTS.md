@@ -67,6 +67,10 @@ PYTHONPATH="$HOME/proj/dotfiles/config/ai" python3 -S -B -m unittest \
     disables Vale, Harper, host overlays, and host glossaries by default) and
     build executable stubs with POSIX `/bin/sh` via
     `test_support.make_exec_stub`.
+-   Treat `architecture_test.py` as the executable authority for module layers,
+    pure-core zero-I/O boundaries, `--safety-only` deferred imports, and test
+    hermeticity rules. Register every new production module in
+    `architecture_test.MODULE_LAYERS`.
 -   Run `./scripts/check.sh` to execute all `lint_prose/*_test.py` modules under
     `python3 -S -B` alongside `scripts/tests/lint_prose_test.py` and the
     secret-hook checks.

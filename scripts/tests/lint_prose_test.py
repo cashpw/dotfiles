@@ -119,7 +119,13 @@ class CliPackagingAndSymlinkTest(unittest.TestCase):
         shutil.copyfile(os.path.join(src_styles_dir, yml_name), blob_path)
         os.symlink(blob_path, os.path.join(farm_styles_dir, yml_name))
 
-      self.assertFalse(os.path.exists(os.path.join(farm_dir, 'core_test.py')))
+      self.assertTrue(
+          os.path.isfile(os.path.join(_LINT_PROSE_DIR, 'masking_test.py'))
+      )
+      self.assertEqual(
+          [name for name in os.listdir(farm_dir) if name.endswith('_test.py')],
+          [],
+      )
       self.assertFalse(
           os.path.exists(os.path.join(farm_dir, 'test_support.py'))
       )

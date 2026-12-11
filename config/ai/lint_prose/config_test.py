@@ -1,0 +1,1024 @@
+"""Pure-stdlib unit tests for config parsing, overlays, glossary, and binaries."""
+
+import json
+import os
+import tempfile
+import unittest
+from unittest import mock
+
+from . import config
+from . import engine
+from . import harper
+from . import lint_prose
+from . import mask_inline
+from . import models
+from . import test_support
+from . import vale
+
+
+def _rules(result: models.LintResult) -> list[str]:
+  return [finding.rule for finding in result.findings]
+
+
+def _by_rule(result: models.LintResult, rule: str) -> list[models.Finding]:
+  return [finding for finding in result.findings if finding.rule == rule]
+
+
+class ConfigParsingTest(unittest.TestCase):
+
+  def test_unknown_pattern_scope_raises_value_error(self):
+    # Unknown pattern scopes fail fast during config compilation.
+    base = test_support.load_base_data()
+    bad_overlay: dict[str, object] = {
+        'safety_patterns': [{
+            'rule': 'bad-scope',
+            'pattern': 'secret',
+            'scope': 'above_detail_TYPO',
+        }]
+    }
+    with self.assertRaisesRegex(ValueError, 'Unknown pattern scope'):
+      config.parse_config(base, bad_overlay)
+
+  def test_unknown_scope_inside_profile_overrides_raises_value_error(self):
+    base = test_support.load_base_data()
+    bad_overlay: dict[str, object] = {
+        'safety_patterns': [{
+            'rule': 'bad-override-scope',
+            'pattern': 'secret',
+            'profile_overrides': {'bug': {'scope': 'invalid_scope'}},
+        }]
+    }
+    with self.assertRaisesRegex(ValueError, 'Unknown pattern scope'):
+      config.parse_config(base, bad_overlay)
+
+  def test_unknown_profile_in_profile_overrides_raises_value_error(self):
+    base = test_support.load_base_data()
+    bad_overlay: dict[str, object] = {
+        'safety_patterns': [{
+            'rule': 'bad-profile',
+            'pattern': 'secret',
+            'profile_overrides': {'unknown-profile': {'scope': 'raw'}},
+        }]
+    }
+    with self.assertRaisesRegex(ValueError, 'Unknown profile'):
+      config.parse_config(base, bad_overlay)
+
+  def test_invalid_regex_raises_value_error(self):
+    base = test_support.load_base_data()
+    bad_overlay: dict[str, object] = {
+        'safety_patterns': [{'rule': 'broken-re', 'pattern': '[unclosed'}]
+    }
+    with self.assertRaisesRegex(ValueError, 'Invalid regex pattern'):
+      config.parse_config(base, bad_overlay)
+
+  def test_deep_merge_does_not_mutate_base_nested_lists(self):
+    # Nested dicts inside lists must be deep-copied.
+    base: dict[str, object] = {'items': [{'count': 1}]}
+    merged = config.deep_merge(base, {})
+    items = merged['items']
+    if not isinstance(items, list):
+      self.fail(f'Expected list for items, got {items!r}')
+    first = items[0]
+    if not isinstance(first, dict):
+      self.fail(f'Expected dict for first item, got {first!r}')
+    first['count'] = 999
+    self.assertEqual(base, {'items': [{'count': 1}]})
+
+  def test_parse_config_deduplicates_set_like_merged_lists(self):
+    overlay: dict[str, object] = {
+        'profiles': {
+            'bug': {'vale_disabled_rules': ['cashpw.Slop', 'cashpw.Slop']},
+            'cl-desc': {
+                'vale_disabled_rules': ['cashpw.Headings', 'cashpw.Slop'],
+                'cl_hygiene': {'banned_headers': ['What?', 'Summary']},
+            },
+        },
+        'vale_bin_names': ['alt-vale', 'alt-vale', 'vale-v3'],
+        'shortlink_collision_prefixes': ['docs/', 'docs'],
+        'shortlink_collision_profiles': ['bug', 'bug'],
+        'footer_ignore_prefixes': ['TRAILER:', 'TRAILER:'],
+        'required_final_footer_tags': ['TAG=ok', 'TAG=ok'],
+    }
+    compiled = test_support.compile_test_config(overlay)
+    cl_hygiene = compiled.profiles['cl-desc'].cl_hygiene
+    self.assertEqual(
+        compiled.profiles['bug'].vale_disabled_rules,
+        ('cashpw.Slop',),
+    )
+    self.assertEqual(
+        compiled.profiles['human-doc'].vale_disabled_rules,
+        (),
+    )
+    self.assertEqual(
+        compiled.profiles['cl-desc'].vale_disabled_rules,
+        ('cashpw.Headings', 'cashpw.Slop'),
+    )
+    self.assertEqual(compiled.vale_bin_names, ('alt-vale', 'vale-v3'))
+    self.assertEqual(cl_hygiene.footer_ignore_prefixes, ('TRAILER:',))
+    self.assertEqual(cl_hygiene.required_final_footer_tags, ('TAG=ok',))
+    self.assertIn('what?', cl_hygiene.banned_headers)
+    self.assertIn('summary', cl_hygiene.banned_headers)
+    shortlinks = compiled.shortlink_collisions
+    self.assertIsNotNone(shortlinks)
+    self.assertEqual(shortlinks.profiles, frozenset({'bug'}))
+
+  def test_vale_bin_names_and_new_structural_config_validation(self):
+    base = test_support.load_base_data()
+    compiled = test_support.base_config()
+    self.assertEqual(compiled.vale_bin_names, ())
+    self.assertTrue(compiled.profiles['human-doc'].nested_list.enabled)
+    self.assertEqual(compiled.profiles['human-doc'].nested_list.max_depth, 2)
+    self.assertFalse(compiled.profiles['bug'].nested_list.enabled)
+    self.assertFalse(compiled.profiles['cl-desc'].nested_list.enabled)
+    for profile_name in ('human-doc', 'bug', 'cl-desc'):
+      self.assertTrue(compiled.profiles[profile_name].bold_label_echo.enabled)
+
+    clamped = test_support.compile_test_config(
+        {'profiles': {'human-doc': {'nested_list': {'max_depth': 0}}}}
+    )
+    self.assertEqual(clamped.profiles['human-doc'].nested_list.max_depth, 1)
+
+    for bad_value in (
+        'alt-vale',
+        [''],
+        ['bin/vale'],
+        [r'bin\vale'],
+        ['..'],
+        ['../vale'],
+        ['.'],
+        ['my vale'],
+        ['vale\tbin'],
+        [123],
+    ):
+      with self.subTest(bad_value=bad_value):
+        with self.assertRaisesRegex(ValueError, 'vale_bin_names'):
+          config.parse_config(base, {'vale_bin_names': bad_value})
+
+    with self.assertRaisesRegex(ValueError, 'enabled'):
+      config.parse_config(
+          base,
+          {'profiles': {'human-doc': {'bold_label_echo': {'enabled': 'yes'}}}},
+      )
+    with self.assertRaisesRegex(ValueError, 'enabled'):
+      config.parse_config(
+          base,
+          {'profiles': {'human-doc': {'nested_list': {'enabled': 'true'}}}},
+      )
+
+  def test_profile_overrides_shares_regex_and_applies_per_profile_scopes(self):
+    compiled = test_support.synthetic_overlay_config()
+    spec_rules = [
+        rule
+        for rule in compiled.safety_patterns
+        if rule.rule == 'internal-spec-leak'
+    ]
+    self.assertEqual(len(spec_rules), 3)
+    self.assertIs(spec_rules[0].regex, spec_rules[1].regex)
+    self.assertIs(spec_rules[1].regex, spec_rules[2].regex)
+
+    by_profile = {next(iter(rule.profiles or ())): rule for rule in spec_rules}
+    self.assertEqual(by_profile['bug'].scope, models.PatternScope.ABOVE_DETAILS)
+    self.assertEqual(
+        by_profile['human-doc'].scope, models.PatternScope.NON_FOR_AGENTS
+    )
+    self.assertEqual(
+        by_profile['cl-desc'].scope, models.PatternScope.RAW_AND_URLS
+    )
+
+  def test_load_config_caches_by_mtime_and_invalidates_on_change(self):
+    with tempfile.TemporaryDirectory() as tmp_dir:
+      overlay_dir = os.path.join(tmp_dir, 'overlay')
+      os.makedirs(overlay_dir)
+      overlay_path = os.path.join(overlay_dir, 'overlay.json')
+      with open(overlay_path, 'w', encoding='utf-8') as file_obj:
+        json.dump({'required_final_footer_tags': ['TAG=v1']}, file_obj)
+
+      first = lint_prose.load_config(overlay_dir=overlay_dir)
+      second = lint_prose.load_config(overlay_dir=overlay_dir)
+      self.assertIs(first, second)
+      self.assertEqual(
+          first.profiles['cl-desc'].cl_hygiene.required_final_footer_tags,
+          ('TAG=v1',),
+      )
+
+      with open(overlay_path, 'w', encoding='utf-8') as file_obj:
+        json.dump(
+            {'required_final_footer_tags': ['TAG=v2', 'EXTRA=1']}, file_obj
+        )
+      third = lint_prose.load_config(overlay_dir=overlay_dir)
+      self.assertIsNot(first, third)
+      self.assertEqual(
+          third.profiles['cl-desc'].cl_hygiene.required_final_footer_tags,
+          ('TAG=v2', 'EXTRA=1'),
+      )
+
+  def test_explicit_overlay_dir_overrides_env_var(self):
+    with tempfile.TemporaryDirectory() as tmp_dir:
+      env_overlay = os.path.join(tmp_dir, 'env_overlay')
+      empty_overlay = os.path.join(tmp_dir, 'empty_overlay')
+      os.makedirs(env_overlay)
+      os.makedirs(empty_overlay)
+      with open(
+          os.path.join(env_overlay, 'overlay.json'), 'w', encoding='utf-8'
+      ) as file_obj:
+        json.dump({'required_final_footer_tags': ['TAG=env']}, file_obj)
+
+      with mock.patch.dict(os.environ, {'LINT_PROSE_OVERLAY_DIR': env_overlay}):
+        from_env = lint_prose.load_config()
+        self.assertEqual(
+            from_env.profiles['cl-desc'].cl_hygiene.required_final_footer_tags,
+            ('TAG=env',),
+        )
+        from_explicit = lint_prose.load_config(overlay_dir=empty_overlay)
+        self.assertEqual(
+            from_explicit.profiles[
+                'cl-desc'
+            ].cl_hygiene.required_final_footer_tags,
+            (),
+        )
+
+  def test_missing_overlay_env_var_raises_file_not_found(self):
+    with mock.patch.dict(
+        os.environ, {'LINT_PROSE_OVERLAY_DIR': '/nonexistent/overlay/dir'}
+    ):
+      with self.assertRaisesRegex(FileNotFoundError, 'LINT_PROSE_OVERLAY_DIR'):
+        config.resolve_overlay_dir()
+
+  def test_optional_profiles_empty_disables_and_non_sequence_raises(self):
+    base = test_support.load_base_data()
+    disabled_overlay: dict[str, object] = {
+        'safety_patterns': [{
+            'rule': 'disabled-rule',
+            'pattern': 'canary',
+            'profiles': [],
+        }]
+    }
+    compiled = config.parse_config(base, disabled_overlay)
+    disabled_rule = next(
+        rule
+        for rule in compiled.safety_patterns
+        if rule.rule == 'disabled-rule'
+    )
+    self.assertEqual(disabled_rule.profiles, frozenset())
+    res = test_support.lint_structural(
+        'canary text.\n', profile='human-doc', config=compiled
+    )
+    self.assertEqual(_by_rule(res, 'disabled-rule'), [])
+
+    bad_overlay: dict[str, object] = {
+        'safety_patterns': [{
+            'rule': 'bad-profiles',
+            'pattern': 'canary',
+            'profiles': 'bug',
+        }]
+    }
+    with self.assertRaisesRegex(ValueError, 'Invalid profiles'):
+      config.parse_config(base, bad_overlay)
+
+  def test_unknown_severity_raises_value_error(self):
+    base = test_support.load_base_data()
+    for bad_severity in ('eror', 'critical', 42):
+      with self.subTest(severity=bad_severity):
+        bad_overlay: dict[str, object] = {
+            'safety_patterns': [{
+                'rule': 'bad-sev',
+                'pattern': 'canary',
+                'severity': bad_severity,
+            }]
+        }
+        with self.assertRaisesRegex(ValueError, 'severity'):
+          config.parse_config(base, bad_overlay)
+
+  def test_malformed_pattern_entries_raise_value_error(self):
+    base = test_support.load_base_data()
+    bad_entries: tuple[object, ...] = (
+        '',
+        123,
+        {'regex': 'foo'},
+        {'pattern': ''},
+    )
+    for bad_entry in bad_entries:
+      with self.subTest(entry=bad_entry):
+        with self.assertRaisesRegex(ValueError, 'pattern|Pattern'):
+          config.parse_config(base, {'safety_patterns': [bad_entry]})
+        with self.assertRaisesRegex(ValueError, 'pattern|Pattern'):
+          config.parse_config(base, {'backticked_prose_patterns': [bad_entry]})
+
+  def test_require_markdown_tag_null_disables_and_non_string_raises(self):
+    base = test_support.load_base_data()
+    compiled_null = config.parse_config(
+        base,
+        {
+            'profiles': {
+                'cl-desc': {'cl_hygiene': {'require_markdown_tag': None}}
+            }
+        },
+    )
+    self.assertEqual(
+        compiled_null.profiles['cl-desc'].cl_hygiene.require_markdown_tag, ''
+    )
+    res = test_support.lint_structural(
+        'Fix parser\n\nSee `symbol` in body.\n',
+        profile='cl-desc',
+        config=compiled_null,
+    )
+    self.assertEqual(_by_rule(res, 'cl-hygiene'), [])
+
+    with self.assertRaisesRegex(ValueError, 'require_markdown_tag'):
+      config.parse_config(
+          base,
+          {
+              'profiles': {
+                  'cl-desc': {'cl_hygiene': {'require_markdown_tag': 7}}
+              }
+          },
+      )
+
+  def test_non_boolean_config_values_raise_value_error(self):
+    base = test_support.load_base_data()
+    with self.assertRaisesRegex(ValueError, 'Invalid boolean'):
+      config.parse_config(
+          base,
+          {
+              'profiles': {
+                  'human-doc': {'backtick_density': {'enabled': 'false'}}
+              }
+          },
+      )
+    with self.assertRaisesRegex(ValueError, 'Invalid boolean'):
+      config.parse_config(
+          base,
+          {
+              'safety_patterns': [{
+                  'rule': 'bad-bool',
+                  'pattern': 'canary',
+                  'ignorecase': 'false',
+              }]
+          },
+      )
+
+  def test_footnote_mode_enum_parsing_and_conflict_rejection(self):
+    base = test_support.load_base_data()
+    compiled = test_support.base_config()
+    self.assertEqual(
+        compiled.profiles['human-doc'].footnote_integrity.mode,
+        models.FootnoteMode.VALIDATE,
+    )
+    self.assertEqual(
+        compiled.profiles['bug'].footnote_integrity.mode,
+        models.FootnoteMode.BAN_ALL,
+    )
+    self.assertEqual(
+        compiled.profiles['cl-desc'].footnote_integrity.mode,
+        models.FootnoteMode.BAN_ALL,
+    )
+
+    override = config.parse_config(
+        base,
+        {'profiles': {'bug': {'footnote_integrity': {'mode': 'disabled'}}}},
+    )
+    self.assertEqual(
+        override.profiles['bug'].footnote_integrity.mode,
+        models.FootnoteMode.DISABLED,
+    )
+
+    with self.assertRaisesRegex(ValueError, 'conflicts with ban_all=True'):
+      config.parse_config(
+          base,
+          {
+              'profiles': {
+                  'human-doc': {
+                      'footnote_integrity': {'enabled': False, 'ban_all': True}
+                  }
+              }
+          },
+      )
+    with self.assertRaisesRegex(ValueError, 'Unknown footnote_integrity mode'):
+      config.parse_config(
+          base,
+          {
+              'profiles': {
+                  'human-doc': {'footnote_integrity': {'mode': 'bogus'}}
+              }
+          },
+      )
+
+  def test_invalid_json_overlay_raises_value_error(self):
+    with tempfile.TemporaryDirectory() as tmp_dir:
+      with open(
+          os.path.join(tmp_dir, 'overlay.json'), 'w', encoding='utf-8'
+      ) as file_obj:
+        file_obj.write('{not valid json')
+      with self.assertRaisesRegex(ValueError, 'Invalid JSON'):
+        lint_prose.load_config(overlay_dir=tmp_dir)
+
+  def test_unknown_profile_in_lint_text_raises_value_error(self):
+    with self.assertRaisesRegex(ValueError, 'Unknown profile'):
+      test_support.lint_structural('Clean.\n', profile='nonexistent')
+
+  def test_harper_config_defaults_and_overlay_merge(self):
+    compiled = test_support.base_config()
+    self.assertEqual(compiled.harper_dialect, 'American')
+    self.assertEqual(
+        compiled.harper_disabled_rules,
+        (
+            'UseTitleCase',
+            'UseEllipsisCharacter',
+            'Dashes',
+            'NumericRangeEnDash',
+        ),
+    )
+    self.assertEqual(compiled.harper_bin_names, ())
+    self.assertEqual(compiled.harper_mask_patterns, ())
+    for profile_name in models.SUPPORTED_PROFILES:
+      self.assertEqual(
+          compiled.profiles[profile_name].harper_disabled_rules, ()
+      )
+
+    overlay: dict[str, object] = {
+        'harper_dialect': 'British',
+        'harper_disabled_rules': ['UseTitleCase', 'OxfordComma'],
+        'harper_bin_names': ['alt-harper', 'alt-harper', 'harper-v3'],
+        'harper_mask_patterns': [
+            r'(?<![/\w.])short/[A-Za-z0-9._-]+',
+            {'pattern': r'\bref/\d+\b', 'ignorecase': True},
+        ],
+        'profiles': {
+            'notes': {
+                'harper_disabled_rules': ['LongSentences', 'longsentences']
+            }
+        },
+    }
+    merged = test_support.compile_test_config(overlay)
+    self.assertEqual(merged.harper_dialect, 'British')
+    self.assertEqual(
+        merged.harper_disabled_rules,
+        (
+            'UseTitleCase',
+            'UseEllipsisCharacter',
+            'Dashes',
+            'NumericRangeEnDash',
+            'OxfordComma',
+        ),
+    )
+    self.assertEqual(merged.harper_bin_names, ('alt-harper', 'harper-v3'))
+    self.assertEqual(len(merged.harper_mask_patterns), 2)
+    self.assertTrue(merged.harper_mask_patterns[0].search('See short/abc-1'))
+    self.assertTrue(merged.harper_mask_patterns[1].search('See REF/42'))
+    self.assertEqual(
+        merged.profiles['notes'].harper_disabled_rules, ('LongSentences',)
+    )
+
+  def test_harper_config_validation_rejects_invalid_fields(self):
+    base = test_support.load_base_data()
+    for bad_dialect in ('', '   ', '-American', 'en US', 123):
+      with self.subTest(bad_dialect=bad_dialect):
+        with self.assertRaisesRegex(ValueError, 'harper_dialect'):
+          config.parse_config(base, {'harper_dialect': bad_dialect})
+
+    for bad_rules in (
+        'UseTitleCase',
+        [''],
+        ['Use,Title'],
+        ['-UseTitleCase'],
+        ['Use Title'],
+        [42],
+    ):
+      with self.subTest(bad_rules=bad_rules):
+        with self.assertRaisesRegex(ValueError, 'harper_disabled_rules'):
+          config.parse_config(base, {'harper_disabled_rules': bad_rules})
+
+    for bad_bins in ('alt-harper', ['bin/harper'], ['..'], ['my harper'], [7]):
+      with self.subTest(bad_bins=bad_bins):
+        with self.assertRaisesRegex(ValueError, 'harper_bin_names'):
+          config.parse_config(base, {'harper_bin_names': bad_bins})
+
+    for bad_masks in ('short/', ['[unclosed'], [''], [123]):
+      with self.subTest(bad_masks=bad_masks):
+        with self.assertRaisesRegex(
+            ValueError, 'harper_mask_patterns|regex|Pattern|pattern'
+        ):
+          config.parse_config(base, {'harper_mask_patterns': bad_masks})
+
+
+class ProfileAndOverlayRegistrationTest(unittest.TestCase):
+
+  def test_all_base_profiles_compile_and_expose_expected_settings(self):
+    compiled = test_support.base_config()
+    self.assertEqual(frozenset(compiled.profiles), models.SUPPORTED_PROFILES)
+    non_tech = compiled.profiles['non-technical']
+    self.assertTrue(non_tech.backtick_density.enabled)
+    self.assertEqual(non_tech.backtick_density.min_words, 10)
+    self.assertEqual(non_tech.backtick_density.warn_per_100w, 0.5)
+    self.assertEqual(non_tech.backtick_density.error_per_100w, 1.0)
+    self.assertEqual(non_tech.backtick_density.max_per_sentence, 2)
+    self.assertTrue(non_tech.nested_list.enabled)
+    self.assertEqual(non_tech.nested_list.max_depth, 1)
+    self.assertIs(non_tech.footnote_integrity.mode, models.FootnoteMode.BAN_ALL)
+    self.assertTrue(non_tech.acronyms.enabled)
+
+    for profile in ('chat', 'review'):
+      with self.subTest(profile=profile):
+        cfg = compiled.profiles[profile]
+        self.assertFalse(cfg.backtick_density.enabled)
+        self.assertTrue(cfg.nested_list.enabled)
+        self.assertEqual(cfg.nested_list.max_depth, 1)
+        self.assertIs(cfg.footnote_integrity.mode, models.FootnoteMode.BAN_ALL)
+        self.assertEqual(cfg.vale_disabled_rules, ('cashpw.Headings',))
+        self.assertFalse(cfg.acronyms.enabled)
+
+    for profile in ('agent-spec', 'notes'):
+      with self.subTest(profile=profile):
+        cfg = compiled.profiles[profile]
+        self.assertFalse(cfg.backtick_density.enabled)
+        self.assertFalse(cfg.nested_list.enabled)
+        self.assertIs(cfg.footnote_integrity.mode, models.FootnoteMode.VALIDATE)
+        self.assertFalse(cfg.acronyms.enabled)
+    self.assertEqual(compiled.profiles['agent-spec'].vale_disabled_rules, ())
+    self.assertEqual(
+        compiled.profiles['notes'].vale_disabled_rules, ('cashpw.Headings',)
+    )
+
+  def test_exclude_profiles_applies_to_overlay_profiles_and_honors_overrides(
+      self,
+  ):
+    overlay_data: dict[str, object] = {
+        'profiles': {
+            'custom-docs': {
+                'nested_list': {'enabled': True, 'max_depth': 2},
+            }
+        },
+        'safety_patterns': [{
+            'rule': 'scoped-leak',
+            'pattern': 'INTERNAL_SPEC',
+            'scope': 'raw_and_urls',
+            'exclude_profiles': ['agent-spec', 'notes'],
+            'profile_overrides': {
+                'human-doc': {'scope': 'non_for_agents'},
+            },
+        }],
+    }
+    compiled = test_support.compile_test_config(overlay_data)
+    res = test_support.lint_structural(
+        'Returned `HTTP 503` at `P99` for `12%` of traffic.\n',
+        profile='custom-docs',
+        config=compiled,
+    )
+    flagged = [finding.match for finding in _by_rule(res, 'backticked-prose')]
+    self.assertEqual(flagged, ['HTTP 503', 'P99', '12%'])
+
+    for_agents_leak = '## For agents\n\nSee INTERNAL_SPEC.\n'
+    res_overridden = test_support.lint_structural(
+        for_agents_leak, profile='human-doc', config=compiled
+    )
+    self.assertNotIn('scoped-leak', _rules(res_overridden))
+
+    res_remaining = test_support.lint_structural(
+        for_agents_leak, profile='custom-docs', config=compiled
+    )
+    self.assertIn('scoped-leak', _rules(res_remaining))
+
+    for excluded in ('agent-spec', 'notes'):
+      with self.subTest(excluded_profile=excluded):
+        res_excluded = test_support.lint_structural(
+            for_agents_leak, profile=excluded, config=compiled
+        )
+        self.assertNotIn('scoped-leak', _rules(res_excluded))
+
+  def test_exclude_profiles_rejects_conflict_and_unknown_profile(self):
+    bad_overlay: dict[str, object] = {
+        'safety_patterns': [{
+            'rule': 'conflicting-profiles',
+            'pattern': 'secret',
+            'profiles': ['human-doc'],
+            'exclude_profiles': ['notes'],
+        }]
+    }
+    with self.assertRaisesRegex(
+        ValueError, 'both "profiles" and "exclude_profiles"'
+    ):
+      test_support.compile_test_config(bad_overlay)
+
+    bad_exclude: dict[str, object] = {
+        'backticked_prose_patterns': [{
+            'pattern': 'foo',
+            'exclude_profiles': ['no-such-profile'],
+        }]
+    }
+    with self.assertRaisesRegex(ValueError, 'Unknown profile'):
+      test_support.compile_test_config(bad_exclude)
+
+  def test_parse_config_profile_validation_and_omitted_bug_defaults(self):
+    invalid_cases: tuple[tuple[str, dict[str, object], str], ...] = (
+        ('empty_profiles', {'profiles': {}}, 'at least one profile'),
+        ('blank_profile_name', {'profiles': {'': {}}}, 'Invalid profile name'),
+        (
+            'padded_profile_name',
+            {'profiles': {' human-doc ': {}}},
+            'Invalid profile name',
+        ),
+        (
+            'non_mapping_profile',
+            {'profiles': {'human-doc': 'invalid'}},
+            'must be a mapping',
+        ),
+    )
+    for case_name, raw_data, pattern in invalid_cases:
+      with self.subTest(case=case_name):
+        with self.assertRaisesRegex(ValueError, pattern):
+          config.parse_config(raw_data)
+
+    no_bug_config = config.parse_config({
+        'profiles': {'custom': {}},
+        'dismissive_triage_patterns': [{
+            'pattern': r'\btrivial\b',
+            'message': 'Avoid dismissive phrasing.',
+        }],
+        'shortlink_collision_prefixes': ['docs'],
+    })
+    self.assertEqual(
+        no_bug_config.dismissive_triage_patterns[0].profiles, frozenset()
+    )
+    shortlinks = no_bug_config.shortlink_collisions
+    self.assertIsNotNone(shortlinks)
+    self.assertEqual(shortlinks.profiles, frozenset())
+
+  def test_dynamic_overlay_profile_compiles_and_lints_document(self):
+    overlay_data: dict[str, object] = {
+        'profiles': {
+            'custom-docs': {
+                'nested_list': {'enabled': True, 'max_depth': 2},
+                'footnote_integrity': {'enabled': True, 'ban_all': False},
+            }
+        },
+        'safety_patterns': [{
+            'rule': 'custom-secret',
+            'pattern': 'SECRET_TOKEN',
+            'scope': 'raw_and_urls',
+            'profiles': ['custom-docs'],
+        }],
+    }
+    compiled = test_support.compile_test_config(overlay_data)
+    self.assertIn('custom-docs', compiled.profiles)
+
+    masked_doc = mask_inline.mask_markdown(
+        'Contains SECRET_TOKEN here.\n', 'doc.md'
+    )
+    doc_findings = engine.lint_document(
+        masked_doc, compiled, profile='custom-docs'
+    )
+    self.assertEqual(
+        [finding.rule for finding in doc_findings], ['custom-secret']
+    )
+    with self.assertRaisesRegex(ValueError, "Unknown profile 'custom-docs'"):
+      engine.lint_document(
+          masked_doc, test_support.base_config(), profile='custom-docs'
+      )
+
+    res = test_support.lint_structural(
+        'Contains SECRET_TOKEN here.\n',
+        profile='custom-docs',
+        config=compiled,
+    )
+    self.assertFalse(res.ok)
+    self.assertEqual(_rules(res), ['custom-secret'])
+
+  def test_dynamic_overlay_profile_cli_accepts_registered_and_rejects_missing(
+      self,
+  ):
+    overlay_data: dict[str, object] = {
+        'profiles': {
+            'custom-docs': {
+                'nested_list': {'enabled': True, 'max_depth': 2},
+                'footnote_integrity': {'enabled': True, 'ban_all': False},
+            }
+        },
+    }
+    with tempfile.TemporaryDirectory() as tmp_dir:
+      overlay_dir = os.path.join(tmp_dir, 'overlay')
+      empty_dir = os.path.join(tmp_dir, 'empty')
+      os.makedirs(overlay_dir)
+      os.makedirs(empty_dir)
+      with open(
+          os.path.join(overlay_dir, 'overlay.json'), 'w', encoding='utf-8'
+      ) as overlay_file:
+        json.dump(overlay_data, overlay_file)
+      sample = os.path.join(tmp_dir, 'doc.md')
+      with open(sample, 'w', encoding='utf-8') as sample_file:
+        sample_file.write('Clean document.\n')
+
+      ok_outcome = test_support.run_cli([
+          '--profile=custom-docs',
+          '--no-vale',
+          '--no-harper',
+          f'--overlay={overlay_dir}',
+          sample,
+      ])
+      self.assertEqual(ok_outcome.returncode, 0, msg=ok_outcome.stderr)
+
+      missing_outcome = test_support.run_cli([
+          '--profile=custom-docs',
+          '--no-vale',
+          '--no-harper',
+          f'--overlay={empty_dir}',
+          sample,
+      ])
+      self.assertEqual(missing_outcome.returncode, 2)
+      self.assertIn('Unknown profile', missing_outcome.stderr)
+      self.assertIn('custom-docs', missing_outcome.stderr)
+
+
+class GlossaryAndDisableParsingTest(unittest.TestCase):
+
+  def test_disable_invalid_empty_raises_value_error(self):
+    for bad in (('',), (' , ',)):
+      with self.subTest(bad=bad):
+        with self.assertRaisesRegex(ValueError, '--disable'):
+          config.parse_disabled_rules(bad)
+
+  def test_load_glossary_terms_merges_files_inline_and_validates_paths(self):
+    with tempfile.TemporaryDirectory() as tmp_dir:
+      proj_file = os.path.join(tmp_dir, 'project.txt')
+      with open(proj_file, 'w', encoding='utf-8') as file_obj:
+        file_obj.write('# Project glossary\n\nLAP\n  MTR  \nLAP\n')
+      user_file = os.path.join(tmp_dir, 'user.txt')
+      with open(user_file, 'w', encoding='utf-8') as file_obj:
+        file_obj.write('Pathfinder\nLAP\n')
+
+      terms = config.load_glossary_terms(
+          (proj_file, 'CustomFoo, MTR, BarBaz'),
+          use_user_glossary=True,
+          user_glossary_path=user_file,
+      )
+      self.assertEqual(
+          terms, ('Pathfinder', 'LAP', 'MTR', 'CustomFoo', 'BarBaz')
+      )
+
+      for missing_path in (
+          os.path.join(tmp_dir, 'missing.txt'),
+          os.path.join(tmp_dir, 'missing.glossary'),
+          os.path.join(tmp_dir, 'sub', 'terms'),
+      ):
+        with self.subTest(missing_path=missing_path):
+          with self.assertRaisesRegex(
+              FileNotFoundError, 'Glossary file not found'
+          ):
+            config.load_glossary_terms((missing_path,), use_user_glossary=False)
+
+      with self.assertRaisesRegex(ValueError, 'Glossary path is a directory'):
+        config.load_glossary_terms((tmp_dir,), use_user_glossary=False)
+      for empty_arg in (('',), (' , ',)):
+        with self.subTest(empty_arg=empty_arg):
+          with self.assertRaisesRegex(ValueError, '--glossary'):
+            config.load_glossary_terms(empty_arg, use_user_glossary=False)
+
+  def test_load_glossary_terms_treats_bare_cwd_dirname_as_inline_term(self):
+    # Bare inline terms matching a CWD directory name stay inline terms,
+    # while explicit path-shaped directories still raise ValueError.
+    with tempfile.TemporaryDirectory() as tmp_dir:
+      os.makedirs(os.path.join(tmp_dir, 'maps'))
+      orig_cwd = os.getcwd()
+      os.chdir(tmp_dir)
+      try:
+        self.assertEqual(
+            config.load_glossary_terms(('maps',), use_user_glossary=False),
+            ('maps',),
+        )
+        with self.assertRaisesRegex(ValueError, 'Glossary path is a directory'):
+          config.load_glossary_terms(('./maps',), use_user_glossary=False)
+      finally:
+        os.chdir(orig_cwd)
+
+  def test_resolve_user_glossary_path_env_default_and_safety_only_skip(self):
+    with tempfile.TemporaryDirectory() as tmp_dir:
+      user_file = os.path.join(tmp_dir, 'user.txt')
+      with open(user_file, 'w', encoding='utf-8') as file_obj:
+        file_obj.write('Pathfinder\nLAP\n')
+
+      with mock.patch.dict(
+          os.environ, {'LINT_PROSE_GLOSSARY_PATH': user_file}, clear=False
+      ):
+        self.assertEqual(
+            config.resolve_user_glossary_path(None), os.path.realpath(user_file)
+        )
+        self.assertEqual(
+            config.load_glossary_terms(
+                (), use_user_glossary=False, user_glossary_path=user_file
+            ),
+            (),
+        )
+
+      with mock.patch.dict(
+          os.environ,
+          {'LINT_PROSE_GLOSSARY_PATH': os.path.join(tmp_dir, 'missing.txt')},
+          clear=False,
+      ):
+        with self.assertRaisesRegex(
+            FileNotFoundError, 'Glossary file not found'
+        ):
+          config.resolve_user_glossary_path(None)
+        # Profiles without acronyms and safety-only paths skip host glossary.
+        no_vale_res = lint_prose.lint_text(
+            'Update config\n\nBody.\n',
+            profile='cl-desc',
+            overlay_dir=tmp_dir,
+            use_vale=False,
+            use_harper=False,
+        )
+        self.assertTrue(no_vale_res.ok)
+        safety_res = lint_prose.lint_text(
+            'Clean line.\n',
+            overlay_dir=tmp_dir,
+            safety_only=True,
+            use_vale=True,
+        )
+        self.assertTrue(safety_res.ok)
+
+      with mock.patch.dict(
+          os.environ, {'LINT_PROSE_GLOSSARY_PATH': tmp_dir}, clear=False
+      ):
+        with self.assertRaisesRegex(ValueError, 'Glossary path is a directory'):
+          config.resolve_user_glossary_path(None)
+
+      fake_home = os.path.join(tmp_dir, 'home')
+      default_dir = os.path.join(fake_home, '.config', 'lint_prose')
+      os.makedirs(default_dir)
+      default_file = os.path.join(default_dir, 'glossary.txt')
+      with mock.patch.dict(
+          os.environ,
+          {'HOME': fake_home, 'LINT_PROSE_GLOSSARY_PATH': ''},
+          clear=False,
+      ):
+        self.assertIsNone(config.resolve_user_glossary_path(None))
+        # A directory at the default path is silently ignored.
+        os.makedirs(default_file)
+        self.assertIsNone(config.resolve_user_glossary_path(None))
+        os.rmdir(default_file)
+        with open(default_file, 'w', encoding='utf-8') as file_obj:
+          file_obj.write('DefaultTerm\n')
+        self.assertEqual(
+            config.resolve_user_glossary_path(None),
+            os.path.realpath(default_file),
+        )
+
+
+class BackendBinaryResolutionTest(unittest.TestCase):
+
+  def test_resolve_backend_binary_precedence_and_fallbacks(self):
+    with tempfile.TemporaryDirectory() as tmp_dir:
+      home_dir = os.path.join(tmp_dir, 'home')
+      local_bin = os.path.join(home_dir, '.local', 'bin')
+      path_dir = os.path.join(tmp_dir, 'path_bin')
+      os.makedirs(local_bin)
+      os.makedirs(path_dir)
+
+      explicit_bin = test_support.make_exec_stub(tmp_dir, 'explicit-tool')
+      env_bin = test_support.make_exec_stub(home_dir, 'env-tool')
+      fallback_path_bin = test_support.make_exec_stub(path_dir, 'alt-tool')
+      fallback_local_bin = test_support.make_exec_stub(local_bin, 'local-tool')
+      non_exec = os.path.join(tmp_dir, 'not-exec')
+      with open(non_exec, 'w', encoding='utf-8') as file_obj:
+        file_obj.write('not executable\n')
+
+      base_env = {'HOME': home_dir, 'PATH': path_dir}
+      with mock.patch.dict(os.environ, base_env, clear=True):
+        # 1. Explicit arg takes highest precedence and never falls back.
+        self.assertEqual(
+            config.resolve_backend_binary(
+                explicit_bin,
+                env_var='TEST_TOOL_BIN',
+                default_name='tool',
+                fallback_names=('alt-tool',),
+            ),
+            explicit_bin,
+        )
+        self.assertIsNone(
+            config.resolve_backend_binary(
+                non_exec,
+                env_var='TEST_TOOL_BIN',
+                default_name='tool',
+                fallback_names=('alt-tool',),
+            )
+        )
+
+        # 2. Env var expands ~ and never silently falls back when invalid.
+        os.environ['TEST_TOOL_BIN'] = ' ~/env-tool '
+        self.assertEqual(
+            config.resolve_backend_binary(
+                env_var='TEST_TOOL_BIN',
+                default_name='tool',
+                fallback_names=('alt-tool',),
+            ),
+            env_bin,
+        )
+        os.environ['TEST_TOOL_BIN'] = non_exec
+        self.assertIsNone(
+            config.resolve_backend_binary(
+                env_var='TEST_TOOL_BIN',
+                default_name='tool',
+                fallback_names=('alt-tool',),
+            )
+        )
+
+        # 3. Blank env var falls through to PATH and ~/.local/bin fallbacks.
+        os.environ['TEST_TOOL_BIN'] = '   '
+        self.assertEqual(
+            config.resolve_backend_binary(
+                env_var='TEST_TOOL_BIN',
+                default_name='tool',
+                fallback_names=('alt-tool', 'local-tool'),
+            ),
+            fallback_path_bin,
+        )
+        self.assertEqual(
+            config.resolve_backend_binary(
+                env_var='TEST_TOOL_BIN',
+                default_name='tool',
+                fallback_names=('missing', 'local-tool'),
+            ),
+            fallback_local_bin,
+        )
+
+        # 4. Per-name lookup: ~/.local/bin/<default> beats fallback on PATH,
+        #    and PATH/<default> beats ~/.local/bin/<default>.
+        local_tool = test_support.make_exec_stub(local_bin, 'tool')
+        self.assertEqual(
+            config.resolve_backend_binary(
+                env_var='TEST_TOOL_BIN',
+                default_name='tool',
+                fallback_names=('alt-tool',),
+            ),
+            local_tool,
+        )
+        path_tool = test_support.make_exec_stub(path_dir, 'tool')
+        self.assertEqual(
+            config.resolve_backend_binary(
+                env_var='TEST_TOOL_BIN',
+                default_name='tool',
+                fallback_names=('alt-tool',),
+            ),
+            path_tool,
+        )
+
+        # 5. Vale and Harper wrappers bind their own env vars and default names.
+        vale_path = test_support.make_exec_stub(path_dir, 'vale')
+        harper_path = test_support.make_exec_stub(local_bin, 'harper-cli')
+        self.assertEqual(vale.resolve_vale_binary(), vale_path)
+        self.assertEqual(harper.resolve_harper_binary(), harper_path)
+        os.environ['LINT_PROSE_VALE_BIN'] = ' ~/env-tool '
+        os.environ['LINT_PROSE_HARPER_BIN'] = ' ~/env-tool '
+        self.assertEqual(vale.resolve_vale_binary(), env_bin)
+        self.assertEqual(harper.resolve_harper_binary(), env_bin)
+
+  def test_describe_rejected_binary_override_formats_arg_and_env_errors(self):
+    with tempfile.TemporaryDirectory() as tmp_dir:
+      home_dir = os.path.join(tmp_dir, 'home')
+      os.makedirs(home_dir)
+      env_bin = test_support.make_exec_stub(home_dir, 'env-bin')
+      non_exec = os.path.join(tmp_dir, 'not-exec')
+      with open(non_exec, 'w', encoding='utf-8') as file_obj:
+        file_obj.write('not executable\n')
+
+      with mock.patch.dict(os.environ, {'HOME': home_dir}, clear=True):
+        self.assertEqual(
+            config.describe_rejected_binary_override(
+                non_exec, arg_name='tool_bin', env_var='TEST_TOOL_BIN'
+            ),
+            f'tool_bin={non_exec} is not an executable file',
+        )
+        self.assertEqual(
+            harper.describe_rejected_harper_override(non_exec),
+            f'harper_bin={non_exec} is not an executable file',
+        )
+        self.assertEqual(
+            harper.describe_rejected_harper_override(''),
+            "harper_bin='' is not an executable file",
+        )
+        self.assertEqual(
+            vale.describe_rejected_vale_override(''),
+            "vale_bin='' is not an executable file",
+        )
+
+        os.environ['LINT_PROSE_HARPER_BIN'] = ' ~/env-bin '
+        self.assertEqual(harper.describe_rejected_harper_override(), '')
+        self.assertEqual(
+            config.describe_rejected_binary_override(
+                env_bin, arg_name='tool_bin', env_var='TEST_TOOL_BIN'
+            ),
+            '',
+        )
+
+        os.environ['LINT_PROSE_HARPER_BIN'] = non_exec
+        self.assertEqual(
+            harper.describe_rejected_harper_override(),
+            f'LINT_PROSE_HARPER_BIN={non_exec} is not an executable file',
+        )
+        os.environ['LINT_PROSE_VALE_BIN'] = non_exec
+        self.assertEqual(
+            vale.describe_rejected_vale_override(),
+            f'LINT_PROSE_VALE_BIN={non_exec} is not an executable file',
+        )
+
+
+if __name__ == '__main__':
+  unittest.main()
