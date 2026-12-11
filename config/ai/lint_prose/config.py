@@ -611,8 +611,11 @@ def _parse_profile_config(
       vale_disabled_rules=_dedupe_strings(
           _as_sequence(profile_data.get('vale_disabled_rules'))
       ),
-      harper_disabled_rules=_parse_harper_disabled_rules(
+      harper_disabled_rules=_parse_rule_name_list(
           profile_data.get('harper_disabled_rules'), 'harper_disabled_rules'
+      ),
+      disabled_rules=_parse_rule_name_list(
+          profile_data.get('disabled_rules'), 'disabled_rules'
       ),
   )
 
@@ -830,10 +833,8 @@ def _parse_harper_dialect(raw: object) -> str:
   return dialect
 
 
-def _parse_harper_disabled_rules(
-    raw: object, field_name: str
-) -> tuple[str, ...]:
-  """Parses and validates Harper disabled rule names."""
+def _parse_rule_name_list(raw: object, field_name: str) -> tuple[str, ...]:
+  """Parses, validates, and case-insensitively deduplicates config rule IDs."""
   if raw is None:
     return ()
   if not isinstance(raw, Sequence) or isinstance(raw, (str, bytes)):
@@ -846,20 +847,19 @@ def _parse_harper_disabled_rules(
       raise ValueError(
           f'Invalid {field_name} entry {item!r}; expected a rule name string.'
       )
-    rule = item.strip()
     if (
-        not rule
-        or rule.startswith('-')
-        or ',' in rule
-        or any(ch.isspace() for ch in rule)
+        not item
+        or item.startswith('-')
+        or ',' in item
+        or any(ch.isspace() for ch in item)
     ):
       raise ValueError(
-          f'Invalid {field_name} entry {item!r}; expected a rule name without '
-          'whitespace, commas, or leading "-".'
+          f'Invalid {field_name} entry {item!r}; expected a non-empty rule '
+          'name without whitespace, commas, or leading "-".'
       )
-    lower = rule.lower()
+    lower = item.lower()
     if lower not in seen_lower:
-      seen_lower[lower] = rule
+      seen_lower[lower] = item
   return tuple(seen_lower.values())
 
 
@@ -964,6 +964,62 @@ def load_overlay_vocab_terms(overlay_dir: str | None) -> tuple[str, ...]:
   return tuple(seen)
 
 
+def _resolve_profile_inheritance(
+    raw_profiles: Mapping[models.ProfileName, models.JsonObject],
+) -> dict[models.ProfileName, models.JsonObject]:
+  """Resolves single-parent `"extends"` chains with cycle detection."""
+  resolved: dict[models.ProfileName, models.JsonObject] = {}
+  for start_name in raw_profiles:
+    if start_name in resolved:
+      continue
+    chain: list[models.ProfileName] = []
+    chain_index: dict[models.ProfileName, int] = {}
+    current: models.ProfileName | None = start_name
+    while current is not None and current not in resolved:
+      chain_index[current] = len(chain)
+      chain.append(current)
+      profile_data = raw_profiles[current]
+      if 'extends' not in profile_data:
+        current = None
+        break
+      raw_parent = profile_data['extends']
+      if (
+          not isinstance(raw_parent, str)
+          or not raw_parent
+          or raw_parent != raw_parent.strip()
+      ):
+        raise ValueError(
+            f'Profile {current!r} has invalid "extends" value '
+            f'{raw_parent!r}; expected a non-empty profile name string.'
+        )
+      if raw_parent not in raw_profiles:
+        expected = sorted(raw_profiles)
+        raise ValueError(
+            f'Profile {current!r} extends unknown profile '
+            f'{raw_parent!r}; expected one of {expected}.'
+        )
+      if raw_parent in chain_index:
+        cycle = ' -> '.join((*chain[chain_index[raw_parent] :], raw_parent))
+        raise ValueError(f'Profile inheritance cycle detected: {cycle}.')
+      current = raw_parent
+
+    for name in reversed(chain):
+      profile_data = raw_profiles[name]
+      if 'extends' not in profile_data:
+        resolved[name] = profile_data
+      else:
+        parent_name = str(profile_data['extends'])
+        child_without_extends = {
+            key: value
+            for key, value in profile_data.items()
+            if key != 'extends'
+        }
+        resolved[name] = deep_merge(
+            resolved[parent_name], child_without_extends
+        )
+  return resolved
+
+
 def parse_config(
     base_data: models.JsonObject,
     overlay_data: models.JsonObject | None = None,
@@ -987,8 +1043,9 @@ def parse_config(
     An immutable `CompiledConfig` with validated scopes and precompiled regexes.
 
   Raises:
-    ValueError: On unknown profile names, invalid `PatternScope` strings,
-      malformed `profile_overrides`, or invalid regex patterns.
+    ValueError: On unknown profile names, invalid `"extends"` references or
+      inheritance cycles, invalid `PatternScope` strings, malformed
+      `profile_overrides`, or invalid regex patterns.
   """
   merged: models.JsonObject = (
       deep_merge(base_data, overlay_data)
@@ -998,14 +1055,19 @@ def parse_config(
   raw_profiles = _as_mapping(merged.get('profiles'))
   if not raw_profiles:
     raise ValueError('Configuration must define at least one profile.')
-  profiles: dict[models.ProfileName, models.ProfileConfig] = {}
+  validated_raw_profiles: dict[models.ProfileName, models.JsonObject] = {}
   for raw_key, raw_profile_data in raw_profiles.items():
     profile_name = str(raw_key)
     if not profile_name or profile_name != profile_name.strip():
       raise ValueError(f'Invalid profile name {raw_key!r}.')
     if not isinstance(raw_profile_data, Mapping):
       raise ValueError(f'Profile {profile_name!r} config must be a mapping.')
-    profiles[profile_name] = _parse_profile_config(merged, raw_profile_data)
+    validated_raw_profiles[profile_name] = raw_profile_data
+  resolved_profiles = _resolve_profile_inheritance(validated_raw_profiles)
+  profiles: dict[models.ProfileName, models.ProfileConfig] = {
+      profile_name: _parse_profile_config(merged, profile_data)
+      for profile_name, profile_data in resolved_profiles.items()
+  }
   valid_profiles = frozenset(profiles)
   dismissive_defaults = (
       frozenset({'bug'}) if 'bug' in valid_profiles else frozenset()
@@ -1044,7 +1106,7 @@ def parse_config(
           merged.get('vale_bin_names'), 'vale_bin_names'
       ),
       harper_dialect=_parse_harper_dialect(merged.get('harper_dialect')),
-      harper_disabled_rules=_parse_harper_disabled_rules(
+      harper_disabled_rules=_parse_rule_name_list(
           merged.get('harper_disabled_rules'), 'harper_disabled_rules'
       ),
       harper_bin_names=_parse_bin_names(

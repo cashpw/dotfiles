@@ -11,6 +11,7 @@ from unittest import mock
 from . import config
 from . import engine
 from . import lint_prose
+from . import mask_inline
 from . import test_support
 from . import vale
 
@@ -94,6 +95,123 @@ class EngineOrchestrationTest(unittest.TestCase):
         ['ai-citation-leak'],
         msg=test_support.format_findings(result.findings),
     )
+
+  def test_profile_disabled_rules_suppresses_overridable_but_never_safety(self):
+    compiled = test_support.compile_test_config({
+        'profiles': {
+            'human-doc': {
+                'disabled_rules': [
+                    'EM-DASH',
+                    'typography',
+                    'nested-bullet-depth',
+                    'ai-citation-leak',
+                ]
+            }
+        }
+    })
+    text = (
+        'Line \u2014 dash with curly \u201cquote\u201d, `HTTP 403`, and'
+        ' oaicite:123 leak.\n\n'
+        '- Level one\n'
+        '  - Level two\n'
+        '    - Level three\n'
+    )
+    result = test_support.lint_structural(
+        text, profile='human-doc', config=compiled
+    )
+    self.assertFalse(result.ok)
+    self.assertEqual(
+        [finding.rule for finding in result.findings],
+        ['backticked-prose', 'ai-citation-leak'],
+        msg=test_support.format_findings(result.findings),
+    )
+
+    # Direct `lint_document` callers also honor profile `disabled_rules`.
+    doc = mask_inline.mask_markdown(text, 'doc.md')
+    doc_findings = engine.lint_document(doc, compiled, profile='human-doc')
+    self.assertCountEqual(
+        [finding.rule for finding in doc_findings],
+        ['backticked-prose', 'ai-citation-leak'],
+        msg=test_support.format_findings(doc_findings),
+    )
+
+    # Combining profile `disabled_rules` with CLI `--disable` merges both while
+    # still preserving `non_overridable=True` safety rules.
+    combined = test_support.lint_structural(
+        text,
+        profile='human-doc',
+        config=compiled,
+        disabled_rules=('backticked-prose',),
+    )
+    self.assertFalse(combined.ok)
+    self.assertEqual(
+        [finding.rule for finding in combined.findings],
+        ['ai-citation-leak'],
+        msg=test_support.format_findings(combined.findings),
+    )
+
+  def test_profile_disabled_rules_forwards_vale_and_harper_rules(self):
+    compiled = test_support.compile_test_config({
+        'profiles': {
+            'human-doc': {
+                'disabled_rules': [
+                    'em-dash',
+                    'cashpw.Slop',
+                    'harper.LongSentences',
+                ]
+            }
+        }
+    })
+    with tempfile.TemporaryDirectory() as tmp_dir:
+      fake_vale = test_support.make_exec_stub(tmp_dir, 'vale')
+      fake_harper = test_support.make_exec_stub(
+          tmp_dir, 'harper-cli', body='#!/bin/sh\nprintf "[]"\n'
+      )
+      captured_ini: list[str] = []
+      captured_harper_cmds: list[list[str]] = []
+
+      def fake_run(cmd, **_kwargs):
+        if cmd[0] == fake_vale:
+          config_arg = next(arg for arg in cmd if arg.startswith('--config='))
+          with open(config_arg.split('=', 1)[1], encoding='utf-8') as ini_file:
+            captured_ini.append(ini_file.read())
+          return subprocess.CompletedProcess(
+              args=cmd, returncode=0, stdout='{}', stderr=''
+          )
+        captured_harper_cmds.append(list(cmd))
+        return subprocess.CompletedProcess(
+            args=cmd, returncode=0, stdout='[]', stderr=''
+        )
+
+      with mock.patch.object(
+          subprocess, 'run', autospec=True, side_effect=fake_run
+      ):
+        result = lint_prose.lint_text(
+            'Clean line \u2014 with dash.\n',
+            profile='human-doc',
+            config=compiled,
+            use_vale=True,
+            use_harper=True,
+            use_user_glossary=False,
+            vale_bin=fake_vale,
+            harper_bin=fake_harper,
+        )
+
+    self.assertTrue(
+        result.ok, msg=test_support.format_findings(result.findings)
+    )
+    self.assertEqual(result.findings, ())
+    self.assertEqual(result.backends, ('structural', 'vale', 'harper'))
+    self.assertEqual(len(captured_ini), 1)
+    self.assertIn('cashpw.Slop = NO', captured_ini[0])
+    self.assertNotIn('harper.LongSentences = NO', captured_ini[0])
+    self.assertNotIn('em-dash = NO', captured_ini[0])
+    self.assertEqual(len(captured_harper_cmds), 1)
+    harper_cmd = captured_harper_cmds[0]
+    ignore_val = harper_cmd[harper_cmd.index('--ignore') + 1]
+    self.assertIn('LongSentences', ignore_val.split(','))
+    self.assertNotIn('cashpw.Slop', ignore_val)
+    self.assertNotIn('em-dash', ignore_val)
 
   def test_baseline_gates_overridable_and_never_masks_safety(self):
     two_dashes = 'First — dash.\nSecond — dash.\n'

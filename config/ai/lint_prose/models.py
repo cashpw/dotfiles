@@ -519,7 +519,24 @@ class AcronymsConfig:
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class ProfileConfig:
-  """Compiled per-profile structural, Vale, and Harper rule configuration."""
+  """Compiled per-profile structural, Vale, and Harper rule configuration.
+
+  Attributes:
+    backtick_density: Body-prose inline code density thresholds.
+    bold_colon_wall: Bold-lead bullet wall and bold paragraph thresholds.
+    bold_label_echo: Bold-colon list label subject-echo settings.
+    nested_list: Nested bullet and ordered list depth thresholds.
+    footnote_integrity: Footnote validation or banning policy.
+    details_layer: `<details>` spacing and above-fold backtick settings.
+    cl_hygiene: CL description structural and footer settings.
+    acronyms: Unexpanded-acronym and reverse-definition settings.
+    vale_disabled_rules: Vale rule IDs disabled in `.vale.ini` for this profile.
+    harper_disabled_rules: Harper rule names disabled via `--ignore` for this
+      profile.
+    disabled_rules: Overridable rule IDs suppressed for this profile (never
+      suppresses `non_overridable=True` safety rules; dotted Vale and `harper.`
+      entries are also forwarded to Vale and Harper).
+  """
 
   backtick_density: BacktickDensityConfig = BacktickDensityConfig()
   bold_colon_wall: BoldColonWallConfig = BoldColonWallConfig()
@@ -531,6 +548,7 @@ class ProfileConfig:
   acronyms: AcronymsConfig = AcronymsConfig()
   vale_disabled_rules: tuple[str, ...] = ()
   harper_disabled_rules: tuple[str, ...] = ()
+  disabled_rules: tuple[str, ...] = ()
 
 
 @dataclasses.dataclass(frozen=True, slots=True)

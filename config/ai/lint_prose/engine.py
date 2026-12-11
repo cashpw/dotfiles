@@ -226,7 +226,7 @@ def _run_structural(
               doc, spans, cl_cfg.required_final_footer_tags
           )
       )
-    return filter_suppressed(findings, doc)
+    return _finalize_structural_findings(findings, doc, profile_config)
 
   # Deferred to keep `--safety-only` cold-start latency under 10 ms.
   from . import rules_prose  # pylint: disable=g-import-not-at-top
@@ -298,7 +298,7 @@ def _run_structural(
             require_footers=require_footers,
         )
     )
-  return filter_suppressed(findings, doc)
+  return _finalize_structural_findings(findings, doc, profile_config)
 
 
 def lint_document(
@@ -339,10 +339,23 @@ def lint_document(
   )
 
 
+def _merge_disabled_rules(
+    *rule_lists: Sequence[str],
+) -> tuple[str, ...]:
+  """Merges rule ID sequences with case-insensitive deduplication."""
+  seen_lower: dict[str, str] = {}
+  for rules in rule_lists:
+    for rule in rules:
+      lower = rule.lower()
+      if lower not in seen_lower:
+        seen_lower[lower] = rule
+  return tuple(seen_lower.values())
+
+
 def _filter_disabled_rules(
     findings: Sequence[models.Finding],
     disabled_lower: frozenset[str],
-) -> Sequence[models.Finding]:
+) -> tuple[models.Finding, ...]:
   """Drops overridable findings matching any rule ID in `disabled_lower`."""
   if not disabled_lower:
     return tuple(findings)
@@ -350,6 +363,21 @@ def _filter_disabled_rules(
       finding
       for finding in findings
       if finding.non_overridable or finding.rule.lower() not in disabled_lower
+  )
+
+
+def _finalize_structural_findings(
+    findings: Sequence[models.Finding],
+    doc: models.MaskedDocument,
+    profile_config: models.ProfileConfig,
+) -> tuple[models.Finding, ...]:
+  """Applies inline suppressions and per-profile disabled rules to findings."""
+  suppressed = filter_suppressed(findings, doc)
+  if not profile_config.disabled_rules:
+    return suppressed
+  return _filter_disabled_rules(
+      suppressed,
+      frozenset(rule.lower() for rule in profile_config.disabled_rules),
   )
 
 
@@ -685,7 +713,6 @@ def _lint_sources(
   ):
     raise ValueError('--baseline must be a non-negative integer.')
   parsed_disabled = config_loader.parse_disabled_rules(options.disabled_rules)
-  disabled_lower = frozenset(rule.lower() for rule in parsed_disabled)
   needs_vale = options.use_vale and not options.safety_only
   needs_harper = options.use_harper and not options.safety_only
   compiled, base_dir, resolved_overlay = _resolve_lint_config(
@@ -698,6 +725,10 @@ def _lint_sources(
       options.profile, compiled.profiles
   )
   profile_config = compiled.profiles[validated_profile]
+  effective_disabled = _merge_disabled_rules(
+      profile_config.disabled_rules, parsed_disabled
+  )
+  disabled_lower = frozenset(rule.lower() for rule in effective_disabled)
   needs_glossary = (
       needs_vale
       or needs_harper
@@ -746,17 +777,14 @@ def _lint_sources(
     prepared_docs.append((doc, cl_spans))
 
   if needs_vale:
-    vale_disabled = list(profile_config.vale_disabled_rules)
-    seen_vale = {rule.lower() for rule in vale_disabled}
-    for rule in parsed_disabled:
-      lower_rule = rule.lower()
-      if (
-          '.' in rule
-          and not lower_rule.startswith('harper.')
-          and lower_rule not in seen_vale
-      ):
-        vale_disabled.append(rule)
-        seen_vale.add(lower_rule)
+    vale_disabled = _merge_disabled_rules(
+        profile_config.vale_disabled_rules,
+        tuple(
+            rule
+            for rule in effective_disabled
+            if '.' in rule and not rule.lower().startswith('harper.')
+        ),
+    )
     vale_findings, vale_ran, skip_diagnostic, skip_detail = _run_vale_batch(
         prepared_docs,
         base_dir=base_dir,
@@ -781,7 +809,7 @@ def _lint_sources(
         *profile_config.harper_disabled_rules,
         *(
             rule
-            for rule in parsed_disabled
+            for rule in effective_disabled
             if rule.lower().startswith('harper.')
         ),
     )

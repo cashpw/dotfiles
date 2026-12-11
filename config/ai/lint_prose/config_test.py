@@ -727,6 +727,221 @@ class ProfileAndOverlayRegistrationTest(unittest.TestCase):
       self.assertIn('Unknown profile', missing_outcome.stderr)
       self.assertIn('custom-docs', missing_outcome.stderr)
 
+  def test_profile_extends_single_and_multi_hop_inheritance_without_mutation(
+      self,
+  ):
+    raw_config: dict[str, object] = {
+        'profiles': {
+            # Declared before its parent to verify order-independent resolution.
+            'grandchild': {
+                'extends': 'child',
+                'nested_list': {'max_depth': 1},
+                'disabled_rules': ['EM-DASH', 'typography'],
+                'vale_disabled_rules': ['cashpw.Slop'],
+            },
+            'child': {
+                'extends': 'root',
+                'backtick_density': {'min_words': 15},
+                'disabled_rules': ['em-dash'],
+                'harper_disabled_rules': ['LongSentences'],
+            },
+            'root': {
+                'backtick_density': {
+                    'enabled': True,
+                    'min_words': 20,
+                    'warn_per_100w': 1.5,
+                },
+                'nested_list': {'enabled': True, 'max_depth': 3},
+                'footnote_integrity': {'enabled': True, 'ban_all': False},
+                'vale_disabled_rules': ['cashpw.Headings'],
+                'harper_disabled_rules': ['OxfordComma'],
+            },
+        }
+    }
+    snapshot = json.loads(json.dumps(raw_config))
+    compiled = config.parse_config(raw_config)
+
+    # Source input dicts must not be mutated during resolution.
+    self.assertEqual(raw_config, snapshot)
+
+    root = compiled.profiles['root']
+    child = compiled.profiles['child']
+    grandchild = compiled.profiles['grandchild']
+
+    self.assertEqual(root.backtick_density.min_words, 20)
+    self.assertEqual(root.nested_list.max_depth, 3)
+    self.assertEqual(root.disabled_rules, ())
+    self.assertEqual(root.vale_disabled_rules, ('cashpw.Headings',))
+    self.assertEqual(root.harper_disabled_rules, ('OxfordComma',))
+
+    self.assertTrue(child.backtick_density.enabled)
+    self.assertEqual(child.backtick_density.min_words, 15)
+    self.assertEqual(child.backtick_density.warn_per_100w, 1.5)
+    self.assertTrue(child.nested_list.enabled)
+    self.assertEqual(child.nested_list.max_depth, 3)
+    self.assertEqual(child.disabled_rules, ('em-dash',))
+    self.assertEqual(
+        child.harper_disabled_rules, ('OxfordComma', 'LongSentences')
+    )
+
+    self.assertTrue(grandchild.backtick_density.enabled)
+    self.assertEqual(grandchild.backtick_density.min_words, 15)
+    self.assertTrue(grandchild.nested_list.enabled)
+    self.assertEqual(grandchild.nested_list.max_depth, 1)
+    self.assertIs(
+        grandchild.footnote_integrity.mode, models.FootnoteMode.VALIDATE
+    )
+    self.assertEqual(grandchild.disabled_rules, ('em-dash', 'typography'))
+    self.assertEqual(
+        grandchild.vale_disabled_rules, ('cashpw.Headings', 'cashpw.Slop')
+    )
+    self.assertEqual(
+        grandchild.harper_disabled_rules, ('OxfordComma', 'LongSentences')
+    )
+
+  def test_profile_extends_overlay_extending_and_overriding_base_profiles(self):
+    overlay: dict[str, object] = {
+        'profiles': {
+            'human-doc': {'vale_disabled_rules': ['work.Extra']},
+            'team-doc': {'extends': 'human-doc'},
+            'team-doc-tight': {
+                'extends': 'team-doc',
+                'nested_list': {'max_depth': 1},
+                'disabled_rules': ['typography'],
+            },
+            'notes': {'extends': 'human-doc'},
+        }
+    }
+    compiled = test_support.compile_test_config(overlay)
+
+    self.assertEqual(
+        compiled.profiles['team-doc'], compiled.profiles['human-doc']
+    )
+    self.assertEqual(
+        compiled.profiles['team-doc'].vale_disabled_rules, ('work.Extra',)
+    )
+    self.assertEqual(
+        compiled.profiles['team-doc-tight'].nested_list.max_depth, 1
+    )
+    self.assertTrue(
+        compiled.profiles['team-doc-tight'].backtick_density.enabled
+    )
+    self.assertEqual(
+        compiled.profiles['team-doc-tight'].disabled_rules, ('typography',)
+    )
+    # Base profile `notes` keeps its own keys overriding inherited `human-doc`
+    # while inheriting `human-doc`'s merged `vale_disabled_rules`.
+    self.assertFalse(compiled.profiles['notes'].backtick_density.enabled)
+    self.assertEqual(
+        compiled.profiles['notes'].vale_disabled_rules,
+        ('work.Extra', 'cashpw.Headings'),
+    )
+
+  def test_profile_extends_rejects_invalid_values_unknown_parent_and_cycles(
+      self,
+  ):
+    base = test_support.load_base_data()
+    for bad_extends in (
+        None,
+        '',
+        '   ',
+        ' human-doc ',
+        123,
+        True,
+        ['human-doc'],
+        {},
+    ):
+      with self.subTest(bad_extends=bad_extends):
+        with self.assertRaisesRegex(ValueError, 'invalid "extends"'):
+          config.parse_config(
+              base, {'profiles': {'custom': {'extends': bad_extends}}}
+          )
+
+    with self.assertRaisesRegex(
+        ValueError, "Profile 'custom' extends unknown profile 'missing'"
+    ):
+      config.parse_config(
+          base, {'profiles': {'custom': {'extends': 'missing'}}}
+      )
+
+    cycle_cases: tuple[tuple[str, dict[str, object], str], ...] = (
+        (
+            'self_cycle',
+            {'profiles': {'alpha': {'extends': 'alpha'}}},
+            'cycle detected: alpha -> alpha',
+        ),
+        (
+            'two_hop_cycle',
+            {
+                'profiles': {
+                    'alpha': {'extends': 'beta'},
+                    'beta': {'extends': 'alpha'},
+                }
+            },
+            'cycle detected: alpha -> beta -> alpha',
+        ),
+        (
+            'multi_hop_cycle_with_tail',
+            {
+                'profiles': {
+                    'entry': {'extends': 'alpha'},
+                    'alpha': {'extends': 'beta'},
+                    'beta': {'extends': 'gamma'},
+                    'gamma': {'extends': 'alpha'},
+                }
+            },
+            'cycle detected: alpha -> beta -> gamma -> alpha',
+        ),
+    )
+    for case_name, raw_data, expected_pattern in cycle_cases:
+      with self.subTest(case=case_name):
+        with self.assertRaisesRegex(ValueError, expected_pattern):
+          config.parse_config(raw_data)
+
+  def test_profile_disabled_rules_parsing_dedup_and_validation(self):
+    base_compiled = test_support.base_config()
+    for profile_name in models.SUPPORTED_PROFILES:
+      self.assertEqual(base_compiled.profiles[profile_name].disabled_rules, ())
+
+    compiled = test_support.compile_test_config({
+        'profiles': {
+            'human-doc': {
+                'disabled_rules': [
+                    'em-dash',
+                    'EM-DASH',
+                    'cashpw.Slop',
+                    'cashpw.slop',
+                    'harper.LongSentences',
+                    'typography',
+                ]
+            }
+        }
+    })
+    self.assertEqual(
+        compiled.profiles['human-doc'].disabled_rules,
+        ('em-dash', 'cashpw.Slop', 'harper.LongSentences', 'typography'),
+    )
+
+    base = test_support.load_base_data()
+    for bad_rules in (
+        'em-dash',
+        123,
+        [''],
+        ['   '],
+        [' em-dash '],
+        ['em dash'],
+        ['em\tdash'],
+        ['em-dash,typography'],
+        ['-em-dash'],
+        [42],
+        [None],
+    ):
+      with self.subTest(bad_rules=bad_rules):
+        with self.assertRaisesRegex(ValueError, 'disabled_rules'):
+          config.parse_config(
+              base, {'profiles': {'human-doc': {'disabled_rules': bad_rules}}}
+          )
+
 
 class GlossaryAndDisableParsingTest(unittest.TestCase):
 
