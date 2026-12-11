@@ -22,4 +22,5 @@ This repository is public. The rule is **no corporate secrets**, not a blanket b
 ## Subdirectory guides
 
 -   When editing Doom Emacs literate configs, Lisp libraries, or blog publishing tooling, read [config/doom/AGENTS.md](config/doom/AGENTS.md).
+-   When editing the prose linter (`config/ai/lint_prose/`), read [config/ai/lint_prose/AGENTS.md](config/ai/lint_prose/AGENTS.md).
 -   When editing `systemd --user` timers or services, read [config/systemd/AGENTS.md](config/systemd/AGENTS.md).

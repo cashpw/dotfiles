@@ -84,7 +84,19 @@ echo "=== 6. Secret-hook test suite ==="
 bash "$DOTFILES_DIR/scripts/tests/check_secrets_test.sh"
 
 echo "=== 7. Python test suite ==="
-PYTHONPATH="$DOTFILES_DIR/config/ai" python3 -B -m unittest lint_prose.core_test
+shopt -s nullglob
+lint_prose_test_files=("$DOTFILES_DIR"/config/ai/lint_prose/*_test.py)
+shopt -u nullglob
+if [ "${#lint_prose_test_files[@]}" -eq 0 ]; then
+  echo "Expected at least one *_test.py module in config/ai/lint_prose" >&2
+  exit 1
+fi
+lint_prose_test_modules=()
+for test_file in "${lint_prose_test_files[@]}"; do
+  test_base="${test_file##*/}"
+  lint_prose_test_modules+=("lint_prose.${test_base%.py}")
+done
+PYTHONPATH="$DOTFILES_DIR/config/ai" python3 -S -B -m unittest "${lint_prose_test_modules[@]}"
 python3 -B -m unittest discover -s "$DOTFILES_DIR/scripts/tests" -p '*_test.py'
 
 echo "All checks passed."

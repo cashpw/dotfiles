@@ -20,6 +20,8 @@ if _AI_CONFIG_DIR not in sys.path:
 
 from lint_prose import harper  # pylint: disable=g-import-not-at-top
 from lint_prose import lint_prose  # pylint: disable=g-import-not-at-top
+from lint_prose import test_support  # pylint: disable=g-import-not-at-top
+from lint_prose import vale  # pylint: disable=g-import-not-at-top
 
 
 def _rules(result: lint_prose.LintResult) -> list[str]:
@@ -85,18 +87,47 @@ class CliPackagingAndSymlinkTest(unittest.TestCase):
     with tempfile.TemporaryDirectory() as tmp_dir:
       blobs_dir = os.path.join(tmp_dir, 'blobs')
       farm_dir = os.path.join(tmp_dir, 'runfiles', 'lint_prose')
+      farm_styles_dir = os.path.join(farm_dir, 'vale_styles', 'cashpw')
+      empty_overlay = os.path.join(tmp_dir, 'empty_overlay')
       os.makedirs(blobs_dir)
-      os.makedirs(farm_dir)
+      os.makedirs(farm_styles_dir)
+      os.makedirs(empty_overlay)
 
-      for idx, filename in enumerate(sorted(os.listdir(_LINT_PROSE_DIR))):
+      blob_idx = 0
+      for filename in sorted(os.listdir(_LINT_PROSE_DIR)):
         src_path = os.path.join(_LINT_PROSE_DIR, filename)
         if not os.path.isfile(src_path):
           continue
+        if filename.endswith('_test.py') or filename == 'test_support.py':
+          continue
         if not (filename.endswith('.py') or filename == 'profiles.json'):
           continue
-        blob_path = os.path.join(blobs_dir, f'sha256_blob_{idx:02d}')
+        blob_path = os.path.join(blobs_dir, f'sha256_blob_{blob_idx:02d}')
+        blob_idx += 1
         shutil.copyfile(src_path, blob_path)
         os.symlink(blob_path, os.path.join(farm_dir, filename))
+
+      src_styles_dir = os.path.join(
+          _DOTFILES_ROOT, 'config', 'vale', 'styles', 'cashpw'
+      )
+      expected_ymls = sorted(
+          name for name in os.listdir(src_styles_dir) if name.endswith('.yml')
+      )
+      for yml_name in expected_ymls:
+        blob_path = os.path.join(blobs_dir, f'sha256_blob_{blob_idx:02d}')
+        blob_idx += 1
+        shutil.copyfile(os.path.join(src_styles_dir, yml_name), blob_path)
+        os.symlink(blob_path, os.path.join(farm_styles_dir, yml_name))
+
+      self.assertFalse(os.path.exists(os.path.join(farm_dir, 'core_test.py')))
+      self.assertFalse(
+          os.path.exists(os.path.join(farm_dir, 'test_support.py'))
+      )
+      self.assertEqual(
+          vale.resolve_base_styles_dir(farm_dir),
+          os.path.realpath(farm_styles_dir),
+      )
+      self.assertEqual(sorted(os.listdir(farm_styles_dir)), expected_ymls)
 
       farm_cli = os.path.join(farm_dir, 'lint_prose.py')
       proc = subprocess.run(
@@ -107,6 +138,7 @@ class CliPackagingAndSymlinkTest(unittest.TestCase):
               farm_cli,
               '--no-vale',
               '--no-harper',
+              f'--overlay={empty_overlay}',
               '--format=json',
               '-',
           ],
@@ -119,6 +151,20 @@ class CliPackagingAndSymlinkTest(unittest.TestCase):
       payload = json.loads(proc.stdout)
       self.assertEqual(payload['counts']['warnings'], 1)
       self.assertEqual(payload['findings'][0]['rule'], 'backticked-prose')
+
+      err_proc = subprocess.run(
+          [
+              sys.executable,
+              '-S',
+              '-B',
+              farm_cli,
+              '--unknown-flag',
+          ],
+          text=True,
+          capture_output=True,
+          check=False,
+      )
+      self.assertEqual(err_proc.returncode, 2)
 
   def test_cli_main_exit_codes_0_1_and_strict(self):
     with tempfile.TemporaryDirectory() as tmp_dir:
@@ -611,91 +657,8 @@ class HostValeCanaryTest(unittest.TestCase):
     self.assertNotIn('cashpw.Headings', _rules(cl_res))
 
   def test_generic_golden_corpus_live_vale_precision_and_recall(self):
-    testdata_dir = os.path.join(_LINT_PROSE_DIR, 'testdata')
-    with open(
-        os.path.join(testdata_dir, 'manifest.json'), encoding='utf-8'
-    ) as manifest_file:
-      manifest = json.load(manifest_file)
-
-    with tempfile.TemporaryDirectory() as empty_dir:
-      for case in manifest['cases']:
-        case_id = case['id']
-        with self.subTest(case=case_id):
-          with open(
-              os.path.join(testdata_dir, case['file']), encoding='utf-8'
-          ) as fixture_file:
-            text = fixture_file.read()
-          result = lint_prose.lint_text(
-              text,
-              filename=case['file'],
-              profile=case.get('profile', 'human-doc'),
-              syntax=case.get('syntax', 'auto'),
-              strict=bool(case.get('strict', False)),
-              style_as_info=bool(case.get('style_as_info', False)),
-              glossary=tuple(case.get('glossary', ())),
-              overlay_dir=empty_dir,
-              use_vale=True,
-              use_harper=False,
-              use_user_glossary=False,
-          )
-          self.assertIn('vale', result.backends)
-          if 'expect_ok_vale' in case:
-            self.assertEqual(
-                result.ok,
-                case['expect_ok_vale'],
-                msg=f'{case_id}: {result.findings!r}',
-            )
-          vale_findings = tuple(
-              finding
-              for finding in result.findings
-              if finding.backend == 'vale'
-          )
-          for req in case.get('vale_must_flag', ()):
-            rule = req['rule']
-            match_sub = req.get('match_contains', '')
-            req_line = req.get('line')
-            req_sev = req.get('severity')
-            matched = any(
-                finding.rule == rule
-                and (not match_sub or match_sub in finding.match)
-                and (req_line is None or finding.line == req_line)
-                and (req_sev is None or finding.severity == req_sev)
-                for finding in vale_findings
-            )
-            self.assertTrue(
-                matched,
-                msg=(
-                    f'{case_id}: missing expected Vale finding {req!r}; '
-                    f'got {vale_findings!r}'
-                ),
-            )
-          forbidden = set(case.get('vale_must_not_flag', ()))
-          if '*' in forbidden:
-            self.assertEqual(
-                vale_findings,
-                (),
-                msg=(
-                    f'{case_id}: expected zero Vale findings, got'
-                    f' {vale_findings!r}'
-                ),
-            )
-          else:
-            for finding in vale_findings:
-              self.assertNotIn(
-                  finding.rule,
-                  forbidden,
-                  msg=f'{case_id}: forbidden Vale rule {finding!r}',
-              )
-          forbidden_lines = set(case.get('vale_must_not_flag_lines', ()))
-          for finding in vale_findings:
-            self.assertNotIn(
-                finding.line,
-                forbidden_lines,
-                msg=(
-                    f'{case_id}: unexpected Vale finding on masked line'
-                    f' {finding!r}'
-                ),
-            )
+    manifest_path = os.path.join(_LINT_PROSE_DIR, 'testdata', 'manifest.json')
+    test_support.run_corpus_manifest(self, manifest_path, backend_mode='vale')
 
 
 @unittest.skipUnless(
@@ -919,6 +882,185 @@ class HostHarperCanaryTest(unittest.TestCase):
       nh_payload = json.loads(no_harper_proc.stdout)
       self.assertEqual(nh_payload['backends'], ['structural'])
       self.assertEqual(nh_payload['findings'], [])
+
+
+class TestSupportHarnessTest(unittest.TestCase):
+
+  def test_base_and_overlay_configs_are_hermetic_and_deep_copied(self):
+    first = test_support.load_base_data()
+    first['version'] = 'mutated'
+    self.assertEqual(test_support.load_base_data()['version'], '1')
+    self.assertIsNone(test_support.base_config().overlay_dir)
+    synth_cfg = test_support.synthetic_overlay_config()
+    self.assertEqual(
+        synth_cfg.profiles['cl-desc'].cl_hygiene.required_final_footer_tags,
+        ('TAG=ok',),
+    )
+
+  def test_lint_structural_defaults_and_mutual_exclusion(self):
+    result = test_support.lint_structural('Clean prose sentence.\n')
+    self.assertEqual(result.backends, ('structural',))
+    self.assertTrue(result.ok)
+
+    with self.assertRaisesRegex(ValueError, 'at most one'):
+      test_support.lint_structural(
+          'Text.\n',
+          config=test_support.base_config(),
+          overlay=test_support.synthetic_overlay_data(),
+      )
+    with self.assertRaisesRegex(ValueError, 'at most one'):
+      test_support.lint_structural(
+          'Text.\n',
+          overlay=test_support.synthetic_overlay_data(),
+          overlay_dir='/tmp',
+      )
+
+    overlay_res = test_support.lint_structural(
+        'See `staging` now.\n',
+        overlay=test_support.synthetic_overlay_data(),
+    )
+    self.assertEqual(
+        [finding.rule for finding in overlay_res.findings],
+        ['backticked-prose'],
+    )
+    self.assertIn(
+        'WARNING [backticked-prose]',
+        test_support.format_findings(overlay_res.findings),
+    )
+    self.assertEqual(test_support.format_findings(()), '<no findings>')
+
+  def test_make_exec_stub_and_run_cli_env_isolation(self):
+    with tempfile.TemporaryDirectory() as tmp_dir:
+      stub = test_support.make_exec_stub(tmp_dir, 'stub-tool')
+      self.assertTrue(bool(os.stat(stub).st_mode & stat.S_IXUSR))
+      overlay_dir = os.path.join(tmp_dir, 'overlay')
+      os.makedirs(overlay_dir)
+      with open(
+          os.path.join(overlay_dir, 'overlay.json'), 'w', encoding='utf-8'
+      ) as overlay_file:
+        json.dump({'required_final_footer_tags': ['TAG=host']}, overlay_file)
+      glossary_path = os.path.join(tmp_dir, 'glossary.txt')
+      with open(glossary_path, 'w', encoding='utf-8') as glossary_file:
+        glossary_file.write('ZXQ\n')
+
+      with mock.patch.dict(
+          os.environ,
+          {
+              'LINT_PROSE_OVERLAY_DIR': overlay_dir,
+              'LINT_PROSE_GLOSSARY_PATH': glossary_path,
+          },
+          clear=False,
+      ):
+        outcome = test_support.run_cli(
+            [
+                '--no-vale',
+                '--no-harper',
+                '--profile=cl-desc',
+                '--format=json',
+                '-',
+            ],
+            stdin_text='Add helper\n\nSummary text.\n',
+        )
+        self.assertEqual(outcome.returncode, 0, msg=outcome.stderr)
+        payload = outcome.json()
+        self.assertTrue(payload['ok'])
+        self.assertEqual(payload['findings'], [])
+
+        # Stripping LINT_PROSE_GLOSSARY_PATH prevents host glossary suppression.
+        glossary_outcome = test_support.run_cli(
+            [
+                '--no-vale',
+                '--no-harper',
+                '--profile=human-doc',
+                '--format=json',
+                '-',
+            ],
+            stdin_text='Measure ZXQ latency.\n',
+        )
+        self.assertEqual(glossary_outcome.returncode, 0)
+        self.assertEqual(
+            [f['rule'] for f in glossary_outcome.json()['findings']],
+            ['unexpanded-acronym'],
+        )
+
+        # Respect explicit --overlay even when isolate_env=True.
+        explicit = test_support.run_cli(
+            [
+                f'--overlay={overlay_dir}',
+                '--no-vale',
+                '--no-harper',
+                '--profile=cl-desc',
+                '--format=json',
+                '-',
+            ],
+            stdin_text='Add helper\n\nBody.\n',
+        )
+        self.assertEqual(explicit.returncode, 1)
+        self.assertEqual(
+            explicit.json()['findings'][0]['rule'], 'cl-required-footer'
+        )
+
+  def test_harper_lint_offsets_ambiguity_and_occurrence(self):
+    projected = 'First line.\nSecond teh word and teh again.\n'
+    first = test_support.harper_lint(
+        projected, 'First', rule='Custom', suggestions=('1st',)
+    )
+    self.assertEqual(first['line'], 1)
+    self.assertEqual(first['column'], 1)
+    self.assertEqual(first['span'], {'char_start': 0, 'char_end': 5})
+    self.assertEqual(first['suggestions'], ['1st'])
+
+    with self.assertRaisesRegex(ValueError, 'appears multiple times'):
+      test_support.harper_lint(projected, 'teh')
+    with self.assertRaisesRegex(ValueError, 'non-empty'):
+      test_support.harper_lint(projected, '')
+    with self.assertRaises(ValueError):
+      test_support.harper_lint(projected, 'missing')
+
+    second_teh = test_support.harper_lint(projected, 'teh', occurrence=1)
+    self.assertEqual(second_teh['line'], 2)
+    self.assertEqual(second_teh['column'], 21)
+    self.assertEqual(
+        projected[
+            second_teh['span']['char_start'] : second_teh['span']['char_end']
+        ],
+        'teh',
+    )
+
+  def test_run_corpus_manifest_rejects_blank_and_out_of_bounds_lines(self):
+    with tempfile.TemporaryDirectory() as tmp_dir:
+      fixture = os.path.join(tmp_dir, 'doc.md')
+      with open(fixture, 'w', encoding='utf-8') as fixture_file:
+        fixture_file.write('Line one.\n\nLine three.\n')
+      manifest = os.path.join(tmp_dir, 'manifest.json')
+      for bad_lines, expected_msg in (
+          ([2], 'points to blank line 2'),
+          ([99], '99 not less than or equal to 3'),
+      ):
+        with open(manifest, 'w', encoding='utf-8') as manifest_file:
+          json.dump(
+              {
+                  'version': '1',
+                  'cases': [{
+                      'id': 'bad_case',
+                      'file': 'doc.md',
+                      'must_not_flag_lines': bad_lines,
+                  }],
+              },
+              manifest_file,
+          )
+
+        class _ProbeCase(unittest.TestCase):
+
+          def runTest(self):
+            test_support.run_corpus_manifest(
+                self, manifest, backend_mode='structural'
+            )
+
+        probe_result = unittest.TestResult()
+        _ProbeCase().run(probe_result)
+        self.assertEqual(len(probe_result.failures), 1)
+        self.assertIn(expected_msg, probe_result.failures[0][1])
 
 
 if __name__ == '__main__':
