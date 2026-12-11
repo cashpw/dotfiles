@@ -1,6 +1,6 @@
 """Pure block-level Markdown parsers, zone scanners, and shared structure."""
 
-from collections.abc import Iterator, Sequence, Set
+from collections.abc import Iterator, Sequence
 import re
 from typing import Literal, TypeAlias
 
@@ -32,11 +32,6 @@ FOOTER_TAG_RE = re.compile(r'^[A-Z][A-Z0-9_]*=.*$')
 
 # Shared Org-mode and commit-message structure regexes.
 ORG_HEADING_RE = re.compile(r'^(\*+)[ \t]+(.+?)[ \t]*$')
-ORG_TODO_PREFIX_PATTERN = (
-    r'(?:TODO|DONE|NEXT|WAITING|HOLD|CANCELLED|SOMEDAY|PROJ|STRT|KILL|'
-    r'LOOP|IDEA)[ \t]+'
-)
-ORG_PRIORITY_PREFIX_PATTERN = r'\[#[A-Z]\][ \t]+'
 ORG_UNORDERED_ITEM_RE = re.compile(
     r'^(?:([ \t]*)([-+])|([ \t]+)(\*))[ \t]+(.*)$'
 )
@@ -495,15 +490,74 @@ def advance_top_metadata_state(
   return ('done', False)
 
 
+def mark_list_items(
+    uncommented_lines: Sequence[str],
+    zones: list[models.LineZone],
+    *,
+    item_re: re.Pattern[str],
+    extra_boundary_res: Sequence[re.Pattern[str]] = (),
+    stop_on_blockquote: bool = False,
+) -> None:
+  """Marks `LineZone.LIST_ITEM` on list items and their continuation lines.
+
+  Args:
+    uncommented_lines: Stage 2 uncommented lines.
+    zones: Mutable per-line `LineZone` list updated in place.
+    item_re: Regex matching a list item start line in the active syntax.
+    extra_boundary_res: Regexes for non-list block boundaries (for example, HTML
+      block tags, footnote definitions, link definitions, or Org keywords).
+    stop_on_blockquote: When True, treats lines starting with `>` as list
+      boundaries (Markdown blockquotes).
+  """
+  skip_mask = models.NON_PROSE | models.LineZone.TABLE | models.LineZone.HEADING
+  hard_reset_mask = (
+      models.LineZone.HEADING
+      | models.LineZone.HORIZONTAL_RULE
+      | models.LineZone.SETEXT_UNDERLINE
+      | models.LineZone.FRONTMATTER
+      | models.LineZone.NOEXPORT
+  )
+  in_list_item = False
+  in_loose_list = False
+  for line_index, line in enumerate(uncommented_lines):
+    zone = zones[line_index]
+    if zone & skip_mask:
+      in_list_item = False
+      if zone & hard_reset_mask:
+        in_loose_list = False
+      continue
+    if not line.strip():
+      in_list_item = False
+      continue
+    if (stop_on_blockquote and line.lstrip().startswith('>')) or any(
+        pattern.match(line) for pattern in extra_boundary_res
+    ):
+      in_list_item = False
+      in_loose_list = False
+      continue
+    if item_re.match(line):
+      zones[line_index] |= models.LineZone.LIST_ITEM
+      in_list_item = True
+      in_loose_list = True
+      continue
+    if in_list_item or (in_loose_list and line.startswith((' ', '\t'))):
+      zones[line_index] |= models.LineZone.LIST_ITEM
+      in_list_item = True
+      continue
+    in_list_item = False
+    in_loose_list = False
+
+
 def mark_section_and_details_zones(
     uncommented_lines: Sequence[str],
     prose_lines: Sequence[str],
     base_zones: Sequence[models.LineZone],
-) -> tuple[models.LineZone, ...]:
-  """Marks `APPENDIX`, `FOR_AGENTS`, `TOP_METADATA`, and `DETAILS` zones."""
+) -> tuple[tuple[models.LineZone, ...], tuple[models.Heading, ...]]:
+  """Marks section, `DETAILS`, `HEADING`, and `LIST_ITEM` zones and headings."""
   # Scan `<details>` tags strictly against code-masked `prose_lines` so literal
   # inline mentions like `` `<details>` `` never open a `DETAILS` zone.
   zones = list(base_zones)
+  headings: list[models.Heading] = []
   in_appendix = False
   in_for_agents = False
   seen_h1 = False
@@ -529,10 +583,22 @@ def mark_section_and_details_zones(
       zones[line_index] |= models.LineZone.DETAILS
     details_depth = max(0, details_depth + opens - closes)
 
-    heading_level, title = _extract_heading(
-        uncommented_lines, zones, line_index
-    )
+    if zones[line_index] & (models.NON_PROSE | models.LineZone.TABLE):
+      heading_level, title = (0, '')
+    else:
+      heading_level, title = _extract_heading(
+          uncommented_lines, zones, line_index
+      )
     if heading_level > 0:
+      zones[line_index] |= models.LineZone.HEADING
+      headings.append(
+          models.Heading(
+              line=line_index + 1,
+              level=heading_level,
+              text=title,
+              raw=uncommented_lines[line_index],
+          )
+      )
       normalized = HEADING_NUM_PREFIX_RE.sub('', title).lower()
       if heading_level == 1:
         in_appendix = False
@@ -564,148 +630,11 @@ def mark_section_and_details_zones(
     if in_for_agents:
       zones[line_index] |= models.LineZone.FOR_AGENTS
 
-  return tuple(zones)
-
-
-def iter_prose_paragraphs(
-    doc: models.MaskedDocument,
-    *,
-    skip_zones: models.LineZone,
-    eligible_lines: Set[int] | None = None,
-) -> Iterator[tuple[int, ...]]:
-  """Yields contiguous eligible prose line-index tuples for each paragraph.
-
-  Args:
-    doc: Masked document to segment into paragraphs.
-    skip_zones: Bitmask of `LineZone` flags that break or exclude lines.
-    eligible_lines: Optional set of allowed 0-based line indices, or None to
-      treat all non-skipped, non-boundary lines as eligible.
-
-  Yields:
-    Tuples of 0-based line indices forming each prose paragraph.
-  """
-  is_org = doc.syntax == 'org'
-  current: list[int] = []
-  for line_index, line in enumerate(doc.uncommented_lines):
-    is_boundary = (
-        not line.strip()
-        or bool(doc.zones[line_index] & skip_zones)
-        or (eligible_lines is not None and line_index not in eligible_lines)
-        or (
-            not is_org
-            and (
-                bool(HTML_BLOCK_TAG_RE.match(line))
-                or bool(LINK_DEF_RE.match(line))
-            )
-        )
-    )
-    if is_boundary:
-      if current:
-        yield tuple(current)
-        current = []
-      continue
-    if is_org and ORG_HEADING_RE.match(line):
-      if current:
-        yield tuple(current)
-        current = []
-      yield (line_index,)
-      continue
-    block_start = starts_org_block(line) if is_org else starts_block(line)
-    if current and block_start:
-      yield tuple(current)
-      current = []
-    current.append(line_index)
-  if current:
-    yield tuple(current)
-
-
-def locate_cl_trailers_and_footers(
-    source_lines: Sequence[str],
-    ignore_prefixes: Sequence[str],
-    *,
-    zones: Sequence[models.LineZone] | None = None,
-    syntax: models.DocSyntax = 'markdown',
-) -> models.ClFooterSpans:
-  """Locates ignored comment/trailer blocks and trailing `KEY=value` tags.
-
-  Args:
-    source_lines: Raw document lines.
-    ignore_prefixes: Leading trailer prefixes (and their indented continuations)
-      to exclude from body and footer scanning.
-    zones: Optional per-line `LineZone` flags aligned with `source_lines`. When
-      `syntax == 'commit'` and `zones` is provided, lines marked
-      `LineZone.FRONTMATTER` are reused as ignored indices; when None, a
-      fence-aware scan of `source_lines` is performed instead.
-    syntax: Active document syntax. Commit comments (`JJ:`, single-`#`) and
-      scissor blocks are only ignored when `syntax == 'commit'`.
-
-  Returns:
-    `ClFooterSpans` containing ignored line indices, trailing footer indices,
-    and stripped footer values.
-  """
-  line_count = len(source_lines)
-  ignored: set[int] = set()
-  if syntax == 'commit':
-    if zones is not None:
-      if len(zones) != line_count:
-        raise ValueError(
-            f'zones length ({len(zones)}) must match source_lines length '
-            f'({line_count}).'
-        )
-      ignored.update(
-          line_index
-          for line_index, zone in enumerate(zones)
-          if zone & models.LineZone.FRONTMATTER
-      )
-    else:
-      ignored.update(commit_comment_indices(source_lines))
-
-  if ignore_prefixes:
-    prefixes = tuple(ignore_prefixes)
-    line_index = 0
-    while line_index < line_count:
-      if line_index in ignored or not source_lines[
-          line_index
-      ].lstrip().startswith(prefixes):
-        line_index += 1
-        continue
-      ignored.add(line_index)
-      line_index += 1
-      while line_index < line_count:
-        if line_index in ignored:
-          break
-        next_line = source_lines[line_index]
-        is_cont = next_line.startswith(
-            (' ', '\t')
-        ) or next_line.lstrip().startswith(prefixes)
-        if (
-            not next_line.strip()
-            or FOOTER_TAG_RE.match(next_line.strip())
-            or not is_cont
-        ):
-          break
-        ignored.add(line_index)
-        line_index += 1
-
-  line_index = line_count - 1
-  while line_index >= 0 and (
-      not source_lines[line_index].strip() or line_index in ignored
-  ):
-    line_index -= 1
-
-  footers: set[int] = set()
-  while line_index >= 0:
-    if line_index in ignored:
-      line_index -= 1
-      continue
-    stripped = source_lines[line_index].strip()
-    if not stripped or not FOOTER_TAG_RE.match(stripped):
-      break
-    footers.add(line_index)
-    line_index -= 1
-
-  return models.ClFooterSpans(
-      ignored_indices=frozenset(ignored),
-      footer_indices=frozenset(footers),
-      footer_values=frozenset(source_lines[idx].strip() for idx in footers),
+  mark_list_items(
+      uncommented_lines,
+      zones,
+      item_re=LIST_ANY_ITEM_RE,
+      extra_boundary_res=(HTML_BLOCK_TAG_RE, FOOTNOTE_DEF_RE, LINK_DEF_RE),
+      stop_on_blockquote=True,
   )
+  return (tuple(zones), tuple(headings))

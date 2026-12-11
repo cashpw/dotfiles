@@ -7,7 +7,10 @@ import textwrap
 import unittest
 
 from . import lint_prose
+from . import mask_org
 from . import models
+from . import prose_ir
+from . import rules_prose
 from . import test_support
 
 
@@ -157,6 +160,18 @@ class TypographyAndEmDashTest(unittest.TestCase):
     math_errs = _by_rule(result, 'typography')
     self.assertEqual(
         [(finding.line, finding.match) for finding in math_errs], [(3, '$$')]
+    )
+
+  def test_typography_flags_decorative_emoji_on_setext_heading(self):
+    doc = '\U0001F680 Launch Plan\n===========\n\nClean body prose.\n'
+    result = test_support.lint_structural(doc)
+    self.assertEqual(
+        [
+            (f.line, f.col, f.rule, f.severity, f.match)
+            for f in _by_rule(result, 'typography')
+        ],
+        [(1, 1, 'typography', 'warning', '\U0001F680')],
+        msg=test_support.format_findings(result.findings),
     )
 
 
@@ -960,6 +975,106 @@ class ProseStatsTest(unittest.TestCase):
     self.assertEqual(soft_stats.errors, 0)
     self.assertEqual(soft_stats.warnings, 0)
     self.assertEqual(soft_stats.info, 2)
+
+
+class ProseIrTest(unittest.TestCase):
+
+  def test_iter_body_paragraphs_excludes_headings_lists_tables_and_blockquotes(
+      self,
+  ):
+    md_text = (
+        '# Top Heading\n\n'
+        'Setext Heading\n'
+        '--------------\n\n'
+        '- Bullet item\n'
+        '  wrapped bullet line.\n\n'
+        '  Loose indented bullet paragraph.\n\n'
+        '> Quoted blockquote line.\n\n'
+        '| Col | Val |\n'
+        '| --- | --- |\n'
+        '| a   | b   |\n\n'
+        'First body line\n'
+        'wraps onto second line.\n\n'
+        'Second body paragraph.\n'
+    )
+    md_doc = lint_prose.mask_markdown(md_text)
+    self.assertEqual(
+        list(prose_ir.iter_body_paragraphs(md_doc)),
+        [(16, 17), (19,)],
+    )
+
+    org_text = (
+        '#+TITLE: Design Doc\n'
+        '#+DESCRIPTION: Short description\n\n'
+        '* Section Heading\n\n'
+        '- Org bullet\n'
+        '  wrapped Org bullet line.\n\n'
+        'First Org body line\n'
+        'wraps cleanly.\n\n'
+        'Second Org body paragraph.\n'
+    )
+    org_doc = mask_org.mask_org(org_text, filename='doc.org')
+    self.assertEqual(
+        list(prose_ir.iter_body_paragraphs(org_doc)),
+        [(8, 9), (11,)],
+    )
+
+  def test_iter_sentences_attaches_inline_code_spans_including_leading_spans(
+      self,
+  ):
+    text = (
+        'Runs in `O(log n)` with minimal overhead (e.g. v2.3.1). '
+        '`CacheManager` evicts\n'
+        'entries after `TTL` expires.\n'
+    )
+    doc = lint_prose.mask_markdown(text)
+    paragraphs = list(prose_ir.iter_body_paragraphs(doc))
+    self.assertEqual(paragraphs, [(0, 1)])
+    sentences = list(prose_ir.iter_sentences(doc, paragraphs[0]))
+    self.assertEqual(len(sentences), 2)
+
+    first, second = sentences
+    self.assertEqual((first.line, first.col), (1, 1))
+    self.assertEqual([span.content for span in first.code_spans], ['O(log n)'])
+    self.assertIn('minimal overhead', first.prose_text)
+    self.assertEqual(first.word_count, 11)
+
+    self.assertEqual(
+        (second.line, second.col), (1, text.index('`CacheManager`') + 1)
+    )
+    self.assertEqual(
+        [span.content for span in second.code_spans], ['CacheManager', 'TTL']
+    )
+    self.assertEqual(second.word_count, 6)
+
+  def test_compute_doc_prose_metrics_excludes_headings_and_lists_from_sentences(
+      self,
+  ):
+    doc = lint_prose.mask_markdown(
+        '# Title\n\n'
+        '- Short bullet.\n\n'
+        'First sentence has five words. '
+        'Second sentence has six prose words.\n'
+    )
+    metrics = prose_ir.compute_doc_prose_metrics(doc)
+    self.assertEqual(metrics.sentence_word_counts, (5, 6))
+
+  def test_whole_paragraph_bold_ignores_headings_lists_and_blockquotes(self):
+    md_doc = lint_prose.mask_markdown(
+        '## **Bold ATX heading here**\n\n'
+        '**Bold Setext heading here**\n'
+        '============================\n\n'
+        '- **Bold bullet item here**\n'
+        '  **Bold wrapped continuation here**\n\n'
+        '> **Bold blockquote paragraph here**\n\n'
+        '**Actual bold body paragraph here.**\n'
+    )
+    findings = rules_prose.check_whole_paragraph_bold(md_doc)
+    self.assertEqual(
+        [(f.line, f.rule, f.severity) for f in findings],
+        [(11, 'bold-colon-wall', 'warning')],
+        msg=test_support.format_findings(findings),
+    )
 
 
 if __name__ == '__main__':

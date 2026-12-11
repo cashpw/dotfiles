@@ -14,10 +14,10 @@ from unittest import mock
 from . import config
 from . import harper
 from . import lint_prose
-from . import mask_blocks
 from . import mask_inline
 from . import mask_org
 from . import models
+from . import rules_cl
 from . import test_support
 from . import vale
 
@@ -249,7 +249,7 @@ class ValeBackendTest(unittest.TestCase):
         'TAG=ok\n'
     )
     doc = lint_prose.mask_markdown(cl_text)
-    spans = mask_blocks.locate_cl_trailers_and_footers(
+    spans = rules_cl.locate_cl_trailers_and_footers(
         doc.source_lines, ('TRAILER:',)
     )
     prepared = vale.prepare_vale_input(doc, cl_footer_spans=spans)
@@ -785,7 +785,7 @@ class HarperBackendTest(unittest.TestCase):
         'TAG=ok\n'
     )
     doc = lint_prose.mask_markdown(md_text)
-    spans = mask_blocks.locate_cl_trailers_and_footers(
+    spans = rules_cl.locate_cl_trailers_and_footers(
         doc.source_lines, ('TRAILER:',)
     )
     patterns = (re.compile(r'(?<![/\w.])short/[A-Za-z0-9._-]+'),)
@@ -880,6 +880,33 @@ class HarperBackendTest(unittest.TestCase):
     self.assertNotIn('src_py', lines[19])
     self.assertNotIn('short/body-ref', lines[19])
     self.assertEqual(lines[22].index('teh'), doc.source_lines[22].index('teh'))
+
+  def test_prepare_harper_input_org_description_and_caption_inline_parity(self):
+    org_text = (
+        '#+description: Read [[https://ex.org][=Cache= guide]] with teh.\n'
+        '#+caption: Latency for ~worker~ and [fn:1] with teh.\n'
+    )
+    doc = mask_org.mask_org(org_text, filename='doc.org')
+    self.assertEqual(doc.zones[0], models.LineZone.NONE)
+    self.assertEqual(doc.zones[1], models.LineZone.NONE)
+    self.assertEqual(
+        [span.content for span in doc.code_spans], ['Cache', 'worker']
+    )
+
+    prepared = harper.prepare_harper_input(doc)
+    lines = prepared.split('\n')
+    self.assertEqual(len(lines), 2)
+    for idx in (0, 1):
+      self.assertEqual(len(lines[idx]), len(doc.source_lines[idx]))
+      self.assertTrue(lines[idx].startswith('# '))
+      self.assertEqual(
+          lines[idx].index('teh'), doc.source_lines[idx].index('teh')
+      )
+    self.assertNotIn('https://ex.org', lines[0])
+    self.assertNotIn('Cache', lines[0])
+    self.assertIn('guide', lines[0])
+    self.assertNotIn('worker', lines[1])
+    self.assertNotIn('fn:1', lines[1])
 
   def test_harper_post_filters_spaces_code_identifiers_and_long_sentences(self):
     md_text = (

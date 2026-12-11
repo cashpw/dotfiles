@@ -1,22 +1,13 @@
-"""Pure structural prose checks (density, typography, walls, footnotes)."""
+"""Pure document-structure checks (lists, footnotes, and `<details>` layers)."""
 
 from collections.abc import Iterable, Sequence
 import dataclasses
-import math
 import re
 
 from . import mask_blocks
 from . import models
+from . import prose_ir
 
-_DENSITY_SKIP = (
-    models.NON_PROSE
-    | models.LineZone.TABLE
-    | models.LineZone.FOOTNOTE
-    | models.LineZone.APPENDIX
-    | models.LineZone.FOR_AGENTS
-    | models.LineZone.TOP_METADATA
-    | models.LineZone.DETAILS
-)
 _WALL_SKIP = (
     models.NON_PROSE
     | models.LineZone.TABLE
@@ -29,36 +20,10 @@ _DETAILS_CAP_SKIP = (
 _NESTED_LIST_EMBEDDED_ZONES = (
     models.LineZone.FENCE | models.LineZone.TABLE | models.LineZone.QUOTE
 )
-_NESTED_LIST_RESET_ZONES = _DENSITY_SKIP & ~_NESTED_LIST_EMBEDDED_ZONES
+_NESTED_LIST_RESET_ZONES = (
+    prose_ir.DENSITY_SKIP_ZONES & ~_NESTED_LIST_EMBEDDED_ZONES
+)
 
-_SENTENCE_SPLIT_RE = re.compile(r'([.!?]+)(?:\s+|$)')
-_ABBREV_END_RE = re.compile(
-    r'(?:^|\s)(?:e\.g|i\.e|vs|etc|Dr|Mr|Mrs|Ms|Prof|Inc|Ltd|Jr|Sr|St)\.$',
-    re.IGNORECASE,
-)
-_UNICODE_EM_DASH_RE = re.compile(r'\u2014')
-_UNSPACED_ASCII_EM_DASH_RE = re.compile(r'(?<!-)(?:(?<=\S)---|---(?=\S))(?!-)')
-_CURLY_QUOTE_RE = re.compile(r'[\u201c\u201d\u2018\u2019]')
-_INVISIBLE_UNICODE_RE = re.compile(r'[\u200b\u200c\u200d\ufeff\u00a0]')
-_INLINE_DISPLAY_MATH_RE = re.compile(
-    r'(?<!\\)\$\$(?!\s|\$)\S(?:.*?(?<!\s|\\))?\$\$'
-)
-_LATEX_CMD_RE = re.compile(
-    r'\\(?:text|frac|rightarrow|leftarrow|Rightarrow|cdot|times|'
-    r'approx|leq|geq|sum|prod)\b'
-)
-_LEAD_EMOJI_RE = re.compile(
-    r'^[ \t]*(?:#{1,6}[ \t]+(?:\d+(?:\.\d+)*\.?[ \t]+)?|'
-    r'(?:[-*+]|\d+[.)])[ \t]+(?:\[[ xX]\][ \t]+)?)'
-    r'([\U0001F300-\U0001FAFF\u2600-\u26FF\u2700-\u27BF\u2B50\u2B55])'
-)
-_ORG_LEAD_EMOJI_RE = re.compile(
-    rf'^(?:\*+[ \t]+(?:{mask_blocks.ORG_TODO_PREFIX_PATTERN})?'
-    rf'(?:{mask_blocks.ORG_PRIORITY_PREFIX_PATTERN})?'
-    r'(?:\d+(?:\.\d+)*\.?[ \t]+)?|'
-    r'(?:[ \t]*(?:[-+]|\d+[.)])|[ \t]+\*)[ \t]+(?:\[[ xX-]\][ \t]+)?)'
-    r'([\U0001F300-\U0001FAFF\u2600-\u26FF\u2700-\u27BF\u2B50\u2B55])'
-)
 _BOLD_COLON_ITEM_RE = re.compile(
     r'^[ \t]*[-*+][ \t]+\*\*[^*\n]+?(?::\*\*|\*\*[ \t]*:)'
 )
@@ -87,339 +52,6 @@ _DETAILS_INLINE_SUMMARY_RE = re.compile(
 )
 _INLINE_SUMMARY_RE = re.compile(r'<summary>(.*?)</summary>', re.IGNORECASE)
 _SUMMARY_FORBIDDEN_RE = re.compile(r'[*`\[<&]')
-
-
-def _scan_prose_regex(
-    doc: models.MaskedDocument,
-    pattern: re.Pattern[str],
-    rule: str,
-    message: str,
-    fix: str,
-    *,
-    needle: str = '',
-    syntax_error: bool = False,
-) -> list[models.Finding]:
-  """Scans `doc.prose_text` with `pattern` and emits structural findings."""
-  if needle and needle not in doc.prose_text:
-    return []
-  findings: list[models.Finding] = []
-  has_placeholder = '{token}' in message
-  for match in pattern.finditer(doc.prose_text):
-    line_number, column = doc.offset_to_line_col(match.start())
-    token = match.group(0)
-    rendered = message.format(token=token) if has_placeholder else message
-    findings.append(
-        models.structural_finding(
-            doc,
-            line_number,
-            column,
-            rule,
-            token,
-            rendered,
-            fix,
-            syntax_error=syntax_error,
-        )
-    )
-  return findings
-
-
-def _split_sentence_spans(text: str) -> list[tuple[int, int]]:
-  """Splits prose text into half-open sentence character spans."""
-  spans: list[tuple[int, int]] = []
-  last_end = 0
-  for match in _SENTENCE_SPLIT_RE.finditer(text):
-    if match.group(1) == '.' and _ABBREV_END_RE.search(
-        text[last_end : match.end(1)]
-    ):
-      continue
-    spans.append((last_end, match.end()))
-    last_end = match.end()
-  if last_end < len(text):
-    spans.append((last_end, len(text)))
-  return spans
-
-
-def _is_emoji_codepoint(char: str) -> bool:
-  codepoint = ord(char)
-  return (
-      0x1F000 <= codepoint <= 0x1FAFF
-      or 0x2600 <= codepoint <= 0x27BF
-      or 0x2300 <= codepoint <= 0x23FF
-      or 0x2B00 <= codepoint <= 0x2BFF
-      or codepoint in (0xFE0F, 0x200D)
-  )
-
-
-def _is_emoji_zwj(line: str, index: int) -> bool:
-  left, right = index - 1, index + 1
-  while left >= 0 and line[left] == '\ufe0f':
-    left -= 1
-  while right < len(line) and line[right] == '\ufe0f':
-    right += 1
-  return (
-      left >= 0
-      and right < len(line)
-      and _is_emoji_codepoint(line[left])
-      and _is_emoji_codepoint(line[right])
-  )
-
-
-def _join_paragraph_with_span_offsets(
-    doc: models.MaskedDocument, block: Sequence[int]
-) -> tuple[str, list[tuple[int, models.CodeSpan]]]:
-  """Joins paragraph prose lines and maps code spans to joined offsets."""
-  positioned_spans: list[tuple[int, models.CodeSpan]] = []
-  prose_parts: list[str] = []
-  offset = 0
-  for line_index in block:
-    for span in doc.spans_by_line.get(line_index, ()):
-      positioned_spans.append((offset + span.col - 1, span))
-    prose_line = doc.prose_lines[line_index]
-    prose_parts.append(prose_line)
-    offset += len(prose_line) + 1
-  return (' '.join(prose_parts), positioned_spans)
-
-
-def _check_block_sentence_crowding(
-    doc: models.MaskedDocument, block: Sequence[int], max_per_sentence: int
-) -> list[models.Finding]:
-  """Flags sentences inside one paragraph block with too many code spans."""
-  joined, positioned_spans = _join_paragraph_with_span_offsets(doc, block)
-  if len(positioned_spans) < max_per_sentence:
-    return []
-
-  findings: list[models.Finding] = []
-  for sent_start, sent_end in _split_sentence_spans(joined):
-    in_sentence = [
-        span for pos, span in positioned_spans if sent_start <= pos < sent_end
-    ]
-    if len(in_sentence) >= max_per_sentence:
-      first = in_sentence[0]
-      findings.append(
-          models.structural_finding(
-              doc,
-              first.line,
-              first.col,
-              'backtick-density',
-              first.content,
-              f'Sentence contains {len(in_sentence)} inline code spans '
-              f'(threshold >= {max_per_sentence}).',
-              'Summarize in plain prose or move tokens to a table.',
-              severity='warning',
-          )
-      )
-  return findings
-
-
-def check_backtick_density(
-    doc: models.MaskedDocument, cfg: models.BacktickDensityConfig
-) -> tuple[models.Finding, ...]:
-  """Checks body-prose inline backtick density and per-sentence crowding."""
-  findings: list[models.Finding] = []
-  eligible_lines: set[int] = set()
-  total_words = 0
-  body_spans: list[models.CodeSpan] = []
-
-  for line_index, zone in enumerate(doc.zones):
-    disabled = doc.suppressions[line_index].disabled_rules
-    if (
-        (zone & _DENSITY_SKIP)
-        or '*' in disabled
-        or 'backtick-density' in disabled
-    ):
-      continue
-    eligible_lines.add(line_index)
-    total_words += len(mask_blocks.WORD_RE.findall(doc.prose_lines[line_index]))
-    body_spans.extend(doc.spans_by_line.get(line_index, ()))
-
-  if total_words >= cfg.min_words and body_spans:
-    rate = (len(body_spans) / total_words) * 100.0
-    if rate > cfg.warn_per_100w:
-      is_error = rate > cfg.error_per_100w
-      if is_error:
-        limit = f'max {cfg.error_per_100w:.1f}'
-        fix = (
-            'Refer to concepts by plain role names and move symbol lists to a '
-            'table, footnote, or appendix.'
-        )
-      else:
-        limit = f'warn >{cfg.warn_per_100w:.1f}'
-        fix = 'Replace routine backticked names with plain prose roles.'
-      findings.append(
-          models.structural_finding(
-              doc,
-              body_spans[0].line,
-              body_spans[0].col,
-              'backtick-density',
-              f'{rate:.2f}/100w',
-              f'Body prose has {len(body_spans)} inline code spans in '
-              f'{total_words} words ({rate:.2f}/100w; {limit}).',
-              fix,
-              severity='error' if is_error else 'warning',
-          )
-      )
-
-  for block in mask_blocks.iter_prose_paragraphs(
-      doc, skip_zones=_DENSITY_SKIP, eligible_lines=eligible_lines
-  ):
-    findings.extend(
-        _check_block_sentence_crowding(doc, block, cfg.max_per_sentence)
-    )
-  return tuple(findings)
-
-
-def check_unicode_em_dashes(
-    doc: models.MaskedDocument,
-) -> tuple[models.Finding, ...]:
-  """Flags Unicode em-dashes (U+2014) in masked prose."""
-  return tuple(
-      _scan_prose_regex(
-          doc,
-          _UNICODE_EM_DASH_RE,
-          'em-dash',
-          'Unicode em-dash (U+2014) is disallowed in prose.',
-          'Use commas, parentheses, or a spaced ASCII " --- ".',
-          needle='\u2014',
-      )
-  )
-
-
-def check_unspaced_ascii_em_dashes(
-    doc: models.MaskedDocument,
-) -> tuple[models.Finding, ...]:
-  """Flags unspaced or half-spaced ASCII `---` em-dashes in masked prose."""
-  return tuple(
-      _scan_prose_regex(
-          doc,
-          _UNSPACED_ASCII_EM_DASH_RE,
-          'em-dash',
-          'ASCII em-dash "---" must have spaces on both sides.',
-          'Add spaces around "---" or rephrase with punctuation.',
-          needle='---',
-      )
-  )
-
-
-def check_invisible_unicode(
-    doc: models.MaskedDocument,
-) -> tuple[models.Finding, ...]:
-  """Flags leading UTF-8 BOM and stray invisible Unicode outside emoji ZWJ."""
-  findings: list[models.Finding] = []
-  has_bom = doc.source_text.startswith('\ufeff')
-  if has_bom:
-    findings.append(
-        models.structural_finding(
-            doc,
-            1,
-            1,
-            'typography',
-            'U+FEFF',
-            'Unexpected UTF-8 BOM (U+FEFF) at start of document.',
-            'Remove the leading byte-order mark.',
-            syntax_error=True,
-        )
-    )
-
-  for match in _INVISIBLE_UNICODE_RE.finditer(doc.prose_text):
-    char = match.group(0)
-    line_number, column = doc.offset_to_line_col(match.start())
-    if has_bom and line_number == 1 and column == 1 and char == '\ufeff':
-      continue
-    if char == '\u200d' and _is_emoji_zwj(
-        doc.prose_lines[line_number - 1], column - 1
-    ):
-      continue
-    codepoint_hex = f'U+{ord(char):04X}'
-    findings.append(
-        models.structural_finding(
-            doc,
-            line_number,
-            column,
-            'typography',
-            codepoint_hex,
-            f'Invisible or non-standard Unicode character {codepoint_hex}.',
-            'Replace with a standard ASCII space or delete it.',
-            syntax_error=True,
-        )
-    )
-  return tuple(findings)
-
-
-def check_markdown_typography(
-    doc: models.MaskedDocument,
-) -> tuple[models.Finding, ...]:
-  """Flags curly quotes, raw LaTeX commands/math, and decorative emojis."""
-  findings = _scan_prose_regex(
-      doc,
-      _CURLY_QUOTE_RE,
-      'typography',
-      'Curly quotation mark found in prose.',
-      'Replace with a straight ASCII quote.',
-  )
-  findings.extend(
-      _scan_prose_regex(
-          doc,
-          _LATEX_CMD_RE,
-          'typography',
-          'Raw LaTeX command "{token}" found in prose.',
-          'Write the math symbol or phrase in plain prose.',
-          needle='\\',
-          syntax_error=True,
-      )
-  )
-
-  block_math_indices: list[int] = []
-  has_dollars = '$$' in doc.prose_text
-  lead_emoji_re = _ORG_LEAD_EMOJI_RE if doc.syntax == 'org' else _LEAD_EMOJI_RE
-  emoji_skip_zones = models.LineZone.TABLE | models.NON_PROSE
-  for line_index, line in enumerate(doc.prose_lines):
-    if has_dollars and '$$' in line:
-      if line.strip(' \t') == '$$':
-        block_math_indices.append(line_index)
-      else:
-        for match in _INLINE_DISPLAY_MATH_RE.finditer(line):
-          findings.append(
-              models.structural_finding(
-                  doc,
-                  line_index + 1,
-                  match.start() + 1,
-                  'typography',
-                  match.group(0)[:40],
-                  'Raw LaTeX display math ($$...$$) found in prose.',
-                  'Write the expression in plain text or a fenced block.',
-                  syntax_error=True,
-              )
-          )
-    if not (doc.zones[line_index] & emoji_skip_zones):
-      if emoji_match := lead_emoji_re.match(line):
-        findings.append(
-            models.structural_finding(
-                doc,
-                line_index + 1,
-                emoji_match.start(1) + 1,
-                'typography',
-                emoji_match.group(1),
-                'Avoid decorative leading emojis on headings or lists.',
-                'Remove the decorative leading emoji.',
-                severity='warning',
-            )
-        )
-
-  for pair_index in range(0, len(block_math_indices) - 1, 2):
-    math_line_index = block_math_indices[pair_index]
-    findings.append(
-        models.structural_finding(
-            doc,
-            math_line_index + 1,
-            doc.prose_lines[math_line_index].find('$$') + 1,
-            'typography',
-            '$$',
-            'Raw LaTeX display math block ($$...$$) found in prose.',
-            'Write the formula in plain prose or a code block.',
-            syntax_error=True,
-        )
-    )
-  return tuple(findings)
 
 
 def _evaluate_bold_colon_list(
@@ -475,56 +107,10 @@ def _evaluate_bold_colon_list(
   return None
 
 
-def _evaluate_whole_paragraph_bold(
-    doc: models.MaskedDocument, paragraph: Sequence[int]
-) -> models.Finding | None:
-  """Flags a plain prose paragraph wrapped entirely in bold formatting."""
-  if not paragraph:
-    return None
-  first_line = doc.uncommented_lines[paragraph[0]]
-  is_org = doc.syntax == 'org'
-  starts_blk = (
-      mask_blocks.starts_org_block(first_line)
-      if is_org
-      else mask_blocks.starts_block(first_line)
-  )
-  if starts_blk:
-    return None
-  last_index = paragraph[-1]
-  if last_index + 1 < len(doc.zones) and (
-      doc.zones[last_index + 1] & models.LineZone.SETEXT_UNDERLINE
-  ):
-    return None
-
-  joined = ' '.join(doc.uncommented_lines[idx].strip() for idx in paragraph)
-  markers = ('**', '__', '*') if is_org else ('**', '__')
-  for marker in markers:
-    width = len(marker)
-    if len(joined) <= width * 2 or not (
-        joined.startswith(marker) and joined.endswith(marker)
-    ):
-      continue
-    inner = joined[width:-width]
-    if width == 1 and (inner[0].isspace() or inner[-1].isspace()):
-      continue
-    if marker not in inner and len(mask_blocks.WORD_RE.findall(inner)) >= 3:
-      return models.structural_finding(
-          doc,
-          paragraph[0] + 1,
-          1,
-          'bold-colon-wall',
-          joined[:40],
-          'Entire paragraph is wrapped in bold formatting.',
-          'Remove paragraph-wide bolding; use plain prose or a heading.',
-          severity='warning',
-      )
-  return None
-
-
 def check_bold_colon_wall(
     doc: models.MaskedDocument, cfg: models.BoldColonWallConfig
 ) -> tuple[models.Finding, ...]:
-  """Flags unordered `- **Label:**` walls and whole-paragraph bolding."""
+  """Flags unordered `- **Label:**` bullet walls."""
   findings: list[models.Finding] = []
   line_count = len(doc.source_lines)
   current_list: list[tuple[int, bool]] = []
@@ -566,13 +152,6 @@ def check_bold_colon_wall(
 
   if trailing := _evaluate_bold_colon_list(doc, current_list, cfg):
     findings.append(trailing)
-
-  if cfg.warn_whole_paragraph:
-    for paragraph in mask_blocks.iter_prose_paragraphs(
-        doc, skip_zones=_WALL_SKIP
-    ):
-      if para_finding := _evaluate_whole_paragraph_bold(doc, paragraph):
-        findings.append(para_finding)
   return tuple(findings)
 
 
@@ -747,12 +326,12 @@ def _blank_line_keeps_list(
   while (
       lookahead < line_count
       and not doc.uncommented_lines[lookahead].strip()
-      and not (doc.zones[lookahead] & _DENSITY_SKIP)
+      and not (doc.zones[lookahead] & prose_ir.DENSITY_SKIP_ZONES)
   ):
     lookahead += 1
   if lookahead >= line_count:
     return False
-  if doc.zones[lookahead] & _DENSITY_SKIP:
+  if doc.zones[lookahead] & prose_ir.DENSITY_SKIP_ZONES:
     return bool(_embedded_list_block_zone(doc, lookahead))
   next_line = doc.uncommented_lines[lookahead]
   return bool(list_item_re.match(next_line)) or _is_indented_list_continuation(
@@ -790,7 +369,7 @@ def check_nested_bullet_depth(
   findings: list[models.Finding] = []
 
   for line_index, line in enumerate(doc.uncommented_lines):
-    if doc.zones[line_index] & _DENSITY_SKIP:
+    if doc.zones[line_index] & prose_ir.DENSITY_SKIP_ZONES:
       if indent_stack and (
           embedded := _embedded_list_block_zone(
               doc, line_index, active_embedded
@@ -1140,7 +719,7 @@ def _check_above_details_backtick_cap(
 ) -> list[models.Finding]:
   """Enforces per-paragraph inline code span cap above `<details>` blocks."""
   findings: list[models.Finding] = []
-  for paragraph in mask_blocks.iter_prose_paragraphs(
+  for paragraph in prose_ir.iter_prose_blocks(
       doc, skip_zones=_DETAILS_CAP_SKIP
   ):
     para_spans: list[models.CodeSpan] = []
@@ -1172,84 +751,4 @@ def check_details_layer(
       + _check_above_details_backtick_cap(
           doc, cfg.max_backticks_per_paragraph_above_details
       )
-  )
-
-
-def compute_doc_prose_metrics(
-    doc: models.MaskedDocument,
-) -> models.DocProseMetrics:
-  """Computes body-prose word, code-span, and sentence-length metrics."""
-  eligible_lines: set[int] = set()
-  total_words = 0
-  total_spans = 0
-  for line_index, zone in enumerate(doc.zones):
-    if zone & _DENSITY_SKIP:
-      continue
-    eligible_lines.add(line_index)
-    total_words += len(mask_blocks.WORD_RE.findall(doc.prose_lines[line_index]))
-    total_spans += len(doc.spans_by_line.get(line_index, ()))
-
-  sentence_counts: list[int] = []
-  for block in mask_blocks.iter_prose_paragraphs(
-      doc, skip_zones=_DENSITY_SKIP, eligible_lines=eligible_lines
-  ):
-    joined, positioned_spans = _join_paragraph_with_span_offsets(doc, block)
-    for sent_start, sent_end in _split_sentence_spans(joined):
-      prose_words = len(
-          mask_blocks.WORD_RE.findall(joined[sent_start:sent_end])
-      )
-      inline_spans = sum(
-          1 for pos, _ in positioned_spans if sent_start <= pos < sent_end
-      )
-      word_count = prose_words + inline_spans
-      if word_count > 0:
-        sentence_counts.append(word_count)
-  return models.DocProseMetrics(
-      words=total_words,
-      code_spans=total_spans,
-      sentence_word_counts=tuple(sentence_counts),
-  )
-
-
-def _nearest_rank_percentile(
-    sorted_values: Sequence[int], percentile: float
-) -> int:
-  if not sorted_values:
-    return 0
-  index = max(
-      0,
-      min(
-          math.ceil(percentile * len(sorted_values)) - 1, len(sorted_values) - 1
-      ),
-  )
-  return sorted_values[index]
-
-
-def summarize_stats(
-    per_doc_metrics: Sequence[models.DocProseMetrics],
-    findings: Sequence[models.Finding],
-) -> models.DocumentStats:
-  """Aggregates per-document prose metrics and final finding counts."""
-  total_words = sum(metric.words for metric in per_doc_metrics)
-  total_spans = sum(metric.code_spans for metric in per_doc_metrics)
-  all_sentences: list[int] = []
-  for metric in per_doc_metrics:
-    all_sentences.extend(metric.sentence_word_counts)
-  all_sentences.sort()
-
-  errors = sum(1 for finding in findings if finding.severity == 'error')
-  warnings = sum(1 for finding in findings if finding.severity == 'warning')
-  info = sum(1 for finding in findings if finding.severity == 'info')
-  rate = round((total_spans / total_words) * 100.0, 2) if total_words else 0.0
-  return models.DocumentStats(
-      files=len(per_doc_metrics),
-      words=total_words,
-      code_spans=total_spans,
-      backticks_per_100w=rate,
-      sentences=len(all_sentences),
-      sentence_words_p50=_nearest_rank_percentile(all_sentences, 0.50),
-      sentence_words_p90=_nearest_rank_percentile(all_sentences, 0.90),
-      errors=errors,
-      warnings=warnings,
-      info=info,
   )

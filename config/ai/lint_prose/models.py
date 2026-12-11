@@ -56,6 +56,8 @@ class LineZone(enum.IntFlag):
   DETAILS = enum.auto()
   NOEXPORT = enum.auto()
   QUOTE = enum.auto()
+  HEADING = enum.auto()
+  LIST_ITEM = enum.auto()
 
 
 CODE_OR_FRONTMATTER = LineZone.FRONTMATTER | LineZone.FENCE
@@ -123,6 +125,24 @@ class LinkDestination:
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
+class Heading:
+  """A parsed Markdown or Org section heading (1-based line number).
+
+  Attributes:
+    line: 1-based line number of the heading line.
+    level: Heading depth (1-6 for Markdown ATX, 1-2 for Setext, 1+ for Org).
+    text: Cleaned heading title text (markers and Org TODO/priority/tags
+      stripped).
+    raw: Original uncommented heading line text.
+  """
+
+  line: int
+  level: int
+  text: str
+  raw: str
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
 class SourceDocument:
   """Stage 1 masker input containing split lines and line-start offsets."""
 
@@ -183,6 +203,7 @@ class MaskedDocument:
     masked_token_cols_by_line: Read-only map from 0-based `line_index` to sorted
       0-based column offsets of masked non-display tokens (bare URLs, angle
       autolinks, bare Org links, and Org citations).
+    headings: Parsed Markdown or Org section headings in document order.
   """
 
   filename: str
@@ -199,6 +220,7 @@ class MaskedDocument:
   spans_by_line: Mapping[int, tuple[CodeSpan, ...]] = _EMPTY_SPANS
   syntax: DocSyntax = 'markdown'
   masked_token_cols_by_line: Mapping[int, tuple[int, ...]] = _EMPTY_COLS
+  headings: tuple[Heading, ...] = ()
 
   def offset_to_line_col(self, offset: int) -> tuple[int, int]:
     """Converts a 0-based offset in joined views to 1-based `(line, col)`."""
@@ -316,22 +338,6 @@ def structural_finding(
       non_overridable=non_overridable,
       syntax_error=syntax_error,
   )
-
-
-@dataclasses.dataclass(frozen=True, slots=True)
-class DocProseMetrics:
-  """Per-document prose metrics used to aggregate `DocumentStats`.
-
-  Attributes:
-    words: Eligible body-prose word count (excluding inline code spans).
-    code_spans: Eligible body-prose inline code span count.
-    sentence_word_counts: Word count per prose sentence (counting each inline
-      code span as one word).
-  """
-
-  words: int
-  code_spans: int
-  sentence_word_counts: tuple[int, ...]
 
 
 @dataclasses.dataclass(frozen=True, slots=True)

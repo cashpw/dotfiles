@@ -206,6 +206,46 @@ class MarkdownMaskingTest(unittest.TestCase):
     )
     self.assertTrue(all(not line.strip() for line in masked_defs.prose_lines))
 
+  def test_markdown_headings_and_list_item_zones(self):
+    md_text = (
+        '# Top Title ##\n\n'
+        'Setext Level One\n'
+        '================\n\n'
+        'Setext Level Two\n'
+        '----------------\n\n'
+        '## 2. Details\n\n'
+        '- Bullet item one\n'
+        '  wrapped continuation line.\n\n'
+        '  Indented loose paragraph.\n\n'
+        '1. Ordered item.\n\n'
+        '> Quoted line.\n\n'
+        'Plain body paragraph.\n\n'
+        '```markdown\n'
+        '# Not a heading\n'
+        '- Not a list item\n'
+        '```\n'
+    )
+    doc = lint_prose.mask_markdown(md_text)
+    self.assertEqual(
+        doc.headings,
+        (
+            models.Heading(1, 1, 'Top Title', '# Top Title ##'),
+            models.Heading(3, 1, 'Setext Level One', 'Setext Level One'),
+            models.Heading(6, 2, 'Setext Level Two', 'Setext Level Two'),
+            models.Heading(9, 2, '2. Details', '## 2. Details'),
+        ),
+    )
+    for heading_idx in (0, 2, 5, 8):
+      self.assertTrue(bool(doc.zones[heading_idx] & models.LineZone.HEADING))
+      self.assertFalse(bool(doc.zones[heading_idx] & models.NON_PROSE))
+    for list_idx in (10, 11, 13, 15):
+      self.assertTrue(bool(doc.zones[list_idx] & models.LineZone.LIST_ITEM))
+      self.assertFalse(bool(doc.zones[list_idx] & models.NON_PROSE))
+    self.assertFalse(bool(doc.zones[17] & models.LineZone.LIST_ITEM))
+    self.assertEqual(doc.zones[19], models.LineZone.NONE)
+    self.assertFalse(bool(doc.zones[22] & models.LineZone.HEADING))
+    self.assertFalse(bool(doc.zones[23] & models.LineZone.LIST_ITEM))
+
 
 class OrgMaskingTest(unittest.TestCase):
 
@@ -623,6 +663,100 @@ class OrgMaskingTest(unittest.TestCase):
         [(21, 'chatbot-residue'), (24, 'em-dash')],
     )
 
+  def test_org_headings_list_items_and_inline_tokens(self):
+    org_text = (
+        '* TODO [#A] 1. Overview :work:plan:\n'
+        '** Subheading\n'
+        '- First Org bullet\n'
+        '  wrapped Org continuation.\n\n'
+        '  Loose indented Org paragraph.\n\n'
+        'Plain Org body paragraph.\n'
+        '* Hidden :noexport:\n'
+        '- Skipped bullet\n'
+    )
+    doc = mask_org.mask_org(org_text, filename='notes.org')
+    self.assertEqual(
+        doc.headings,
+        (
+            models.Heading(
+                1, 1, '1. Overview', '* TODO [#A] 1. Overview :work:plan:'
+            ),
+            models.Heading(2, 2, 'Subheading', '** Subheading'),
+        ),
+    )
+    self.assertTrue(bool(doc.zones[0] & models.LineZone.HEADING))
+    self.assertTrue(bool(doc.zones[1] & models.LineZone.HEADING))
+    self.assertFalse(bool(doc.zones[0] & models.NON_PROSE))
+    for list_idx in (2, 3, 5):
+      self.assertTrue(bool(doc.zones[list_idx] & models.LineZone.LIST_ITEM))
+      self.assertFalse(bool(doc.zones[list_idx] & models.NON_PROSE))
+    self.assertEqual(doc.zones[7], models.LineZone.NONE)
+    self.assertFalse(bool(doc.zones[9] & models.LineZone.LIST_ITEM))
+
+    line = (
+        'See =a=, [[https://ex.org][desc =b=]], [cite:@k], [fn:1], '
+        'and src_py{x}.\n'
+    ).rstrip('\n')
+    basic_tokens = list(mask_org.iter_org_inline_tokens(line))
+    self.assertEqual(
+        [(tok.kind, line[tok.start : tok.end]) for tok in basic_tokens],
+        [
+            ('code', '=a='),
+            ('link', '[[https://ex.org][desc =b=]]'),
+            ('code', '=b='),
+            ('cite', '[cite:@k]'),
+        ],
+    )
+    full_tokens = list(
+        mask_org.iter_org_inline_tokens(line, include_footnotes_and_src=True)
+    )
+    self.assertEqual(
+        [(tok.kind, line[tok.start : tok.end]) for tok in full_tokens],
+        [
+            ('code', '=a='),
+            ('link', '[[https://ex.org][desc =b=]]'),
+            ('code', '=b='),
+            ('cite', '[cite:@k]'),
+            ('fn', '[fn:1]'),
+            ('src', 'src_py{x}'),
+        ],
+    )
+
+  def test_org_description_and_caption_prose_keywords(self):
+    org_text = (
+        '#+TITLE: Design Doc\n'
+        '#+DESCRIPTION: Overview — with =HTTP 403= token\n\n'
+        '- Status: =draft= | =review= | =current= | =obsolete=\n\n'
+        '* Data\n\n'
+        '#+CAPTION: Table — latency with =P95=\n'
+        '| Metric | Value |\n'
+        '|--------+-------|\n'
+        '| p50    | 12 ms |\n'
+    )
+    doc = mask_org.mask_org(org_text, filename='design.org')
+    self.assertEqual(doc.zones[1], models.LineZone.NONE)
+    self.assertEqual(doc.zones[7], models.LineZone.NONE)
+    self.assertTrue(bool(doc.zones[3] & models.LineZone.TOP_METADATA))
+    self.assertEqual(len(doc.prose_lines[1]), len(doc.source_lines[1]))
+    self.assertEqual(len(doc.prose_lines[7]), len(doc.source_lines[7]))
+    self.assertNotIn('#+DESCRIPTION:', doc.prose_lines[1])
+    self.assertNotIn('#+CAPTION:', doc.prose_lines[7])
+
+    result = test_support.lint_structural(org_text, filename='design.org')
+    self.assertEqual(
+        [
+            (finding.line, finding.col, finding.rule, finding.match)
+            for finding in result.findings
+        ],
+        [
+            (2, 25, 'em-dash', '\u2014'),
+            (2, 32, 'backticked-prose', 'HTTP 403'),
+            (8, 18, 'em-dash', '\u2014'),
+            (8, 33, 'backticked-prose', 'P95'),
+        ],
+        msg=test_support.format_findings(result.findings),
+    )
+
 
 class EmailAndCommitMaskingTest(unittest.TestCase):
 
@@ -886,13 +1020,13 @@ class EmailAndCommitMaskingTest(unittest.TestCase):
     commit_doc = mask_inline.mask_commit(
         fenced_commit, filename='COMMIT_EDITMSG'
     )
-    spans_from_zones = mask_blocks.locate_cl_trailers_and_footers(
+    spans_from_zones = rules_cl.locate_cl_trailers_and_footers(
         commit_doc.source_lines,
         ('TRAILER:',),
         zones=commit_doc.zones,
         syntax='commit',
     )
-    spans_fallback = mask_blocks.locate_cl_trailers_and_footers(
+    spans_fallback = rules_cl.locate_cl_trailers_and_footers(
         commit_doc.source_lines,
         ('TRAILER:',),
         syntax='commit',

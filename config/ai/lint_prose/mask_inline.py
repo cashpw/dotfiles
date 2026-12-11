@@ -496,7 +496,7 @@ def mask_markdown_with_premasked(
   zones_with_footnotes = mask_blocks.mark_footnotes(
       source.source_lines, block.uncommented_lines, inlined.zones
   )
-  final_zones = mask_blocks.mark_section_and_details_zones(
+  final_zones, headings = mask_blocks.mark_section_and_details_zones(
       block.uncommented_lines, inlined.prose_lines, zones_with_footnotes
   )
   return models.MaskedDocument(
@@ -514,6 +514,7 @@ def mask_markdown_with_premasked(
       spans_by_line=index_spans_by_line(inlined.code_spans),
       syntax=syntax,
       masked_token_cols_by_line=inlined.masked_token_cols_by_line,
+      headings=headings,
   )
 
 

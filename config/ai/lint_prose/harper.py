@@ -21,12 +21,6 @@ _HARPER_BLANK_ZONES = (
     models.LineZone.FENCE | models.LineZone.QUOTE | models.LineZone.NOEXPORT
 )
 
-_ORG_PROSE_KEYWORD_RE = re.compile(
-    r'^([ \t]*#\+(?:title|subtitle|description|caption):[ \t]*)(.*)$',
-    re.IGNORECASE,
-)
-_ORG_FN_REF_RE = re.compile(r'\[fn:[A-Za-z0-9_-]*\]')
-_ORG_INLINE_SRC_RE = re.compile(r'src_[A-Za-z0-9_+-]+(?:\[[^\]]*\])?\{[^}]*\}')
 _BARE_URL_RE = re.compile(r'https?://[^\s<>]+')
 
 _CAMEL_OR_PASCAL_RE = re.compile(r'[a-z][A-Z]')
@@ -135,82 +129,32 @@ def _backtick_mask(length: int) -> str:
 
 def _project_org_inline(line: str) -> str:
   """Projects Org inline syntax into same-length Markdown-safe text."""
-  if not (
-      '=' in line
-      or '~' in line
-      or '[[' in line
-      or '[cite' in line
-      or '[fn:' in line
-      or 'src_' in line
-  ):
+  tokens = tuple(
+      mask_org.iter_org_inline_tokens(line, include_footnotes_and_src=True)
+  )
+  if not tokens:
     return line
 
   chars = list(line)
-  pos = 0
-  line_len = len(line)
-  while pos < line_len:
-    char = line[pos]
-    if char in ('=', '~'):
-      if (
-          span_end := mask_org.find_org_code_span_end(line, pos, line_len)
-      ) is not None:
-        chars[pos:span_end] = list(_backtick_mask(span_end - pos))
-        pos = span_end
-        continue
-    elif line.startswith('[[', pos):
-      if (parsed := mask_org.parse_org_link(line, pos)) is not None:
-        if parsed.desc_start is None or parsed.desc_end is None:
-          chars[pos : parsed.link_end] = list(
-              _backtick_mask(parsed.link_end - pos)
-          )
-        else:
-          prefix_len = parsed.desc_start - pos
-          chars[pos : parsed.desc_start] = list(
-              _backtick_mask(prefix_len - 1) + ' '
-          )
-          desc_pos = parsed.desc_start
-          while desc_pos < parsed.desc_end:
-            if (
-                line[desc_pos] in ('=', '~')
-                and (
-                    span_end := mask_org.find_org_code_span_end(
-                        line, desc_pos, parsed.desc_end
-                    )
-                )
-                is not None
-            ):
-              chars[desc_pos:span_end] = list(
-                  _backtick_mask(span_end - desc_pos)
-              )
-              desc_pos = span_end
-            else:
-              desc_pos += 1
-          chars[parsed.desc_end : parsed.link_end] = [' '] * (
-              parsed.link_end - parsed.desc_end
-          )
-        pos = parsed.link_end
-        continue
-    elif line.startswith('[cite', pos):
-      if cite_match := mask_org.ORG_CITE_RE.match(line, pos):
-        end = cite_match.end()
-        chars[pos:end] = list(_backtick_mask(end - pos))
-        pos = end
-        continue
-    elif line.startswith('[fn:', pos):
-      if fn_match := _ORG_FN_REF_RE.match(line, pos):
-        end = fn_match.end()
-        chars[pos:end] = list(_backtick_mask(end - pos))
-        pos = end
-        continue
-    elif line.startswith('src_', pos) and (
-        pos == 0 or not (line[pos - 1].isalnum() or line[pos - 1] == '_')
-    ):
-      if src_match := _ORG_INLINE_SRC_RE.match(line, pos):
-        end = src_match.end()
-        chars[pos:end] = list(_backtick_mask(end - pos))
-        pos = end
-        continue
-    pos += 1
+  for token in tokens:
+    if token.kind == 'link' and token.link is not None:
+      parsed = token.link
+      if parsed.desc_start is None or parsed.desc_end is None:
+        chars[token.start : token.end] = list(
+            _backtick_mask(token.end - token.start)
+        )
+      else:
+        prefix_len = parsed.desc_start - token.start
+        chars[token.start : parsed.desc_start] = list(
+            _backtick_mask(prefix_len - 1) + ' '
+        )
+        chars[parsed.desc_end : token.end] = [' '] * (
+            token.end - parsed.desc_end
+        )
+    else:
+      chars[token.start : token.end] = list(
+          _backtick_mask(token.end - token.start)
+      )
   return ''.join(chars)
 
 
@@ -348,7 +292,7 @@ def _prepare_org_line(
   """Projects one Org line into same-length Markdown prose for Harper."""
   if zone & (_HARPER_BLANK_ZONES | models.LineZone.HORIZONTAL_RULE):
     return ''
-  if kw_match := _ORG_PROSE_KEYWORD_RE.match(source_line):
+  if kw_match := mask_org.ORG_PROSE_KEYWORD_RE.match(source_line):
     prefix, value = kw_match.group(1), kw_match.group(2)
     if not value.strip():
       return ''
@@ -555,15 +499,9 @@ def _should_suppress_harper_lint(
     )
 
   if rule_name == 'LongSentences':
-    list_re = (
-        mask_blocks.ORG_LIST_ANY_ITEM_RE
-        if staged.doc.syntax == 'org'
-        else mask_blocks.LIST_ANY_ITEM_RE
-    )
+    skip_zones = models.LineZone.TABLE | models.LineZone.LIST_ITEM
     for idx in range(start_line, end_line + 1):
-      if (staged.doc.zones[idx] & models.LineZone.TABLE) or list_re.match(
-          staged.doc.source_lines[idx]
-      ):
+      if staged.doc.zones[idx] & skip_zones:
         return True
   return False
 

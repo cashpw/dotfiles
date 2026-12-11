@@ -1,9 +1,10 @@
 """Pure Org-mode masker."""
 
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 import dataclasses
 import re
 import types
+from typing import Literal, TypeAlias
 
 from . import mask_blocks
 from . import mask_inline
@@ -27,8 +28,9 @@ _ORG_QUOTE_END_RE = re.compile(r'^[ \t]*#\+END_QUOTE[ \t]*$', re.IGNORECASE)
 _ORG_PROSE_WRAPPER_RE = re.compile(
     r'^[ \t]*#\+(?:BEGIN|END)_[A-Za-z0-9_-]+(?:[ \t].*)?$', re.IGNORECASE
 )
-_ORG_TITLE_RE = re.compile(
-    r'^([ \t]*#\+(?:title|subtitle):[ \t]*)(.*)$', re.IGNORECASE
+ORG_PROSE_KEYWORD_RE = re.compile(
+    r'^([ \t]*#\+(?:title|subtitle|description|caption):[ \t]*)(.*)$',
+    re.IGNORECASE,
 )
 _ORG_KEYWORD_RE = re.compile(r'^[ \t]*#\+[A-Za-z0-9_-]+:(?:[ \t].*)?$')
 _ORG_FIXED_WIDTH_RE = re.compile(r'^[ \t]*:(?:[ \t].*)?$')
@@ -36,12 +38,17 @@ _ORG_COMMENT_RE = re.compile(r'^[ \t]*#(?!\+)(?:[ \t](.*))?$')
 _ORG_HR_RE = re.compile(r'^[ \t]*-{5,}[ \t]*$')
 ORG_TABLE_HLINE_RE = re.compile(r'^[ \t]*\|-')
 ORG_HEADING_TAGS_RE = re.compile(r'(?:^|[ \t]+):([A-Za-z0-9_@#%:]+):[ \t]*$')
-ORG_TODO_PREFIX_RE = re.compile(f'^{mask_blocks.ORG_TODO_PREFIX_PATTERN}')
-ORG_PRIORITY_PREFIX_RE = re.compile(
-    f'^{mask_blocks.ORG_PRIORITY_PREFIX_PATTERN}'
+ORG_TODO_PREFIX_RE = re.compile(
+    r'^(?:TODO|DONE|NEXT|WAITING|HOLD|CANCELLED|SOMEDAY|PROJ|STRT|KILL|'
+    r'LOOP|IDEA)[ \t]+'
 )
+ORG_PRIORITY_PREFIX_RE = re.compile(r'^\[#[A-Z]\][ \t]+')
 _ORG_FOOTNOTES_TITLE_RE = re.compile(r'^footnotes\b')
 ORG_CITE_RE = re.compile(r'\[cite(?:/[A-Za-z0-9_-]+)?:[^\]]+\]')
+ORG_FN_REF_RE = re.compile(r'\[fn:[A-Za-z0-9_-]*\]')
+ORG_INLINE_SRC_RE = re.compile(r'src_[A-Za-z0-9_+-]+(?:\[[^\]]*\])?\{[^}]*\}')
+
+OrgInlineTokenKind: TypeAlias = Literal['code', 'link', 'cite', 'fn', 'src']
 
 _ORG_EMPH_PRE: frozenset[str] = frozenset(' \t-({\'"[')
 _ORG_EMPH_POST: frozenset[str] = frozenset(' \t-.,;:!?\')}"]')
@@ -56,6 +63,7 @@ class _OrgBlockPass:
   zones: list[models.LineZone]
   suppressions: tuple[models.LineSuppression, ...]
   title_lines: frozenset[int]
+  description_lines: frozenset[int]
   comment_block_lines: frozenset[int]
 
 
@@ -80,6 +88,23 @@ class OrgLinkSpan:
   link_end: int
 
 
+@dataclasses.dataclass(frozen=True, slots=True)
+class OrgInlineToken:
+  """One parsed Org-mode inline token with 0-based half-open offsets.
+
+  Attributes:
+    kind: Token category (`'code'`, `'link'`, `'cite'`, `'fn'`, or `'src'`).
+    start: Inclusive 0-based start offset on the source line.
+    end: Exclusive 0-based end offset on the source line.
+    link: Parsed `OrgLinkSpan` when `kind == 'link'`, otherwise None.
+  """
+
+  kind: OrgInlineTokenKind
+  start: int
+  end: int
+  link: OrgLinkSpan | None = None
+
+
 def _find_drawer_end(
     source_lines: Sequence[str], start_index: int
 ) -> int | None:
@@ -100,6 +125,7 @@ def _mask_org_blocks(source_lines: Sequence[str]) -> _OrgBlockPass:
   zones: list[models.LineZone] = []
   suppressions: list[models.LineSuppression] = []
   title_lines: set[int] = set()
+  description_lines: set[int] = set()
   comment_block_lines: set[int] = set()
 
   active_fence_block = ''
@@ -162,11 +188,15 @@ def _mask_org_blocks(source_lines: Sequence[str]) -> _OrgBlockPass:
         zone = models.LineZone.QUOTE
       elif _ORG_PROSE_WRAPPER_RE.match(line):
         zone = models.LineZone.FRONTMATTER
-      elif title_match := _ORG_TITLE_RE.match(line):
-        prefix, title_text = title_match.group(1), title_match.group(2)
+      elif kw_match := ORG_PROSE_KEYWORD_RE.match(line):
+        prefix, value_text = kw_match.group(1), kw_match.group(2)
         uncommented_line = line
-        prose_line = ' ' * len(prefix) + title_text
-        title_lines.add(line_index)
+        prose_line = ' ' * len(prefix) + value_text
+        lowered_prefix = prefix.lstrip().lower()
+        if lowered_prefix.startswith(('#+title:', '#+subtitle:')):
+          title_lines.add(line_index)
+        elif lowered_prefix.startswith('#+description:'):
+          description_lines.add(line_index)
       elif _ORG_KEYWORD_RE.match(line):
         zone = models.LineZone.FRONTMATTER
       elif _ORG_FIXED_WIDTH_RE.match(line):
@@ -200,15 +230,16 @@ def _mask_org_blocks(source_lines: Sequence[str]) -> _OrgBlockPass:
       zones=zones,
       suppressions=tuple(suppressions),
       title_lines=frozenset(title_lines),
+      description_lines=frozenset(description_lines),
       comment_block_lines=frozenset(comment_block_lines),
   )
 
 
-def _parse_org_heading(line: str) -> tuple[int, str, frozenset[str]]:
-  """Returns `(level, normalized_title, lower_tags)` for an Org heading line."""
+def _parse_org_heading(line: str) -> tuple[int, str, str, frozenset[str]]:
+  """Returns `(level, title, normalized_title, lower_tags)` for a heading."""
   match = mask_blocks.ORG_HEADING_RE.match(line)
   if not match:
-    return (0, '', frozenset())
+    return (0, '', '', frozenset())
   level = len(match.group(1))
   title = match.group(2).strip()
   tags: frozenset[str] = frozenset()
@@ -220,19 +251,21 @@ def _parse_org_heading(line: str) -> tuple[int, str, frozenset[str]]:
   title = ORG_TODO_PREFIX_RE.sub('', title)
   title = ORG_PRIORITY_PREFIX_RE.sub('', title)
   normalized = mask_blocks.HEADING_NUM_PREFIX_RE.sub('', title).lower()
-  return (level, normalized, tags)
+  return (level, title, normalized, tags)
 
 
 def _mark_org_sections_and_metadata(
     source_lines: Sequence[str],
     block_pass: _OrgBlockPass,
-) -> None:
-  """Marks Org section, `NOEXPORT`, and `TOP_METADATA` zones."""
+) -> tuple[models.Heading, ...]:
+  """Marks Org section, `HEADING`, `NOEXPORT`, and `TOP_METADATA` zones."""
   uncommented = block_pass.uncommented
   prose = block_pass.prose
   zones = block_pass.zones
   title_lines = block_pass.title_lines
+  description_lines = block_pass.description_lines
   comment_block_lines = block_pass.comment_block_lines
+  headings: list[models.Heading] = []
 
   in_appendix = False
   in_for_agents = False
@@ -257,9 +290,13 @@ def _mark_org_sections_and_metadata(
     elif line_index in title_lines:
       if top_state in ('before_title', 'after_title'):
         top_state = 'after_title'
+    elif line_index in description_lines:
+      if top_state == 'in_list':
+        top_state = 'done'
     else:
-      heading_level, normalized, tags = _parse_org_heading(line)
+      heading_level, title, normalized, tags = _parse_org_heading(line)
       if heading_level > 0:
+        zones[line_index] |= models.LineZone.HEADING
         top_state = 'done'
         if in_appendix and heading_level <= appendix_level:
           in_appendix = False
@@ -272,6 +309,15 @@ def _mark_org_sections_and_metadata(
         if 'noexport' in tags and not in_noexport:
           in_noexport = True
           noexport_level = heading_level
+        if not in_noexport:
+          headings.append(
+              models.Heading(
+                  line=line_index + 1,
+                  level=heading_level,
+                  text=title,
+                  raw=line,
+              )
+          )
         if mask_blocks.APPENDIX_TITLE_RE.match(normalized) and not in_appendix:
           in_appendix = True
           appendix_level = heading_level
@@ -303,6 +349,8 @@ def _mark_org_sections_and_metadata(
     if in_noexport:
       zones[line_index] |= models.LineZone.NOEXPORT
       prose[line_index] = ' ' * len(source_lines[line_index])
+
+  return tuple(headings)
 
 
 def _mask_org_hr_tables_and_footnotes(
@@ -392,25 +440,6 @@ def find_org_code_span_end(line: str, start: int, end_limit: int) -> int | None:
   return None
 
 
-def _mask_org_code_span(
-    line: str,
-    prose_chars: list[str],
-    start: int,
-    end_limit: int,
-    line_number: int,
-    spans: list[models.CodeSpan],
-) -> int | None:
-  """Masks an Org `=verbatim=` or `~code~` span starting at `start`."""
-  next_pos = find_org_code_span_end(line, start, end_limit)
-  if next_pos is None:
-    return None
-  spans.append(
-      models.CodeSpan(line_number, start + 1, line[start + 1 : next_pos - 1])
-  )
-  prose_chars[start:next_pos] = [' '] * (next_pos - start)
-  return next_pos
-
-
 def parse_org_link(line: str, start: int) -> OrgLinkSpan | None:
   """Parses an Org `[[target]]` or `[[target][desc]]` bracket link at `start`.
 
@@ -461,43 +490,78 @@ def parse_org_link(line: str, start: int) -> OrgLinkSpan | None:
   return None
 
 
-def _mask_org_link_at(
-    line_text: str,
-    prose_chars: list[str],
-    start: int,
-    line_number: int,
-    spans: list[models.CodeSpan],
-    dests: list[models.LinkDestination],
-    masked_cols: list[int],
-) -> int | None:
-  """Masks an Org bracket link at `start` in place; returns end pos or None."""
-  parsed = parse_org_link(line_text, start)
-  if parsed is None:
-    return None
-  if target_text := line_text[parsed.target_start : parsed.target_end].strip():
-    dests.append(
-        models.LinkDestination(
-            target_text,
-            line_number,
-            parsed.target_start + 1,
-            is_markdown_link=False,
-        )
-    )
-  if parsed.desc_start is None or parsed.desc_end is None:
-    prose_chars[start : parsed.link_end] = [' '] * (parsed.link_end - start)
-    masked_cols.append(start)
-    return parsed.link_end
-  prose_chars[start : parsed.desc_start] = [' '] * (parsed.desc_start - start)
-  prose_chars[parsed.desc_end : parsed.link_end] = [' '] * (
-      parsed.link_end - parsed.desc_end
-  )
-  desc_pos = parsed.desc_start
-  while desc_pos < parsed.desc_end:
-    next_pos = _mask_org_code_span(
-        line_text, prose_chars, desc_pos, parsed.desc_end, line_number, spans
-    )
-    desc_pos = next_pos if next_pos is not None else desc_pos + 1
-  return parsed.link_end
+def iter_org_inline_tokens(
+    line: str, *, include_footnotes_and_src: bool = False
+) -> Iterator[OrgInlineToken]:
+  """Yields parsed Org inline tokens on `line` in source order.
+
+  For bracket links with descriptions (`[[target][desc]]`), yields the `'link'`
+  token followed immediately by any nested `'code'` tokens inside its
+  description span.
+
+  Args:
+    line: Source line text to scan.
+    include_footnotes_and_src: When True, also yields `[fn:...]` footnote
+      references (`'fn'`) and inline `src_<lang>{...}` blocks (`'src'`).
+
+  Yields:
+    `OrgInlineToken` objects with 0-based half-open `[start, end)` offsets.
+  """
+  has_basic = '=' in line or '~' in line or '[[' in line or '[cite' in line
+  has_extra = include_footnotes_and_src and ('[fn:' in line or 'src_' in line)
+  if not (has_basic or has_extra):
+    return
+
+  pos = 0
+  line_len = len(line)
+  while pos < line_len:
+    char = line[pos]
+    if char in ('=', '~'):
+      if (span_end := find_org_code_span_end(line, pos, line_len)) is not None:
+        yield OrgInlineToken('code', pos, span_end)
+        pos = span_end
+        continue
+    elif line.startswith('[[', pos):
+      if (parsed := parse_org_link(line, pos)) is not None:
+        yield OrgInlineToken('link', pos, parsed.link_end, link=parsed)
+        if parsed.desc_start is not None and parsed.desc_end is not None:
+          desc_pos = parsed.desc_start
+          while desc_pos < parsed.desc_end:
+            if (
+                line[desc_pos] in ('=', '~')
+                and (
+                    span_end := find_org_code_span_end(
+                        line, desc_pos, parsed.desc_end
+                    )
+                )
+                is not None
+            ):
+              yield OrgInlineToken('code', desc_pos, span_end)
+              desc_pos = span_end
+            else:
+              desc_pos += 1
+        pos = parsed.link_end
+        continue
+    elif line.startswith('[cite', pos):
+      if cite_match := ORG_CITE_RE.match(line, pos):
+        yield OrgInlineToken('cite', pos, cite_match.end())
+        pos = cite_match.end()
+        continue
+    elif include_footnotes_and_src and line.startswith('[fn:', pos):
+      if fn_match := ORG_FN_REF_RE.match(line, pos):
+        yield OrgInlineToken('fn', pos, fn_match.end())
+        pos = fn_match.end()
+        continue
+    elif (
+        include_footnotes_and_src
+        and line.startswith('src_', pos)
+        and (pos == 0 or not (line[pos - 1].isalnum() or line[pos - 1] == '_'))
+    ):
+      if src_match := ORG_INLINE_SRC_RE.match(line, pos):
+        yield OrgInlineToken('src', pos, src_match.end())
+        pos = src_match.end()
+        continue
+    pos += 1
 
 
 def _mask_org_inline_line(
@@ -521,41 +585,43 @@ def _mask_org_inline_line(
   spans: list[models.CodeSpan] = []
   dests: list[models.LinkDestination] = []
   masked_cols: list[int] = []
-  pos = 0
-  line_len = len(line_text)
 
-  while pos < line_len:
-    char = line_text[pos]
-    if char in ('=', '~'):
-      if (
-          next_pos := _mask_org_code_span(
-              line_text, prose_chars, pos, line_len, line_number, spans
-          )
-      ) is not None:
-        pos = next_pos
-        continue
-    elif line_text.startswith('[[', pos):
-      if (
-          next_pos := _mask_org_link_at(
-              line_text,
-              prose_chars,
-              pos,
+  for token in iter_org_inline_tokens(line_text):
+    if token.kind == 'code':
+      spans.append(
+          models.CodeSpan(
               line_number,
-              spans,
-              dests,
-              masked_cols,
+              token.start + 1,
+              line_text[token.start + 1 : token.end - 1],
           )
-      ) is not None:
-        pos = next_pos
-        continue
-    elif line_text.startswith('[cite', pos):
-      if cite_match := ORG_CITE_RE.match(line_text, pos):
-        cite_end = cite_match.end()
-        prose_chars[pos:cite_end] = [' '] * (cite_end - pos)
-        masked_cols.append(pos)
-        pos = cite_end
-        continue
-    pos += 1
+      )
+      prose_chars[token.start : token.end] = [' '] * (token.end - token.start)
+    elif token.kind == 'link' and token.link is not None:
+      parsed = token.link
+      if target_text := line_text[
+          parsed.target_start : parsed.target_end
+      ].strip():
+        dests.append(
+            models.LinkDestination(
+                target_text,
+                line_number,
+                parsed.target_start + 1,
+                is_markdown_link=False,
+            )
+        )
+      if parsed.desc_start is None or parsed.desc_end is None:
+        prose_chars[token.start : token.end] = [' '] * (token.end - token.start)
+        masked_cols.append(token.start)
+      else:
+        prose_chars[token.start : parsed.desc_start] = [' '] * (
+            parsed.desc_start - token.start
+        )
+        prose_chars[parsed.desc_end : token.end] = [' '] * (
+            token.end - parsed.desc_end
+        )
+    elif token.kind == 'cite':
+      prose_chars[token.start : token.end] = [' '] * (token.end - token.start)
+      masked_cols.append(token.start)
 
   bare_dests = mask_inline.mask_angle_and_bare_urls(
       line_text, prose_chars, line_number
@@ -584,12 +650,21 @@ def mask_org(
   """
   source = mask_blocks.build_source_document(source_text, filename)
   block_pass = _mask_org_blocks(source.source_lines)
-  _mark_org_sections_and_metadata(source.source_lines, block_pass)
+  headings = _mark_org_sections_and_metadata(source.source_lines, block_pass)
   _mask_org_hr_tables_and_footnotes(
       source.source_lines,
       block_pass.uncommented,
       block_pass.prose,
       block_pass.zones,
+  )
+  mask_blocks.mark_list_items(
+      block_pass.uncommented,
+      block_pass.zones,
+      item_re=mask_blocks.ORG_LIST_ANY_ITEM_RE,
+      extra_boundary_res=(
+          mask_blocks.ORG_FOOTNOTE_DEF_RE,
+          ORG_PROSE_KEYWORD_RE,
+      ),
   )
 
   code_spans: list[models.CodeSpan] = []
@@ -626,4 +701,5 @@ def mask_org(
       spans_by_line=mask_inline.index_spans_by_line(spans_tuple),
       syntax='org',
       masked_token_cols_by_line=types.MappingProxyType(masked_cols_by_line),
+      headings=headings,
   )

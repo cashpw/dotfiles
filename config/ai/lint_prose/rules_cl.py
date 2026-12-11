@@ -6,6 +6,98 @@ from . import mask_blocks
 from . import models
 
 
+def locate_cl_trailers_and_footers(
+    source_lines: Sequence[str],
+    ignore_prefixes: Sequence[str],
+    *,
+    zones: Sequence[models.LineZone] | None = None,
+    syntax: models.DocSyntax = 'markdown',
+) -> models.ClFooterSpans:
+  """Locates ignored comment/trailer blocks and trailing `KEY=value` tags.
+
+  Args:
+    source_lines: Raw document lines.
+    ignore_prefixes: Leading trailer prefixes (and their indented continuations)
+      to exclude from body and footer scanning.
+    zones: Optional per-line `LineZone` flags aligned with `source_lines`. When
+      `syntax == 'commit'` and `zones` is provided, lines marked
+      `LineZone.FRONTMATTER` are reused as ignored indices; when None, a
+      fence-aware scan of `source_lines` is performed instead.
+    syntax: Active document syntax. Commit comments (`JJ:`, single-`#`) and
+      scissor blocks are only ignored when `syntax == 'commit'`.
+
+  Returns:
+    `ClFooterSpans` containing ignored line indices, trailing footer indices,
+    and stripped footer values.
+  """
+  line_count = len(source_lines)
+  ignored: set[int] = set()
+  if syntax == 'commit':
+    if zones is not None:
+      if len(zones) != line_count:
+        raise ValueError(
+            f'zones length ({len(zones)}) must match source_lines length '
+            f'({line_count}).'
+        )
+      ignored.update(
+          line_index
+          for line_index, zone in enumerate(zones)
+          if zone & models.LineZone.FRONTMATTER
+      )
+    else:
+      ignored.update(mask_blocks.commit_comment_indices(source_lines))
+
+  if ignore_prefixes:
+    prefixes = tuple(ignore_prefixes)
+    line_index = 0
+    while line_index < line_count:
+      if line_index in ignored or not source_lines[
+          line_index
+      ].lstrip().startswith(prefixes):
+        line_index += 1
+        continue
+      ignored.add(line_index)
+      line_index += 1
+      while line_index < line_count:
+        if line_index in ignored:
+          break
+        next_line = source_lines[line_index]
+        is_cont = next_line.startswith(
+            (' ', '\t')
+        ) or next_line.lstrip().startswith(prefixes)
+        if (
+            not next_line.strip()
+            or mask_blocks.FOOTER_TAG_RE.match(next_line.strip())
+            or not is_cont
+        ):
+          break
+        ignored.add(line_index)
+        line_index += 1
+
+  line_index = line_count - 1
+  while line_index >= 0 and (
+      not source_lines[line_index].strip() or line_index in ignored
+  ):
+    line_index -= 1
+
+  footers: set[int] = set()
+  while line_index >= 0:
+    if line_index in ignored:
+      line_index -= 1
+      continue
+    stripped = source_lines[line_index].strip()
+    if not stripped or not mask_blocks.FOOTER_TAG_RE.match(stripped):
+      break
+    footers.add(line_index)
+    line_index -= 1
+
+  return models.ClFooterSpans(
+      ignored_indices=frozenset(ignored),
+      footer_indices=frozenset(footers),
+      footer_values=frozenset(source_lines[idx].strip() for idx in footers),
+  )
+
+
 def _last_nonblank_line_number(
     source_lines: Sequence[str],
     ignored_indices: Set[int] = frozenset(),
@@ -270,8 +362,7 @@ def check_cl_hygiene(
     doc: Masked CL description document.
     cfg: Compiled CL hygiene configuration for the active profile.
     footer_spans: Precomputed trailer/footer spans, or None to compute them via
-      `mask_blocks.locate_cl_trailers_and_footers` using
-      `cfg.footer_ignore_prefixes`.
+      `locate_cl_trailers_and_footers` using `cfg.footer_ignore_prefixes`.
     require_footers: When False, skips required final footer tag checks.
 
   Returns:
@@ -281,7 +372,7 @@ def check_cl_hygiene(
   if not doc.source_lines:
     return ()
   if footer_spans is None:
-    spans = mask_blocks.locate_cl_trailers_and_footers(
+    spans = locate_cl_trailers_and_footers(
         doc.source_lines,
         cfg.footer_ignore_prefixes,
         zones=doc.zones,

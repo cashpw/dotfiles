@@ -10,7 +10,6 @@ import types
 from typing import TypeVar
 
 from . import config as config_loader
-from . import mask_blocks
 from . import mask_inline
 from . import models
 from . import rules_patterns
@@ -214,7 +213,7 @@ def _run_structural(
       from . import rules_cl  # pylint: disable=g-import-not-at-top
 
       if cl_footer_spans is None:
-        spans = mask_blocks.locate_cl_trailers_and_footers(
+        spans = rules_cl.locate_cl_trailers_and_footers(
             doc.source_lines,
             cl_cfg.footer_ignore_prefixes,
             zones=doc.zones,
@@ -230,6 +229,7 @@ def _run_structural(
     return filter_suppressed(findings, doc)
 
   # Deferred to keep `--safety-only` cold-start latency under 10 ms.
+  from . import rules_prose  # pylint: disable=g-import-not-at-top
   from . import rules_structure  # pylint: disable=g-import-not-at-top
 
   findings.extend(
@@ -237,16 +237,14 @@ def _run_structural(
           doc, compiled_config.backticked_prose_patterns, profile=profile
       )
   )
-  findings.extend(rules_structure.check_unicode_em_dashes(doc))
-  findings.extend(rules_structure.check_unspaced_ascii_em_dashes(doc))
-  findings.extend(rules_structure.check_invisible_unicode(doc))
-  findings.extend(rules_structure.check_markdown_typography(doc))
+  findings.extend(rules_prose.check_unicode_em_dashes(doc))
+  findings.extend(rules_prose.check_unspaced_ascii_em_dashes(doc))
+  findings.extend(rules_prose.check_invisible_unicode(doc))
+  findings.extend(rules_prose.check_markdown_typography(doc))
 
   if profile_config.backtick_density.enabled:
     findings.extend(
-        rules_structure.check_backtick_density(
-            doc, profile_config.backtick_density
-        )
+        rules_prose.check_backtick_density(doc, profile_config.backtick_density)
     )
   if profile_config.bold_colon_wall.enabled:
     findings.extend(
@@ -254,6 +252,8 @@ def _run_structural(
             doc, profile_config.bold_colon_wall
         )
     )
+    if profile_config.bold_colon_wall.warn_whole_paragraph:
+      findings.extend(rules_prose.check_whole_paragraph_bold(doc))
   if profile_config.bold_label_echo.enabled:
     findings.extend(rules_structure.check_bold_label_echo(doc))
   if profile_config.nested_list.enabled:
@@ -723,7 +723,10 @@ def _lint_sources(
     doc = _mask_for_syntax(source_text, filename, doc_syntax)
     cl_spans = None
     if validated_profile == 'cl-desc':
-      cl_spans = mask_blocks.locate_cl_trailers_and_footers(
+      # Deferred so non-CL `--safety-only` runs skip importing CL rules.
+      from . import rules_cl  # pylint: disable=g-import-not-at-top
+
+      cl_spans = rules_cl.locate_cl_trailers_and_footers(
           doc.source_lines,
           profile_config.cl_hygiene.footer_ignore_prefixes,
           zones=doc.zones,
@@ -810,13 +813,12 @@ def _lint_sources(
 
   stats: models.DocumentStats | None = None
   if options.include_stats:
-    from . import rules_structure  # pylint: disable=g-import-not-at-top
+    from . import prose_ir  # pylint: disable=g-import-not-at-top
 
     per_doc_metrics = [
-        rules_structure.compute_doc_prose_metrics(doc)
-        for doc, _ in prepared_docs
+        prose_ir.compute_doc_prose_metrics(doc) for doc, _ in prepared_docs
     ]
-    stats = rules_structure.summarize_stats(per_doc_metrics, final_findings)
+    stats = prose_ir.summarize_stats(per_doc_metrics, final_findings)
 
   return _make_result(
       validated_profile,

@@ -15,14 +15,16 @@ MODULE_LAYERS: Mapping[str, int] = types.MappingProxyType({
     'mask_blocks': 2,
     'mask_inline': 2,
     'mask_org': 2,
-    'rules_patterns': 3,
-    'rules_structure': 3,
-    'rules_acronyms': 3,
-    'rules_cl': 3,
-    'vale': 4,
-    'harper': 4,
-    'engine': 5,
-    'lint_prose': 5,
+    'prose_ir': 3,
+    'rules_patterns': 4,
+    'rules_prose': 4,
+    'rules_structure': 4,
+    'rules_acronyms': 4,
+    'rules_cl': 4,
+    'vale': 5,
+    'harper': 5,
+    'engine': 6,
+    'lint_prose': 6,
 })
 
 _ALLOWED_SAME_LAYER_EDGES: frozenset[tuple[str, str]] = frozenset({
@@ -44,7 +46,18 @@ _PURE_CORE_MODULES: frozenset[str] = frozenset({
     'mask_blocks',
     'mask_inline',
     'mask_org',
+    'prose_ir',
     'rules_patterns',
+    'rules_prose',
+    'rules_structure',
+    'rules_acronyms',
+    'rules_cl',
+})
+
+_NO_MASK_ORG_MODULES: frozenset[str] = frozenset({
+    'prose_ir',
+    'rules_patterns',
+    'rules_prose',
     'rules_structure',
     'rules_acronyms',
     'rules_cl',
@@ -60,12 +73,14 @@ _FORBIDDEN_IO_MODULES: frozenset[str] = frozenset({
 
 _SAFETY_ONLY_FORBIDDEN_MODULES: frozenset[str] = frozenset({
     'mask_org',
+    'prose_ir',
     'vale',
     'harper',
     'subprocess',
     'tempfile',
     'shutil',
     'argparse',
+    'rules_prose',
     'rules_structure',
     'rules_acronyms',
     'rules_cl',
@@ -331,7 +346,8 @@ class ArchitectureGuardrailsTest(unittest.TestCase):
             )
     self.assertEqual(violations, [], msg='\n'.join(violations))
 
-  def test_safety_only_markdown_defers_optional_modules(self):
+  def _run_import_probe(self, lint_call_source: str) -> list[str]:
+    """Runs a `python3 -S -B` probe and returns loaded module names."""
     python3 = shutil.which('python3')
     if not python3:
       self.skipTest('python3 not found on PATH')
@@ -369,10 +385,7 @@ class ArchitectureGuardrailsTest(unittest.TestCase):
         'compiled = config.parse_config(\n'
         '    raw, overlay_data=None, base_dir=base_dir, overlay_dir=None\n'
         ')\n'
-        "res = lint_prose.lint_text('Clean prose.\\n', safety_only=True,"
-        ' config=compiled, use_user_glossary=False)\n'
-        'if not res.ok:\n'
-        "  raise SystemExit('Unexpected safety_only failure')\n"
+        f'{lint_call_source}\n'
         'print(json.dumps(sorted(sys.modules)))\n'
     )
     env = {'PYTHONPATH': parent_dir}
@@ -387,7 +400,15 @@ class ArchitectureGuardrailsTest(unittest.TestCase):
         check=False,
     )
     self.assertEqual(proc.returncode, 0, msg=proc.stderr)
-    loaded_modules = json.loads(proc.stdout)
+    return json.loads(proc.stdout)
+
+  def test_safety_only_markdown_defers_optional_modules(self):
+    loaded_modules = self._run_import_probe(
+        "res = lint_prose.lint_text('Clean prose.\\n', safety_only=True,"
+        ' config=compiled, use_user_glossary=False)\n'
+        'if not res.ok:\n'
+        "  raise SystemExit('Unexpected safety_only failure')"
+    )
     leaked_set: set[str] = set()
     for mod in loaded_modules:
       for forbidden in _SAFETY_ONLY_FORBIDDEN_MODULES:
@@ -398,6 +419,44 @@ class ArchitectureGuardrailsTest(unittest.TestCase):
         leaked,
         [],
         msg=f'Deferred modules loaded on --safety-only: {leaked}',
+    )
+
+  def test_markdown_rules_and_prose_ir_never_import_mask_org(self):
+    pkg_dir = _package_dir()
+    violations: list[str] = []
+    for mod_name in sorted(_NO_MASK_ORG_MODULES):
+      tree = _parse_file(os.path.join(pkg_dir, f'{mod_name}.py'))
+      for node in ast.walk(tree):
+        if not isinstance(node, ast.ImportFrom) or node.level <= 0:
+          continue
+        targets = (
+            [node.module.split('.')[0]]
+            if node.module
+            else [alias.name for alias in node.names if alias.name != '*']
+        )
+        if 'mask_org' in targets:
+          violations.append(
+              f'{mod_name}.py:{node.lineno} imports mask_org (breaks Markdown '
+              'SrcFS cold-start isolation)'
+          )
+    self.assertEqual(violations, [], msg='\n'.join(violations))
+
+    loaded_modules = self._run_import_probe(
+        "res = lint_prose.lint_text('# Title\\n\\nClean prose.\\n', "
+        'use_vale=False, use_harper=False, include_stats=True, '
+        'config=compiled, use_user_glossary=False)\n'
+        'if not res.ok:\n'
+        "  raise SystemExit('Unexpected Markdown structural failure')"
+    )
+    leaked_org = [
+        mod
+        for mod in loaded_modules
+        if mod == 'mask_org' or mod.endswith('.mask_org')
+    ]
+    self.assertEqual(
+        leaked_org,
+        [],
+        msg=f'mask_org loaded during Markdown structural run: {leaked_org}',
     )
 
   def test_synced_tests_obey_forge_and_hermeticity_hygiene(self):

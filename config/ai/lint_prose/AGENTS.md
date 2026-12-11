@@ -11,7 +11,7 @@ Change                   | Destination
 Regex or safety rule     | `profiles.json` (or overlay `overlay.json`)
 Phrase or voice rule     | `config/vale/styles/cashpw/*.yml`
 Grammar or spelling tune | `harper_*` keys in `profiles.json` or overlay
-Stateful structural rule | Python `rules_*.py` wired in `engine.py`
+Stateful prose/structure rule | `rules_prose.py` / `rules_structure.py` (using `prose_ir.py`) wired in `engine.py`
 New surface profile      | `profiles` map in `profiles.json` or overlay
 
 Keep host- or work-specific rules, vocabularies, and profiles inside external
@@ -27,10 +27,11 @@ logic in shared modules.
     `--no-vale --no-harper --overlay=<empty-dir> --format=json` and unset
     `LINT_PROSE_GLOSSARY_PATH` so host overlays and glossaries cannot inject
     rules or terms.
-3.  Inspect masked views (`uncommented_lines`, `prose_lines`, `zones`) before
-    editing a rule. When non-prose syntax (code, links, drawers, comments,
-    quotes, or trailers) leaks into prose, fix it in `mask_blocks.py`,
-    `mask_inline.py`, or `mask_org.py` rather than patching the rule.
+3.  Inspect masked views (`uncommented_lines`, `prose_lines`, `zones`,
+    `headings`) before editing a rule. When non-prose syntax (code, links,
+    drawers, comments, quotes, or trailers) leaks into prose, fix it in
+    `mask_blocks.py`, `mask_inline.py`, or `mask_org.py` rather than patching
+    the rule.
 4.  Add a minimal regression test in the owning suite (and a golden corpus case
     when cross-cutting).
 
@@ -42,8 +43,10 @@ logic in shared modules.
 -   Downstream hook and overlay callers import `lint_prose.lint_text` and
     `lint_prose.load_config` in-process under `python3 -S -B` via synthetic
     namespace packages. Keep `--safety-only` cold starts fast by deferring
-    optional imports (`mask_org`, `vale`, `harper`, `argparse`, `shutil`,
-    `subprocess`, `tempfile`).
+    optional imports (`mask_org`, `prose_ir`, `rules_prose`, `rules_structure`,
+    `rules_acronyms`, `rules_cl`, `vale`, `harper`, `argparse`, `shutil`,
+    `subprocess`, `tempfile`). Never import `mask_org` from `prose_ir` or any
+    `rules_*` module so Markdown runs skip loading Org masking.
 -   Keep every module in this package pure Python standard library with relative
     intra-package imports so upstream syncing works without external
     dependencies.
