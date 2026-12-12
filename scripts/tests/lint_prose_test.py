@@ -27,14 +27,6 @@ def _rules(result: lint_prose.LintResult) -> list[str]:
   return [finding.rule for finding in result.findings]
 
 
-def _clean_host_env() -> dict[str, str]:
-  return {
-      key: value
-      for key, value in os.environ.items()
-      if key not in ('LINT_PROSE_OVERLAY_DIR', 'LINT_PROSE_GLOSSARY_PATH')
-  }
-
-
 class CliPackagingAndSymlinkTest(unittest.TestCase):
 
   def setUp(self):
@@ -62,7 +54,7 @@ class CliPackagingAndSymlinkTest(unittest.TestCase):
         input='Simple prose — with em-dash.\n',
         text=True,
         capture_output=True,
-        env=_clean_host_env(),
+        env=test_support.isolated_env(),
         check=False,
     )
     self.assertEqual(proc.returncode, 1, msg=proc.stderr)
@@ -92,7 +84,7 @@ class CliPackagingAndSymlinkTest(unittest.TestCase):
           input='Clean prose sentence.\n',
           text=True,
           capture_output=True,
-          env=_clean_host_env(),
+          env=test_support.isolated_env(),
           check=False,
       )
       self.assertEqual(proc.returncode, 0, msg=proc.stderr)
@@ -153,7 +145,7 @@ class CliPackagingAndSymlinkTest(unittest.TestCase):
       self.assertEqual(sorted(os.listdir(farm_styles_dir)), expected_ymls)
 
       farm_cli = os.path.join(farm_dir, 'lint_prose.py')
-      clean_env = _clean_host_env()
+      clean_env = test_support.isolated_env()
       proc = subprocess.run(
           [
               sys.executable,
@@ -194,7 +186,7 @@ class CliPackagingAndSymlinkTest(unittest.TestCase):
 
   def test_cli_subprocess_stdin_filename_syntax_and_no_required_footers(self):
     cli_path = os.path.join(_LINT_PROSE_DIR, 'lint_prose.py')
-    clean_env = _clean_host_env()
+    clean_env = test_support.isolated_env()
     org_doc = '#+begin_comment\nIgnored — dash.\n#+end_comment\nReal — dash.\n'
     proc = subprocess.run(
         [
@@ -265,7 +257,7 @@ class CliPackagingAndSymlinkTest(unittest.TestCase):
 
   def test_cli_subprocess_ergonomic_flags_stats_and_style_as_info(self):
     cli_path = os.path.join(_LINT_PROSE_DIR, 'lint_prose.py')
-    clean_env = _clean_host_env()
+    clean_env = test_support.isolated_env()
     doc = 'First — dash.\nSecond — dash.\n'
     proc = subprocess.run(
         [
@@ -827,7 +819,7 @@ class HostHarperCanaryTest(unittest.TestCase):
       with open(org_file, 'w', encoding='utf-8') as f_org:
         f_org.write('* TODO Heading with teh typo :tag:\n')
 
-      clean_env = _clean_host_env()
+      clean_env = test_support.isolated_env()
       proc = subprocess.run(
           [
               sys.executable,

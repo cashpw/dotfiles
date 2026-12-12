@@ -65,10 +65,12 @@ class DocProseMetrics:
   """Per-document prose metrics used to aggregate `DocumentStats`.
 
   Attributes:
-    words: Eligible body-prose word count (excluding inline code spans).
-    code_spans: Eligible body-prose inline code span count.
-    sentence_word_counts: Word count per prose sentence (counting each inline
-      code span as one word).
+    words: Prose word count (excluding inline code spans) over every line
+      outside `DENSITY_SKIP_ZONES`, including headings and list items.
+    code_spans: Inline code span count over the same lines as `words`.
+    sentence_word_counts: Word count per sentence (counting each inline code
+      span as one word) over `iter_body_paragraphs` only, so headings and list
+      items never contribute sentences.
   """
 
   words: int
@@ -86,6 +88,9 @@ def iter_prose_blocks(
 
   Unlike `iter_body_paragraphs`, this yields heading and list-item blocks unless
   `LineZone.HEADING` or `LineZone.LIST_ITEM` are included in `skip_zones`.
+  Headings and Org `#+` keyword lines (such as `#+TITLE:` or `#+CAPTION:`)
+  always form single-line blocks so adjacent lines never merge into one
+  sentence.
 
   Args:
     doc: Masked document to segment into prose blocks.
@@ -117,7 +122,9 @@ def iter_prose_blocks(
         yield tuple(current)
         current = []
       continue
-    if zone & models.LineZone.HEADING:
+    if zone & models.LineZone.HEADING or (
+        is_org and line.lstrip().startswith('#+')
+    ):
       if current:
         yield tuple(current)
         current = []
@@ -315,21 +322,26 @@ def iter_sentences(
 
 
 def compute_doc_prose_metrics(doc: models.MaskedDocument) -> DocProseMetrics:
-  """Computes body-prose word, code-span, and sentence-length metrics."""
-  eligible_lines: set[int] = set()
+  """Computes prose word, code-span, and body sentence-length metrics.
+
+  Args:
+    doc: Masked document to measure.
+
+  Returns:
+    `DocProseMetrics` whose `words` and `code_spans` cover every line outside
+    `DENSITY_SKIP_ZONES` and whose `sentence_word_counts` cover body-prose
+    paragraphs only.
+  """
   total_words = 0
   total_spans = 0
   for line_index, zone in enumerate(doc.zones):
     if zone & DENSITY_SKIP_ZONES:
       continue
-    eligible_lines.add(line_index)
     total_words += len(mask_blocks.WORD_RE.findall(doc.prose_lines[line_index]))
     total_spans += len(doc.spans_by_line.get(line_index, ()))
 
   sentence_counts: list[int] = []
-  for paragraph in iter_body_paragraphs(
-      doc, skip_zones=DENSITY_SKIP_ZONES, eligible_lines=eligible_lines
-  ):
+  for paragraph in iter_body_paragraphs(doc, skip_zones=DENSITY_SKIP_ZONES):
     for sentence in iter_sentences(doc, paragraph):
       sentence_counts.append(sentence.word_count)
   return DocProseMetrics(

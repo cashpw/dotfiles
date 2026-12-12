@@ -1,5 +1,6 @@
-"""Pure-stdlib unit tests for config parsing, overlays, glossary, and binaries."""
+"""Pure-stdlib tests for config parsing, overlays, glossary, and binaries."""
 
+import copy
 import json
 import os
 import tempfile
@@ -758,7 +759,7 @@ class ProfileAndOverlayRegistrationTest(unittest.TestCase):
             },
         }
     }
-    snapshot = json.loads(json.dumps(raw_config))
+    snapshot = copy.deepcopy(raw_config)
     compiled = config.parse_config(raw_config)
 
     # Source input dicts must not be mutated during resolution.
@@ -942,6 +943,232 @@ class ProfileAndOverlayRegistrationTest(unittest.TestCase):
               base, {'profiles': {'human-doc': {'disabled_rules': bad_rules}}}
           )
 
+  def test_profile_disabled_rules_split_into_backend_lists_at_parse_time(
+      self,
+  ):
+    compiled = config.parse_config({
+        'profiles': {
+            'doc': {
+                'vale_disabled_rules': ['cashpw.Headings'],
+                'harper_disabled_rules': ['OxfordComma'],
+                'disabled_rules': [
+                    'em-dash',
+                    'cashpw.Slop',
+                    'CASHPW.HEADINGS',
+                    'HARPER.LongSentences',
+                    'harper.oxfordcomma',
+                ],
+            }
+        }
+    })
+    doc = compiled.profiles['doc']
+    self.assertEqual(
+        doc.disabled_rules,
+        (
+            'em-dash',
+            'cashpw.Slop',
+            'CASHPW.HEADINGS',
+            'HARPER.LongSentences',
+            'harper.oxfordcomma',
+        ),
+    )
+    self.assertEqual(
+        doc.vale_disabled_rules, ('cashpw.Headings', 'cashpw.Slop')
+    )
+    self.assertEqual(
+        doc.harper_disabled_rules, ('OxfordComma', 'LongSentences')
+    )
+
+    base = test_support.load_base_data()
+    for field_name, bad_rules in (
+        ('disabled_rules', ['harper.']),
+        ('disabled_rules', ['HARPER.']),
+        # Harper lists reject surrounding whitespace like `disabled_rules`.
+        ('harper_disabled_rules', [' OxfordComma']),
+        ('harper_disabled_rules', ['OxfordComma ']),
+    ):
+      with self.subTest(field_name=field_name, bad_rules=bad_rules):
+        with self.assertRaisesRegex(ValueError, field_name):
+          config.parse_config(
+              base, {'profiles': {'human-doc': {field_name: bad_rules}}}
+          )
+
+  def test_merge_and_split_rule_names(self):
+    self.assertEqual(
+        config.merge_rule_names(['a', 'B'], ('b', 'C'), iter(['A', 'd'])),
+        ('a', 'B', 'C', 'd'),
+    )
+    self.assertEqual(config.merge_rule_names(), ())
+    self.assertEqual(
+        config.split_backend_rule_names((
+            'em-dash',
+            'cashpw.Slop',
+            'Harper.LongSentences',
+            'harper.longsentences',
+            'CASHPW.SLOP',
+        )),
+        (('cashpw.Slop',), ('LongSentences',)),
+    )
+
+  def test_footnote_integrity_merges_across_mode_and_legacy_keys(self):
+    cases: tuple[tuple[str, dict[str, object], dict[str, object], str], ...] = (
+        (
+            'legacy_disable_over_legacy_ban_all',
+            {'enabled': True, 'ban_all': True},
+            {'enabled': False},
+            'disabled',
+        ),
+        (
+            'legacy_disable_over_mode_ban_all',
+            {'mode': 'ban_all'},
+            {'enabled': False},
+            'disabled',
+        ),
+        (
+            'legacy_unban_over_mode_ban_all',
+            {'mode': 'ban_all'},
+            {'ban_all': False},
+            'validate',
+        ),
+        (
+            'legacy_ban_all_over_disabled',
+            {'enabled': False},
+            {'ban_all': True},
+            'ban_all',
+        ),
+        (
+            'legacy_enable_over_mode_disabled',
+            {'mode': 'disabled'},
+            {'enabled': True},
+            'validate',
+        ),
+        (
+            'legacy_enable_keeps_inherited_ban_all',
+            {'enabled': True, 'ban_all': True},
+            {'enabled': True},
+            'ban_all',
+        ),
+        (
+            'mode_over_legacy',
+            {'enabled': True, 'ban_all': True},
+            {'mode': 'validate'},
+            'validate',
+        ),
+    )
+    for case_name, parent, child, expected in cases:
+      with self.subTest(case=case_name, path='extends'):
+        compiled = config.parse_config({
+            'profiles': {
+                'root': {'footnote_integrity': parent},
+                'child': {'extends': 'root', 'footnote_integrity': child},
+            }
+        })
+        self.assertIs(
+            compiled.profiles['child'].footnote_integrity.mode,
+            models.FootnoteMode(expected),
+        )
+      with self.subTest(case=case_name, path='overlay'):
+        compiled = config.parse_config(
+            {'profiles': {'root': {'footnote_integrity': parent}}},
+            {'profiles': {'root': {'footnote_integrity': child}}},
+        )
+        self.assertIs(
+            compiled.profiles['root'].footnote_integrity.mode,
+            models.FootnoteMode(expected),
+        )
+
+    # A child that sets contradictory legacy keys itself still fails loudly.
+    with self.assertRaisesRegex(ValueError, 'conflicts with ban_all=True'):
+      config.parse_config({
+          'profiles': {
+              'root': {'footnote_integrity': {'mode': 'validate'}},
+              'child': {
+                  'extends': 'root',
+                  'footnote_integrity': {'enabled': False, 'ban_all': True},
+              },
+          }
+      })
+
+  def test_profile_extends_inherits_rule_level_profile_targeting(self):
+    compiled = config.parse_config({
+        'profiles': {
+            'bug': {},
+            'bug-child': {'extends': 'bug'},
+            'doc': {},
+            'doc-child': {'extends': 'doc'},
+            'doc-grandchild': {'extends': 'doc-child'},
+            'doc-excluded-child': {'extends': 'doc'},
+            'notes': {},
+            'notes-child': {'extends': 'notes'},
+        },
+        'shortlink_collision_prefixes': ['go'],
+        'dismissive_triage_patterns': [{'pattern': 'trivial'}],
+        'backticked_prose_patterns': [
+            {'pattern': 'prod', 'exclude_profiles': ['notes']}
+        ],
+        'safety_patterns': [
+            {'rule': 'include-rule', 'pattern': 'x', 'profiles': ['doc']},
+            {
+                'rule': 'override-rule',
+                'pattern': 'z',
+                'exclude_profiles': ['notes', 'doc-excluded-child'],
+                'profile_overrides': {
+                    'doc': {'scope': 'prose'},
+                    'doc-child': {'scope': 'above_details'},
+                },
+            },
+        ],
+    })
+    all_profiles = frozenset(compiled.profiles)
+    doc_family = frozenset(
+        {'doc', 'doc-child', 'doc-grandchild', 'doc-excluded-child'}
+    )
+
+    self.assertIsNotNone(compiled.shortlink_collisions)
+    self.assertEqual(
+        compiled.shortlink_collisions.profiles, {'bug', 'bug-child'}
+    )
+    (dismissive,) = compiled.dismissive_triage_patterns
+    self.assertEqual(dismissive.profiles, {'bug', 'bug-child'})
+    (backtick,) = compiled.backticked_prose_patterns
+    self.assertEqual(backtick.profiles, all_profiles - {'notes', 'notes-child'})
+    include_rules = [
+        rule for rule in compiled.safety_patterns if rule.rule == 'include-rule'
+    ]
+    self.assertEqual(len(include_rules), 1)
+    self.assertEqual(include_rules[0].profiles, doc_family)
+
+    override_rules = [
+        rule
+        for rule in compiled.safety_patterns
+        if rule.rule == 'override-rule'
+    ]
+    scope_by_profile: dict[str, models.PatternScope | None] = {}
+    for profile_name in sorted(all_profiles):
+      active = [
+          rule
+          for rule in override_rules
+          if rule.profiles is None or profile_name in rule.profiles
+      ]
+      self.assertLessEqual(len(active), 1, msg=profile_name)
+      scope_by_profile[profile_name] = active[0].scope if active else None
+    self.assertEqual(
+        scope_by_profile,
+        {
+            'bug': models.PatternScope.RAW,
+            'bug-child': models.PatternScope.RAW,
+            'doc': models.PatternScope.PROSE,
+            # An explicit child override wins over the parent override.
+            'doc-child': models.PatternScope.ABOVE_DETAILS,
+            # The nearest ancestor override wins.
+            'doc-grandchild': models.PatternScope.ABOVE_DETAILS,
+            # An explicit child exclusion wins over the parent override.
+            'doc-excluded-child': None,
+            'notes': None,
+            'notes-child': None,
+        },
+    )
+
 
 class GlossaryAndDisableParsingTest(unittest.TestCase):
 
@@ -1079,111 +1306,86 @@ class GlossaryAndDisableParsingTest(unittest.TestCase):
 
 class BackendBinaryResolutionTest(unittest.TestCase):
 
-  def test_resolve_backend_binary_precedence_and_fallbacks(self):
-    with tempfile.TemporaryDirectory() as tmp_dir:
-      home_dir = os.path.join(tmp_dir, 'home')
-      local_bin = os.path.join(home_dir, '.local', 'bin')
-      path_dir = os.path.join(tmp_dir, 'path_bin')
-      os.makedirs(local_bin)
-      os.makedirs(path_dir)
+  def setUp(self):
+    super().setUp()
+    tmp_dir = tempfile.TemporaryDirectory()
+    self.addCleanup(tmp_dir.cleanup)
+    self._home_dir = os.path.join(tmp_dir.name, 'home')
+    self._local_bin = os.path.join(self._home_dir, '.local', 'bin')
+    self._path_dir = os.path.join(tmp_dir.name, 'path_bin')
+    os.makedirs(self._local_bin)
+    os.makedirs(self._path_dir)
+    self._explicit_bin = test_support.make_exec_stub(
+        tmp_dir.name, 'explicit-tool'
+    )
+    self._env_bin = test_support.make_exec_stub(self._home_dir, 'env-tool')
+    self._non_exec = os.path.join(tmp_dir.name, 'not-exec')
+    with open(self._non_exec, 'w', encoding='utf-8') as file_obj:
+      file_obj.write('not executable\n')
+    env_patcher = mock.patch.dict(
+        os.environ, {'HOME': self._home_dir, 'PATH': self._path_dir}, clear=True
+    )
+    env_patcher.start()
+    self.addCleanup(env_patcher.stop)
 
-      explicit_bin = test_support.make_exec_stub(tmp_dir, 'explicit-tool')
-      env_bin = test_support.make_exec_stub(home_dir, 'env-tool')
-      fallback_path_bin = test_support.make_exec_stub(path_dir, 'alt-tool')
-      fallback_local_bin = test_support.make_exec_stub(local_bin, 'local-tool')
-      non_exec = os.path.join(tmp_dir, 'not-exec')
-      with open(non_exec, 'w', encoding='utf-8') as file_obj:
-        file_obj.write('not executable\n')
+  def _resolve_tool(
+      self,
+      bin_override: str | None = None,
+      fallback_names: tuple[str, ...] = ('alt-tool',),
+  ) -> str | None:
+    return config.resolve_backend_binary(
+        bin_override,
+        env_var='TEST_TOOL_BIN',
+        default_name='tool',
+        fallback_names=fallback_names,
+    )
 
-      base_env = {'HOME': home_dir, 'PATH': path_dir}
-      with mock.patch.dict(os.environ, base_env, clear=True):
-        # 1. Explicit arg takes highest precedence and never falls back.
-        self.assertEqual(
-            config.resolve_backend_binary(
-                explicit_bin,
-                env_var='TEST_TOOL_BIN',
-                default_name='tool',
-                fallback_names=('alt-tool',),
-            ),
-            explicit_bin,
-        )
-        self.assertIsNone(
-            config.resolve_backend_binary(
-                non_exec,
-                env_var='TEST_TOOL_BIN',
-                default_name='tool',
-                fallback_names=('alt-tool',),
-            )
-        )
+  def test_explicit_arg_takes_precedence_and_never_falls_back(self):
+    test_support.make_exec_stub(self._path_dir, 'alt-tool')
+    self.assertEqual(self._resolve_tool(self._explicit_bin), self._explicit_bin)
+    self.assertIsNone(self._resolve_tool(self._non_exec))
 
-        # 2. Env var expands ~ and never silently falls back when invalid.
-        os.environ['TEST_TOOL_BIN'] = ' ~/env-tool '
-        self.assertEqual(
-            config.resolve_backend_binary(
-                env_var='TEST_TOOL_BIN',
-                default_name='tool',
-                fallback_names=('alt-tool',),
-            ),
-            env_bin,
-        )
-        os.environ['TEST_TOOL_BIN'] = non_exec
-        self.assertIsNone(
-            config.resolve_backend_binary(
-                env_var='TEST_TOOL_BIN',
-                default_name='tool',
-                fallback_names=('alt-tool',),
-            )
-        )
+  def test_env_var_expands_home_and_never_falls_back_when_invalid(self):
+    test_support.make_exec_stub(self._path_dir, 'alt-tool')
+    os.environ['TEST_TOOL_BIN'] = ' ~/env-tool '
+    self.assertEqual(self._resolve_tool(), self._env_bin)
+    os.environ['TEST_TOOL_BIN'] = self._non_exec
+    self.assertIsNone(self._resolve_tool())
 
-        # 3. Blank env var falls through to PATH and ~/.local/bin fallbacks.
-        os.environ['TEST_TOOL_BIN'] = '   '
-        self.assertEqual(
-            config.resolve_backend_binary(
-                env_var='TEST_TOOL_BIN',
-                default_name='tool',
-                fallback_names=('alt-tool', 'local-tool'),
-            ),
-            fallback_path_bin,
-        )
-        self.assertEqual(
-            config.resolve_backend_binary(
-                env_var='TEST_TOOL_BIN',
-                default_name='tool',
-                fallback_names=('missing', 'local-tool'),
-            ),
-            fallback_local_bin,
-        )
+  def test_blank_env_var_falls_through_to_path_and_local_bin_fallbacks(self):
+    fallback_path_bin = test_support.make_exec_stub(self._path_dir, 'alt-tool')
+    fallback_local_bin = test_support.make_exec_stub(
+        self._local_bin, 'local-tool'
+    )
+    os.environ['TEST_TOOL_BIN'] = '   '
+    self.assertEqual(
+        self._resolve_tool(fallback_names=('alt-tool', 'local-tool')),
+        fallback_path_bin,
+    )
+    self.assertEqual(
+        self._resolve_tool(fallback_names=('missing', 'local-tool')),
+        fallback_local_bin,
+    )
 
-        # 4. Per-name lookup: ~/.local/bin/<default> beats fallback on PATH,
-        #    and PATH/<default> beats ~/.local/bin/<default>.
-        local_tool = test_support.make_exec_stub(local_bin, 'tool')
-        self.assertEqual(
-            config.resolve_backend_binary(
-                env_var='TEST_TOOL_BIN',
-                default_name='tool',
-                fallback_names=('alt-tool',),
-            ),
-            local_tool,
-        )
-        path_tool = test_support.make_exec_stub(path_dir, 'tool')
-        self.assertEqual(
-            config.resolve_backend_binary(
-                env_var='TEST_TOOL_BIN',
-                default_name='tool',
-                fallback_names=('alt-tool',),
-            ),
-            path_tool,
-        )
+  def test_default_name_lookup_order_beats_fallback_names(self):
+    # ~/.local/bin/<default> beats a fallback on PATH, and PATH/<default>
+    # beats ~/.local/bin/<default>.
+    test_support.make_exec_stub(self._path_dir, 'alt-tool')
+    os.environ['TEST_TOOL_BIN'] = '   '
+    local_tool = test_support.make_exec_stub(self._local_bin, 'tool')
+    self.assertEqual(self._resolve_tool(), local_tool)
+    path_tool = test_support.make_exec_stub(self._path_dir, 'tool')
+    self.assertEqual(self._resolve_tool(), path_tool)
 
-        # 5. Vale and Harper wrappers bind their own env vars and default names.
-        vale_path = test_support.make_exec_stub(path_dir, 'vale')
-        harper_path = test_support.make_exec_stub(local_bin, 'harper-cli')
-        self.assertEqual(vale.resolve_vale_binary(), vale_path)
-        self.assertEqual(harper.resolve_harper_binary(), harper_path)
-        os.environ['LINT_PROSE_VALE_BIN'] = ' ~/env-tool '
-        os.environ['LINT_PROSE_HARPER_BIN'] = ' ~/env-tool '
-        self.assertEqual(vale.resolve_vale_binary(), env_bin)
-        self.assertEqual(harper.resolve_harper_binary(), env_bin)
+  def test_vale_and_harper_wrappers_bind_own_env_vars_and_names(self):
+    vale_path = test_support.make_exec_stub(self._path_dir, 'vale')
+    harper_path = test_support.make_exec_stub(self._local_bin, 'harper-cli')
+    self.assertEqual(vale.resolve_vale_binary(), vale_path)
+    self.assertEqual(harper.resolve_harper_binary(), harper_path)
+    os.environ['LINT_PROSE_VALE_BIN'] = ' ~/env-tool '
+    os.environ['LINT_PROSE_HARPER_BIN'] = ' ~/env-tool '
+    self.assertEqual(vale.resolve_vale_binary(), self._env_bin)
+    self.assertEqual(harper.resolve_harper_binary(), self._env_bin)
 
   def test_describe_rejected_binary_override_formats_arg_and_env_errors(self):
     with tempfile.TemporaryDirectory() as tmp_dir:

@@ -1,4 +1,4 @@
-"""Pure-stdlib unit tests for safety patterns, profiles, acronyms, and CL rules."""
+"""Pure-stdlib tests for safety patterns, profiles, acronyms, and CL rules."""
 
 import json
 import os
@@ -59,7 +59,8 @@ class SafetyAndPatternRulesTest(unittest.TestCase):
 
   def test_safety_only_mode_filters_to_non_overridable_only(self):
     doc = 'Certainly! Here is the answer.\n\nI hope this helps.\n'
-    # Leave default use_vale/use_harper enabled to verify safety_only skips them.
+    # Leave default use_vale/use_harper enabled to verify safety_only skips
+    # them.
     safety = lint_prose.lint_text(
         doc,
         safety_only=True,
@@ -470,7 +471,9 @@ class AcronymsRulesTest(unittest.TestCase):
     ):
       with self.subTest(snippet=snippet):
         res = test_support.lint_structural(snippet)
-        self.assertEqual([f.match for f in res.findings], [want_match])
+        self.assertEqual(
+            [finding.match for finding in res.findings], [want_match]
+        )
 
   def test_reverse_definition_flagged_with_rewrite_guidance(self):
     doc = (
@@ -589,7 +592,7 @@ class AcronymsRulesTest(unittest.TestCase):
     glossary_doc = 'Compute LAP and MTR metrics cleanly.\n'
     self.assertEqual(
         test_support.lint_structural(
-            glossary_doc, glossary_terms=('LAP,MTR',)
+            glossary_doc, glossary=('LAP,MTR',)
         ).findings,
         (),
     )

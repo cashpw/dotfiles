@@ -42,64 +42,7 @@ _UNSET = _Unset.TOKEN
 _T = TypeVar('_T')
 
 
-@dataclasses.dataclass(frozen=True, slots=True)
-class LintOptions:
-  """Immutable configuration options controlling one `lint_prose` run.
-
-  Attributes:
-    profile: Profile name defined in the active config (default: `'human-doc'`).
-    syntax: Syntax parser (`'auto'`, `'markdown'`, `'org'`, `'email'`, or
-      `'commit'`).
-    strict: When True, warnings also cause `LintResult.ok` to be False.
-    safety_only: When True, skips Vale, Harper, and non-safety checks (still
-      enforces non-overridable `'cl-required-footer'` on `'cl-desc'` unless
-      `require_footers=False`).
-    require_footers: When False, skips required final footer tag checks on
-      `'cl-desc'`.
-    use_vale: Whether to invoke Vale when `safety_only` is False.
-    use_harper: Whether to invoke Harper CLI when `safety_only` is False.
-    overlay_dir: Explicit overlay directory path, or None to auto-discover.
-    vale_bin: Explicit `vale` binary path, or None to auto-discover.
-    vale_timeout_s: Per-invocation Vale subprocess timeout in seconds.
-    harper_bin: Explicit `harper-cli` binary path, or None to auto-discover.
-    harper_timeout_s: Harper batch subprocess timeout in seconds.
-    config: Pre-loaded `CompiledConfig` to reuse, or None to load from disk.
-    style_as_info: When True, downgrades advisory voice and style findings to
-      `'info'` while keeping safety, leak, and broken-rendering syntax errors at
-      `'error'`.
-    baseline: Optional maximum count of overridable failing findings allowed
-      while keeping `LintResult.ok` True (non-overridable safety errors always
-      fail), or None to require zero failing findings.
-    disabled_rules: Rule IDs (or comma-separated strings) to suppress; ignored
-      for non-overridable safety rules.
-    glossary_terms: Repeatable glossary file paths or comma-separated inline
-      terms.
-    use_user_glossary: When True with `safety_only=False` and Vale, Harper, or
-      acronym checks active, auto-loads `~/.config/lint_prose/glossary.txt` (or
-      `LINT_PROSE_GLOSSARY_PATH`) and `~/.config/harper-ls/dictionary.txt` if
-      present.
-    include_stats: When True, populates `LintResult.stats`.
-  """
-
-  profile: str = 'human-doc'
-  syntax: str = 'auto'
-  strict: bool = False
-  safety_only: bool = False
-  require_footers: bool = True
-  use_vale: bool = True
-  use_harper: bool = True
-  overlay_dir: str | None = None
-  vale_bin: str | None = None
-  vale_timeout_s: float = models.DEFAULT_VALE_TIMEOUT_S
-  harper_bin: str | None = None
-  harper_timeout_s: float = models.DEFAULT_HARPER_TIMEOUT_S
-  config: models.CompiledConfig | None = None
-  style_as_info: bool = False
-  baseline: int | None = None
-  disabled_rules: Sequence[str] = ()
-  glossary_terms: Sequence[str] = ()
-  use_user_glossary: bool = True
-  include_stats: bool = False
+LintOptions = models.LintOptions
 
 
 _DEFAULT_LINT_OPTIONS = LintOptions()
@@ -203,12 +146,7 @@ def _run_structural(
   profile_config = compiled_config.profiles[profile]
   cl_cfg = profile_config.cl_hygiene
   if safety_only:
-    if (
-        require_footers
-        and profile == 'cl-desc'
-        and cl_cfg.enabled
-        and cl_cfg.required_final_footer_tags
-    ):
+    if require_footers and cl_cfg.enabled and cl_cfg.required_final_footer_tags:
       # Deferred so non-CL `--safety-only` runs skip importing CL rules.
       from . import rules_cl  # pylint: disable=g-import-not-at-top
 
@@ -252,8 +190,6 @@ def _run_structural(
             doc, profile_config.bold_colon_wall
         )
     )
-    if profile_config.bold_colon_wall.warn_whole_paragraph:
-      findings.extend(rules_prose.check_whole_paragraph_bold(doc))
   if profile_config.bold_label_echo.enabled:
     findings.extend(rules_structure.check_bold_label_echo(doc))
   if profile_config.nested_list.enabled:
@@ -317,10 +253,10 @@ def lint_document(
     compiled_config: Compiled linter configuration.
     profile: Profile name defined in `compiled_config` (default: `'human-doc'`).
     safety_only: When True, skips non-safety structural checks (still enforces
-      non-overridable `'cl-required-footer'` on `'cl-desc'` unless
-      `require_footers=False`).
+      non-overridable `'cl-required-footer'` on profiles with
+      `cl_hygiene.enabled` unless `require_footers=False`).
     require_footers: When False, skips required final footer tag checks on
-      `'cl-desc'`, including when `safety_only=True`.
+      profiles with `cl_hygiene.enabled`, including when `safety_only=True`.
     glossary_terms: Optional extra glossary terms honored by acronym checks.
 
   Returns:
@@ -337,19 +273,6 @@ def lint_document(
       require_footers=require_footers,
       glossary_terms=glossary_terms,
   )
-
-
-def _merge_disabled_rules(
-    *rule_lists: Sequence[str],
-) -> tuple[str, ...]:
-  """Merges rule ID sequences with case-insensitive deduplication."""
-  seen_lower: dict[str, str] = {}
-  for rules in rule_lists:
-    for rule in rules:
-      lower = rule.lower()
-      if lower not in seen_lower:
-        seen_lower[lower] = rule
-  return tuple(seen_lower.values())
 
 
 def _filter_disabled_rules(
@@ -372,11 +295,11 @@ def _finalize_structural_findings(
     profile_config: models.ProfileConfig,
 ) -> tuple[models.Finding, ...]:
   """Applies inline suppressions and per-profile disabled rules to findings."""
-  suppressed = filter_suppressed(findings, doc)
+  kept = filter_suppressed(findings, doc)
   if not profile_config.disabled_rules:
-    return suppressed
+    return kept
   return _filter_disabled_rules(
-      suppressed,
+      kept,
       frozenset(rule.lower() for rule in profile_config.disabled_rules),
   )
 
@@ -643,33 +566,39 @@ def _resolve_lint_options(
     use_user_glossary: bool | _Unset = _UNSET,
     include_stats: bool | _Unset = _UNSET,
 ) -> LintOptions:
-  """Builds a `LintOptions` from `options` or individual kwargs, rejecting mix."""
-  provided = [
-      name
-      for name, value in (
-          ('profile', profile),
-          ('syntax', syntax),
-          ('strict', strict),
-          ('safety_only', safety_only),
-          ('require_footers', require_footers),
-          ('use_vale', use_vale),
-          ('use_harper', use_harper),
-          ('overlay_dir', overlay_dir),
-          ('vale_bin', vale_bin),
-          ('vale_timeout_s', vale_timeout_s),
-          ('harper_bin', harper_bin),
-          ('harper_timeout_s', harper_timeout_s),
-          ('config', config),
-          ('style_as_info', style_as_info),
-          ('baseline', baseline),
-          ('disabled_rules', disabled_rules),
-          ('glossary', glossary),
-          ('use_user_glossary', use_user_glossary),
-          ('include_stats', include_stats),
-      )
-      if not isinstance(value, _Unset)
-  ]
+  """Builds `LintOptions` from `options` or kwargs, rejecting a mix of both.
+
+  Raises:
+    ValueError: If `options` is combined with any individual keyword argument,
+      or if `disabled_rules` or `glossary` is a bare string or holds
+      non-string items.
+  """
   if options is not None:
+    provided = [
+        name
+        for name, value in (
+            ('profile', profile),
+            ('syntax', syntax),
+            ('strict', strict),
+            ('safety_only', safety_only),
+            ('require_footers', require_footers),
+            ('use_vale', use_vale),
+            ('use_harper', use_harper),
+            ('overlay_dir', overlay_dir),
+            ('vale_bin', vale_bin),
+            ('vale_timeout_s', vale_timeout_s),
+            ('harper_bin', harper_bin),
+            ('harper_timeout_s', harper_timeout_s),
+            ('config', config),
+            ('style_as_info', style_as_info),
+            ('baseline', baseline),
+            ('disabled_rules', disabled_rules),
+            ('glossary', glossary),
+            ('use_user_glossary', use_user_glossary),
+            ('include_stats', include_stats),
+        )
+        if not isinstance(value, _Unset)
+    ]
     if provided:
       names = ', '.join(sorted(provided))
       raise ValueError(
@@ -693,8 +622,13 @@ def _resolve_lint_options(
       config=_or_default(config, defaults.config),
       style_as_info=_or_default(style_as_info, defaults.style_as_info),
       baseline=_or_default(baseline, defaults.baseline),
-      disabled_rules=_or_default(disabled_rules, defaults.disabled_rules),
-      glossary_terms=_or_default(glossary, defaults.glossary_terms),
+      disabled_rules=models.coerce_str_tuple(
+          _or_default(disabled_rules, defaults.disabled_rules),
+          'disabled_rules',
+      ),
+      glossary_terms=models.coerce_str_tuple(
+          _or_default(glossary, defaults.glossary_terms), 'glossary'
+      ),
       use_user_glossary=_or_default(
           use_user_glossary, defaults.use_user_glossary
       ),
@@ -725,7 +659,7 @@ def _lint_sources(
       options.profile, compiled.profiles
   )
   profile_config = compiled.profiles[validated_profile]
-  effective_disabled = _merge_disabled_rules(
+  effective_disabled = config_loader.merge_rule_names(
       profile_config.disabled_rules, parsed_disabled
   )
   disabled_lower = frozenset(rule.lower() for rule in effective_disabled)
@@ -753,7 +687,7 @@ def _lint_sources(
     doc_syntax = resolve_syntax(filename, validated_syntax)
     doc = _mask_for_syntax(source_text, filename, doc_syntax)
     cl_spans = None
-    if validated_profile == 'cl-desc':
+    if profile_config.cl_hygiene.enabled:
       # Deferred so non-CL `--safety-only` runs skip importing CL rules.
       from . import rules_cl  # pylint: disable=g-import-not-at-top
 
@@ -776,14 +710,14 @@ def _lint_sources(
     )
     prepared_docs.append((doc, cl_spans))
 
+  # Profile `disabled_rules` were already split into the profile's Vale and
+  # Harper lists at config parse time; only CLI `--disable` rules remain.
+  cli_vale_disabled, cli_harper_disabled = (
+      config_loader.split_backend_rule_names(parsed_disabled)
+  )
   if needs_vale:
-    vale_disabled = _merge_disabled_rules(
-        profile_config.vale_disabled_rules,
-        tuple(
-            rule
-            for rule in effective_disabled
-            if '.' in rule and not rule.lower().startswith('harper.')
-        ),
+    vale_disabled = config_loader.merge_rule_names(
+        profile_config.vale_disabled_rules, cli_vale_disabled
     )
     vale_findings, vale_ran, skip_diagnostic, skip_detail = _run_vale_batch(
         prepared_docs,
@@ -804,14 +738,10 @@ def _lint_sources(
         skipped_details['vale'] = skip_detail
 
   if needs_harper:
-    harper_disabled = (
-        *compiled.harper_disabled_rules,
-        *profile_config.harper_disabled_rules,
-        *(
-            rule
-            for rule in effective_disabled
-            if rule.lower().startswith('harper.')
-        ),
+    harper_disabled = config_loader.merge_rule_names(
+        compiled.harper_disabled_rules,
+        profile_config.harper_disabled_rules,
+        cli_harper_disabled,
     )
     harper_findings, harper_ran, harper_skip, harper_detail = _run_harper_batch(
         prepared_docs,
@@ -887,43 +817,16 @@ def lint_text(
 ) -> models.LintResult:
   """Lints a single text buffer using structural, Vale, and Harper checks.
 
+  Keyword arguments other than `filename` and `options` mirror the
+  `LintOptions` attributes of the same name (`glossary` sets
+  `LintOptions.glossary_terms`), and any keyword left unset takes the
+  `LintOptions` default.
+
   Args:
     text: Source document content to lint.
     filename: Logical filename (used for auto syntax and diagnostics).
-    options: Optional frozen `LintOptions` bundle replacing individual keyword
-      arguments, or None to build options from individual keyword arguments.
-    profile: Profile name defined in the active `config` (default:
-      `'human-doc'`).
-    syntax: Syntax parser (`'auto'`, `'markdown'`, `'org'`, `'email'`, or
-      `'commit'`).
-    strict: When True, warnings also cause `LintResult.ok` to be False.
-    safety_only: When True, skips Vale, Harper, and non-safety checks (still
-      enforces non-overridable `'cl-required-footer'` on `'cl-desc'` unless
-      `require_footers=False`).
-    require_footers: When False, skips required final footer tag checks on
-      `'cl-desc'`.
-    use_vale: Whether to invoke Vale when `safety_only` is False.
-    overlay_dir: Explicit overlay directory path, or None to auto-discover.
-    vale_bin: Explicit `vale` binary path, or None to auto-discover.
-    vale_timeout_s: Per-invocation Vale subprocess timeout in seconds.
-    config: Pre-loaded `CompiledConfig` to reuse, or None to load from disk.
-    disabled_rules: Rule IDs (or comma-separated strings) to suppress; ignored
-      for non-overridable safety rules.
-    baseline: Optional maximum count of overridable failing findings allowed
-      while keeping `LintResult.ok` True (non-overridable safety errors always
-      fail), or None to require zero failing findings.
-    glossary: Repeatable glossary file paths or comma-separated inline terms.
-    include_stats: When True, populates `LintResult.stats`.
-    style_as_info: When True, downgrades advisory voice and style findings to
-      `'info'` while keeping safety, leak, and broken-rendering syntax errors at
-      `'error'`.
-    use_user_glossary: When True with `safety_only=False` and Vale, Harper, or
-      acronym checks active, auto-loads `~/.config/lint_prose/glossary.txt` (or
-      `LINT_PROSE_GLOSSARY_PATH`) and `~/.config/harper-ls/dictionary.txt` if
-      present.
-    use_harper: Whether to invoke Harper CLI when `safety_only` is False.
-    harper_bin: Explicit `harper-cli` binary path, or None to auto-discover.
-    harper_timeout_s: Harper batch subprocess timeout in seconds.
+    options: Optional frozen `LintOptions` bundle, or None to build one from the
+      individual keyword arguments.
 
   Returns:
     Aggregated immutable `LintResult`.
@@ -988,45 +891,18 @@ def lint_files(
 ) -> models.LintResult:
   """Lints file paths (`'-'` reads stdin), batching Vale and Harper staging.
 
+  Keyword arguments other than `stdin_filename` and `options` mirror the
+  `LintOptions` attributes of the same name (`glossary` sets
+  `LintOptions.glossary_terms`), and any keyword left unset takes the
+  `LintOptions` default.
+
   Args:
-    paths: Filesystem paths or `'-'` for stdin; empty defaults to `('-',)`
+    paths: Filesystem paths or `'-'` for stdin; empty defaults to `('-',)`.
     stdin_filename: Optional logical filename for stdin (`'-'`) input, or None
       to label stdin as `'<stdin>'`. Valid only when `paths` resolves to a
       single `'-'` input.
-    options: Optional frozen `LintOptions` bundle replacing individual keyword
-      arguments, or None to build options from individual keyword arguments.
-    profile: Profile name defined in the active `config` (default:
-      `'human-doc'`).
-    syntax: Syntax parser (`'auto'`, `'markdown'`, `'org'`, `'email'`, or
-      `'commit'`).
-    strict: When True, warnings also cause `LintResult.ok` to be False.
-    safety_only: When True, skips Vale, Harper, and non-safety checks (still
-      enforces non-overridable `'cl-required-footer'` on `'cl-desc'` unless
-      `require_footers=False`).
-    require_footers: When False, skips required final footer tag checks on
-      `'cl-desc'`.
-    use_vale: Whether to invoke Vale when `safety_only` is False.
-    overlay_dir: Explicit overlay directory path, or None to auto-discover.
-    vale_bin: Explicit `vale` binary path, or None to auto-discover.
-    vale_timeout_s: Per-invocation Vale subprocess timeout in seconds.
-    config: Pre-loaded `CompiledConfig` to reuse, or None to load from disk.
-    disabled_rules: Rule IDs (or comma-separated strings) to suppress; ignored
-      for non-overridable safety rules.
-    baseline: Optional maximum count of overridable failing findings allowed
-      while keeping `LintResult.ok` True (non-overridable safety errors always
-      fail), or None to require zero failing findings.
-    glossary: Repeatable glossary file paths or comma-separated inline terms.
-    include_stats: When True, populates `LintResult.stats`.
-    style_as_info: When True, downgrades advisory voice and style findings to
-      `'info'` while keeping safety, leak, and broken-rendering syntax errors at
-      `'error'`.
-    use_user_glossary: When True with `safety_only=False` and Vale, Harper, or
-      acronym checks active, auto-loads `~/.config/lint_prose/glossary.txt` (or
-      `LINT_PROSE_GLOSSARY_PATH`) and `~/.config/harper-ls/dictionary.txt` if
-      present.
-    use_harper: Whether to invoke Harper CLI when `safety_only` is False.
-    harper_bin: Explicit `harper-cli` binary path, or None to auto-discover.
-    harper_timeout_s: Harper batch subprocess timeout in seconds.
+    options: Optional frozen `LintOptions` bundle, or None to build one from the
+      individual keyword arguments.
 
   Returns:
     Aggregated immutable `LintResult` across all inputs.

@@ -1,17 +1,21 @@
-"""Pure-stdlib unit tests for engine orchestration, CLI, formatting, and corpus."""
+"""Pure-stdlib tests for engine orchestration, CLI, formatting, and corpus."""
 
+from collections.abc import Callable
 import dataclasses
 import json
 import os
 import subprocess
 import tempfile
+from typing import Any
 import unittest
 from unittest import mock
 
 from . import config
 from . import engine
+from . import harper
 from . import lint_prose
 from . import mask_inline
+from . import models
 from . import test_support
 from . import vale
 
@@ -150,6 +154,17 @@ class EngineOrchestrationTest(unittest.TestCase):
         msg=test_support.format_findings(combined.findings),
     )
 
+    # `safety_only=True` with profile `disabled_rules` still reports safety.
+    safety_only = test_support.lint_structural(
+        text, profile='human-doc', config=compiled, safety_only=True
+    )
+    self.assertFalse(safety_only.ok)
+    self.assertEqual(
+        [finding.rule for finding in safety_only.findings],
+        ['ai-citation-leak'],
+        msg=test_support.format_findings(safety_only.findings),
+    )
+
   def test_profile_disabled_rules_forwards_vale_and_harper_rules(self):
     compiled = test_support.compile_test_config({
         'profiles': {
@@ -157,11 +172,47 @@ class EngineOrchestrationTest(unittest.TestCase):
                 'disabled_rules': [
                     'em-dash',
                     'cashpw.Slop',
-                    'harper.LongSentences',
+                    # Mixed case covers case-insensitive `harper.` routing.
+                    'HARPER.LongSentences',
                 ]
             }
         }
     })
+    text = 'Zxq word and teh typo \u2014 with dash.\n'
+    projected = harper.prepare_harper_input(mask_inline.mask_markdown(text))
+    # Both stubs emit one disabled and one enabled finding so the post-backend
+    # disabled-rule filter is exercised, not only the backend arguments.
+    vale_stdout = json.dumps({
+        'stdin.md': [
+            {
+                'Check': 'cashpw.Slop',
+                'Severity': 'error',
+                'Line': 1,
+                'Span': [1, 3],
+                'Match': 'Zxq',
+                'Message': 'Disabled Vale rule.',
+            },
+            {
+                'Check': 'cashpw.Weasel',
+                'Severity': 'warning',
+                'Line': 1,
+                'Span': [5, 8],
+                'Match': 'word',
+                'Message': 'Enabled Vale rule.',
+            },
+        ]
+    })
+    harper_stdout = json.dumps([{
+        'file': '0000.md',
+        'lints': [
+            test_support.harper_lint(
+                projected, 'teh', rule='LongSentences', message='Disabled.'
+            ),
+            test_support.harper_lint(
+                projected, 'Zxq', rule='SpellCheck', message='Enabled.'
+            ),
+        ],
+    }])
     with tempfile.TemporaryDirectory() as tmp_dir:
       fake_vale = test_support.make_exec_stub(tmp_dir, 'vale')
       fake_harper = test_support.make_exec_stub(
@@ -176,18 +227,18 @@ class EngineOrchestrationTest(unittest.TestCase):
           with open(config_arg.split('=', 1)[1], encoding='utf-8') as ini_file:
             captured_ini.append(ini_file.read())
           return subprocess.CompletedProcess(
-              args=cmd, returncode=0, stdout='{}', stderr=''
+              args=cmd, returncode=0, stdout=vale_stdout, stderr=''
           )
         captured_harper_cmds.append(list(cmd))
         return subprocess.CompletedProcess(
-            args=cmd, returncode=0, stdout='[]', stderr=''
+            args=cmd, returncode=1, stdout=harper_stdout, stderr=''
         )
 
       with mock.patch.object(
           subprocess, 'run', autospec=True, side_effect=fake_run
       ):
         result = lint_prose.lint_text(
-            'Clean line \u2014 with dash.\n',
+            text,
             profile='human-doc',
             config=compiled,
             use_vale=True,
@@ -197,14 +248,15 @@ class EngineOrchestrationTest(unittest.TestCase):
             harper_bin=fake_harper,
         )
 
-    self.assertTrue(
-        result.ok, msg=test_support.format_findings(result.findings)
+    self.assertEqual(
+        sorted(finding.rule for finding in result.findings),
+        ['cashpw.Weasel', 'harper.SpellCheck'],
+        msg=test_support.format_findings(result.findings),
     )
-    self.assertEqual(result.findings, ())
     self.assertEqual(result.backends, ('structural', 'vale', 'harper'))
     self.assertEqual(len(captured_ini), 1)
     self.assertIn('cashpw.Slop = NO', captured_ini[0])
-    self.assertNotIn('harper.LongSentences = NO', captured_ini[0])
+    self.assertNotIn('LongSentences = NO', captured_ini[0])
     self.assertNotIn('em-dash = NO', captured_ini[0])
     self.assertEqual(len(captured_harper_cmds), 1)
     harper_cmd = captured_harper_cmds[0]
@@ -212,6 +264,46 @@ class EngineOrchestrationTest(unittest.TestCase):
     self.assertIn('LongSentences', ignore_val.split(','))
     self.assertNotIn('cashpw.Slop', ignore_val)
     self.assertNotIn('em-dash', ignore_val)
+
+  def test_cl_desc_child_profile_keeps_cl_spans_and_safety_only_footers(self):
+    compiled = test_support.compile_test_config({
+        'profiles': {'cl-child': {'extends': 'cl-desc'}},
+        'footer_ignore_prefixes': ['Ignored-Trailer:'],
+        'required_final_footer_tags': ['TAG=agy'],
+    })
+    texts = {
+        'missing_footer': 'Update parser\n\nFix the parser.\n\nBUG=123\n',
+        'footer_then_ignored_prefix': (
+            'Update parser\n\nFix the parser.\n\nMARKDOWN=true\nTAG=agy\n'
+            'Ignored-Trailer: kept after the footers\n'
+        ),
+    }
+    for case_name, text in texts.items():
+      for safety_only in (False, True):
+        with self.subTest(case=case_name, safety_only=safety_only):
+          parent = test_support.lint_structural(
+              text, profile='cl-desc', config=compiled, safety_only=safety_only
+          )
+          child = test_support.lint_structural(
+              text, profile='cl-child', config=compiled, safety_only=safety_only
+          )
+          self.assertEqual(
+              child.findings,
+              parent.findings,
+              msg=test_support.format_findings(child.findings),
+          )
+
+    missing = test_support.lint_structural(
+        texts['missing_footer'],
+        profile='cl-child',
+        config=compiled,
+        safety_only=True,
+    )
+    self.assertIn(
+        'cl-required-footer',
+        [finding.rule for finding in missing.findings],
+        msg=test_support.format_findings(missing.findings),
+    )
 
   def test_baseline_gates_overridable_and_never_masks_safety(self):
     two_dashes = 'First — dash.\nSecond — dash.\n'
@@ -333,8 +425,14 @@ class EngineOrchestrationTest(unittest.TestCase):
     self.assertFalse(broken_cl.ok)
     self.assertEqual(
         [
-            (f.line, f.rule, f.severity, f.syntax_error, f.match)
-            for f in broken_cl.findings
+            (
+                finding.line,
+                finding.rule,
+                finding.severity,
+                finding.syntax_error,
+                finding.match,
+            )
+            for finding in broken_cl.findings
         ],
         [
             (1, 'cl-hygiene', 'error', True, 'MARKDOWN=true'),
@@ -356,6 +454,7 @@ class EngineOrchestrationTest(unittest.TestCase):
         include_stats=True,
     )
     self.assertIs(lint_prose.LintOptions, engine.LintOptions)
+    self.assertIs(lint_prose.LintOptions, models.LintOptions)
     with self.assertRaisesRegex(
         dataclasses.FrozenInstanceError, 'cannot assign'
     ):
@@ -379,9 +478,74 @@ class EngineOrchestrationTest(unittest.TestCase):
       file_result = lint_prose.lint_files([doc_path], options=opts)
       self.assertFalse(file_result.ok)
       self.assertEqual(
-          [(f.file, f.rule) for f in file_result.findings],
+          [(finding.file, finding.rule) for finding in file_result.findings],
           [(doc_path, 'backticked-prose')],
           msg=test_support.format_findings(file_result.findings),
+      )
+
+  def test_lint_options_coerces_sequences_to_hashable_tuples(self):
+    # Untyped alias: these cases pass runtime-legal but statically wrong types.
+    make_options: Callable[..., Any] = lint_prose.LintOptions
+    opts = make_options(
+        disabled_rules=['em-dash'], glossary_terms=['LAP', 'terms.txt']
+    )
+    self.assertEqual(opts.disabled_rules, ('em-dash',))
+    self.assertEqual(opts.glossary_terms, ('LAP', 'terms.txt'))
+    self.assertEqual(
+        hash(opts),
+        hash(
+            lint_prose.LintOptions(
+                disabled_rules=('em-dash',),
+                glossary_terms=('LAP', 'terms.txt'),
+            )
+        ),
+    )
+    with self.assertRaises(TypeError):
+      make_options('human-doc')
+
+  def test_lint_options_rejects_bare_string_and_non_string_items(self):
+    cases = (
+        ({'disabled_rules': 'em-dash'}, 'disabled_rules must be a sequence'),
+        ({'glossary_terms': b'LAP'}, 'glossary_terms must be a sequence'),
+        ({'disabled_rules': ('em-dash', 3)}, 'disabled_rules items must be'),
+        ({'glossary_terms': {'LAP'}}, 'glossary_terms must be a tuple or list'),
+    )
+    make_options: Callable[..., Any] = lint_prose.LintOptions
+    for kwargs, message in cases:
+      with self.subTest(kwargs=kwargs):
+        with self.assertRaisesRegex(ValueError, message):
+          make_options(**kwargs)
+
+  def test_lint_text_kwargs_coerce_lists_and_reject_bare_strings(self):
+    control = lint_prose.lint_text(
+        'Line — with dash.\n',
+        config=test_support.base_config(),
+        use_vale=False,
+        use_harper=False,
+        use_user_glossary=False,
+    )
+    self.assertEqual(
+        [finding.rule for finding in control.findings], ['em-dash']
+    )
+    result = lint_prose.lint_text(
+        'Line — with dash.\n',
+        config=test_support.base_config(),
+        use_vale=False,
+        use_harper=False,
+        use_user_glossary=False,
+        disabled_rules=['em-dash'],
+    )
+    self.assertTrue(
+        result.ok, msg=test_support.format_findings(result.findings)
+    )
+    with self.assertRaisesRegex(ValueError, 'glossary must be a sequence'):
+      lint_prose.lint_text(
+          'Clean.\n',
+          config=test_support.base_config(),
+          use_vale=False,
+          use_harper=False,
+          use_user_glossary=False,
+          glossary='LAP',
       )
 
   def test_lint_options_rejects_conflicting_individual_kwargs(self):

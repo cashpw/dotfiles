@@ -1,11 +1,12 @@
 """Executable architectural guardrails for the `lint_prose` package."""
 
 import ast
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping, Sequence
 import json
 import os
 import shutil
 import subprocess
+import textwrap
 import types
 import unittest
 
@@ -165,58 +166,180 @@ def _is_shebang_builder(node: ast.AST) -> bool:
   )
 
 
+def _has_effective_guard_kwarg(keywords: Sequence[ast.keyword]) -> bool:
+  """Returns whether `config=` or `overlay_dir=` pins a non-host config.
+
+  `config=None`, `overlay_dir=None`, and `overlay_dir=''` all fall through to
+  host overlay auto-discovery, so they do not count as guards.
+
+  Args:
+    keywords: Keyword arguments of a `lint_text` or `lint_files` call.
+
+  Returns:
+    True when at least one guard keyword has a value other than None or `''`.
+  """
+  for keyword in keywords:
+    if keyword.arg not in ('config', 'overlay_dir'):
+      continue
+    value = keyword.value
+    if isinstance(value, ast.Constant) and (
+        value.value is None or value.value == ''
+    ):
+      continue
+    return True
+  return False
+
+
+def _clears_guard_kwarg(keywords: Sequence[ast.keyword]) -> bool:
+  """Returns whether `config=` or `overlay_dir=` is reset to None or `''`."""
+  return any(
+      keyword.arg in ('config', 'overlay_dir')
+      and isinstance(keyword.value, ast.Constant)
+      and (keyword.value.value is None or keyword.value.value == '')
+      for keyword in keywords
+  )
+
+
+def _is_lint_options_ctor(func: ast.expr) -> bool:
+  return (isinstance(func, ast.Name) and func.id == 'LintOptions') or (
+      isinstance(func, ast.Attribute) and func.attr == 'LintOptions'
+  )
+
+
+def _is_replace_call(func: ast.expr) -> bool:
+  return (isinstance(func, ast.Name) and func.id == 'replace') or (
+      isinstance(func, ast.Attribute) and func.attr == 'replace'
+  )
+
+
 def _is_guarded_lint_options_expr(
     node: ast.expr, guarded_vars: frozenset[str]
 ) -> bool:
-  """Returns True when `node` is a `LintOptions` carrying config/overlay_dir."""
+  """Returns whether `node` is a `LintOptions` that pins a non-host config.
+
+  Args:
+    node: Expression passed as `options=` or bound to a local variable.
+    guarded_vars: Local names already proven to hold guarded `LintOptions`.
+
+  Returns:
+    True for a `LintOptions(...)` call with an effective guard keyword, a
+    guarded variable, or a `replace(guarded, ...)` call that either sets an
+    effective guard or leaves both guard fields untouched.
+  """
   if isinstance(node, ast.Name):
     return node.id in guarded_vars
   if not isinstance(node, ast.Call):
     return False
-  func = node.func
-  kw_names = {kw.arg for kw in node.keywords if kw.arg is not None}
-  if (isinstance(func, ast.Name) and func.id == 'LintOptions') or (
-      isinstance(func, ast.Attribute) and func.attr == 'LintOptions'
-  ):
-    return bool(kw_names & {'config', 'overlay_dir'})
-  if (
-      isinstance(func, ast.Attribute)
-      and func.attr == 'replace'
-      and node.args
-      and _is_guarded_lint_options_expr(node.args[0], guarded_vars)
-  ):
+  if _is_lint_options_ctor(node.func):
+    return _has_effective_guard_kwarg(node.keywords)
+  if not _is_replace_call(node.func) or not node.args:
+    return False
+  if _has_effective_guard_kwarg(node.keywords):
     return True
-  return False
+  if _clears_guard_kwarg(node.keywords):
+    return False
+  return _is_guarded_lint_options_expr(node.args[0], guarded_vars)
+
+
+def _iter_local_scope(node: ast.AST) -> Iterator[ast.AST]:
+  """Yields descendants of `node` without entering nested scopes."""
+  for child in ast.iter_child_nodes(node):
+    if isinstance(
+        child,
+        (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda),
+    ):
+      continue
+    yield child
+    yield from _iter_local_scope(child)
+
+
+def _iter_target_names(target: ast.expr) -> Iterator[str]:
+  if isinstance(target, ast.Name):
+    yield target.id
+  elif isinstance(target, (ast.Tuple, ast.List)):
+    for element in target.elts:
+      yield from _iter_target_names(element)
+  elif isinstance(target, ast.Starred):
+    yield from _iter_target_names(target.value)
+
+
+def _collect_local_bindings(
+    func_node: ast.FunctionDef | ast.AsyncFunctionDef,
+) -> Mapping[str, Sequence[ast.expr | None]]:
+  """Maps each local name to its bound values (None when not analyzable)."""
+  bindings: dict[str, list[ast.expr | None]] = {}
+
+  def bind(target: ast.expr, value: ast.expr | None) -> None:
+    if isinstance(target, ast.Name):
+      bindings.setdefault(target.id, []).append(value)
+      return
+    for name in _iter_target_names(target):
+      bindings.setdefault(name, []).append(None)
+
+  for sub in _iter_local_scope(func_node):
+    if isinstance(sub, ast.Assign):
+      for target in sub.targets:
+        bind(target, sub.value)
+    elif isinstance(sub, ast.AnnAssign) and sub.value is not None:
+      bind(sub.target, sub.value)
+    elif isinstance(sub, ast.NamedExpr):
+      bind(sub.target, sub.value)
+    elif isinstance(sub, ast.AugAssign):
+      bind(sub.target, None)
+    elif isinstance(sub, (ast.For, ast.AsyncFor, ast.comprehension)):
+      bind(sub.target, None)
+    elif isinstance(sub, ast.withitem) and sub.optional_vars is not None:
+      bind(sub.optional_vars, None)
+  return bindings
 
 
 def _collect_guarded_option_vars(
     func_node: ast.FunctionDef | ast.AsyncFunctionDef,
 ) -> frozenset[str]:
-  """Collects local variable names bound to guarded `LintOptions` values."""
-  assignments: list[tuple[str, ast.expr]] = []
-  for sub in ast.walk(func_node):
-    if isinstance(sub, ast.Assign):
-      for target in sub.targets:
-        if isinstance(target, ast.Name):
-          assignments.append((target.id, sub.value))
-    elif (
-        isinstance(sub, ast.AnnAssign)
-        and isinstance(sub.target, ast.Name)
-        and sub.value is not None
-    ):
-      assignments.append((sub.target.id, sub.value))
-  guarded: set[str] = set()
+  """Collects local names whose every binding is a guarded `LintOptions`.
+
+  Nested functions and classes are skipped because they get their own scope
+  pass. A name loses its guard when any binding in the scope is unguarded, so
+  reusing a guarded name for `LintOptions()` cannot borrow the earlier guard.
+
+  Args:
+    func_node: Function whose own scope is analyzed.
+
+  Returns:
+    Names that are bound only to guarded `LintOptions` values and trace back
+    to at least one guarded constructor or `replace` call.
+  """
+  bindings = _collect_local_bindings(func_node)
+
+  # Greatest fixed point: drop names with any unguarded binding.
+  all_guarded = set(bindings)
   changed = True
   while changed:
     changed = False
-    frozen = frozenset(guarded)
-    for var_name, value_node in assignments:
-      if var_name not in guarded and _is_guarded_lint_options_expr(
-          value_node, frozen
+    frozen = frozenset(all_guarded)
+    for name in sorted(all_guarded):
+      if not all(
+          value is not None and _is_guarded_lint_options_expr(value, frozen)
+          for value in bindings[name]
       ):
-        guarded.add(var_name)
+        all_guarded.discard(name)
         changed = True
-  return frozenset(guarded)
+
+  # Least fixed point: require a real guarded source so that alias cycles
+  # such as `a = b; b = a` never count as guarded.
+  grounded: set[str] = set()
+  changed = True
+  while changed:
+    changed = False
+    frozen = frozenset(grounded)
+    for name in sorted(all_guarded - grounded):
+      if any(
+          value is not None and _is_guarded_lint_options_expr(value, frozen)
+          for value in bindings[name]
+      ):
+        grounded.add(name)
+        changed = True
+  return frozenset(grounded)
 
 
 def _collect_hygiene_violations(
@@ -246,7 +369,7 @@ def _collect_hygiene_violations(
         )
     if _is_direct_lint_entrypoint(node):
       kw_map = {kw.arg: kw.value for kw in node.keywords if kw.arg is not None}
-      has_guard = bool(kw_map.keys() & {'config', 'overlay_dir'}) or (
+      has_guard = _has_effective_guard_kwarg(node.keywords) or (
           'options' in kw_map
           and _is_guarded_lint_options_expr(kw_map['options'], guarded_vars)
       )
@@ -421,6 +544,71 @@ class ArchitectureGuardrailsTest(unittest.TestCase):
         [],
         msg=f'Deferred modules loaded on --safety-only: {leaked}',
     )
+
+  def test_effective_guard_kwarg_rejects_host_fallthrough_values(self):
+    cases = {
+        "lint_text('x', config=cfg)": True,
+        "lint_text('x', overlay_dir=tmp_dir)": True,
+        "lint_text('x', overlay_dir='/empty')": True,
+        "lint_text('x', config=None)": False,
+        "lint_text('x', overlay_dir=None)": False,
+        "lint_text('x', overlay_dir='')": False,
+        "lint_text('x', config=None, overlay_dir='')": False,
+        "lint_text('x', profile='bug')": False,
+    }
+    for source, want in cases.items():
+      with self.subTest(source=source):
+        call = ast.parse(source, mode='eval').body
+        if not isinstance(call, ast.Call):
+          self.fail(f'Expected a call expression: {source}')
+        self.assertEqual(_has_effective_guard_kwarg(call.keywords), want)
+
+  def test_guarded_options_expr_rejects_replace_clearing_guards(self):
+    guarded_vars = frozenset({'opts'})
+    cases = {
+        'LintOptions(config=cfg)': True,
+        'LintOptions(config=None)': False,
+        "LintOptions(overlay_dir='')": False,
+        "dataclasses.replace(opts, profile='bug')": True,
+        'dataclasses.replace(opts, config=None)': False,
+        'dataclasses.replace(opts, overlay_dir=None)': False,
+        "dataclasses.replace(opts, overlay_dir='')": False,
+        'dataclasses.replace(opts, config=None, overlay_dir=tmp_dir)': True,
+        "replace(opts, config=None, overlay_dir='')": False,
+        'dataclasses.replace(unknown, config=cfg)': True,
+        "dataclasses.replace(unknown, profile='bug')": False,
+    }
+    for source, want in cases.items():
+      with self.subTest(source=source):
+        expr = ast.parse(source, mode='eval').body
+        self.assertEqual(
+            _is_guarded_lint_options_expr(expr, guarded_vars), want
+        )
+
+  def test_guarded_option_vars_reject_reuse_and_nested_scopes(self):
+    source = textwrap.dedent("""\
+        def probe():
+          kept = LintOptions(config=cfg)
+          kept = dataclasses.replace(kept, profile='bug')
+          reused = LintOptions(config=cfg)
+          reused = LintOptions()
+          cycle_a = cycle_b
+          cycle_b = cycle_a
+          unpacked, other = LintOptions(config=cfg), None
+
+          def nested():
+            inner = LintOptions(config=cfg)
+            return inner
+
+          class Holder:
+            attr = LintOptions(config=cfg)
+
+          return nested, Holder
+        """)
+    func = ast.parse(source).body[0]
+    if not isinstance(func, ast.FunctionDef):
+      self.fail('Expected a function definition')
+    self.assertEqual(_collect_guarded_option_vars(func), frozenset({'kept'}))
 
   def test_markdown_rules_and_prose_ir_never_import_mask_org(self):
     pkg_dir = _package_dir()

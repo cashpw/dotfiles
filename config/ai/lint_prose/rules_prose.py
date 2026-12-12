@@ -94,7 +94,16 @@ def _is_emoji_zwj(line: str, index: int) -> bool:
 def _heading_leading_emoji(
     heading: models.Heading, prose_line: str
 ) -> tuple[int, str] | None:
-  """Returns `(col, emoji)` if `heading` starts with a decorative emoji."""
+  """Finds a decorative emoji at the start of a heading's title text.
+
+  Args:
+    heading: Parsed heading whose numbering prefix is ignored.
+    prose_line: Masked prose view of the heading line.
+
+  Returns:
+    `(col, emoji)` with a 1-based column into the raw heading line, or None
+    when the title has no leading emoji or the emoji is masked out of prose.
+  """
   cleaned = mask_blocks.HEADING_NUM_PREFIX_RE.sub('', heading.text)
   emoji_match = _LEADING_EMOJI_RE.match(cleaned)
   if not emoji_match:
@@ -235,35 +244,26 @@ def check_markdown_typography(
     zone = doc.zones[line_index]
     if zone & emoji_skip_zones:
       continue
+    leading_emoji: tuple[int, str] | None = None
     if (heading := headings_by_line.get(line_index)) is not None:
-      if found := _heading_leading_emoji(heading, line):
-        col, emoji = found
-        findings.append(
-            models.structural_finding(
-                doc,
-                line_index + 1,
-                col,
-                'typography',
-                emoji,
-                'Avoid decorative leading emojis on headings or lists.',
-                'Remove the decorative leading emoji.',
-                severity='warning',
-            )
-        )
+      leading_emoji = _heading_leading_emoji(heading, line)
     elif zone & models.LineZone.LIST_ITEM:
       if emoji_match := list_emoji_re.match(line):
-        findings.append(
-            models.structural_finding(
-                doc,
-                line_index + 1,
-                emoji_match.start(1) + 1,
-                'typography',
-                emoji_match.group(1),
-                'Avoid decorative leading emojis on headings or lists.',
-                'Remove the decorative leading emoji.',
-                severity='warning',
-            )
-        )
+        leading_emoji = (emoji_match.start(1) + 1, emoji_match.group(1))
+    if leading_emoji is not None:
+      col, emoji = leading_emoji
+      findings.append(
+          models.structural_finding(
+              doc,
+              line_index + 1,
+              col,
+              'typography',
+              emoji,
+              'Avoid decorative leading emojis on headings or lists.',
+              'Remove the decorative leading emoji.',
+              severity='warning',
+          )
+      )
 
   for pair_index in range(0, len(block_math_indices) - 1, 2):
     math_line_index = block_math_indices[pair_index]
@@ -366,46 +366,4 @@ def check_backtick_density(
     findings.extend(
         _check_block_sentence_crowding(doc, block, cfg.max_per_sentence)
     )
-  return tuple(findings)
-
-
-def _evaluate_whole_paragraph_bold(
-    doc: models.MaskedDocument, paragraph: Sequence[int]
-) -> models.Finding | None:
-  """Flags a plain body-prose paragraph wrapped entirely in bold formatting."""
-  if not paragraph:
-    return None
-  joined = ' '.join(doc.uncommented_lines[idx].strip() for idx in paragraph)
-  markers = ('**', '__', '*') if doc.syntax == 'org' else ('**', '__')
-  for marker in markers:
-    width = len(marker)
-    if len(joined) <= width * 2 or not (
-        joined.startswith(marker) and joined.endswith(marker)
-    ):
-      continue
-    inner = joined[width:-width]
-    if width == 1 and (inner[0].isspace() or inner[-1].isspace()):
-      continue
-    if marker not in inner and len(mask_blocks.WORD_RE.findall(inner)) >= 3:
-      return models.structural_finding(
-          doc,
-          paragraph[0] + 1,
-          1,
-          'bold-colon-wall',
-          joined[:40],
-          'Entire paragraph is wrapped in bold formatting.',
-          'Remove paragraph-wide bolding; use plain prose or a heading.',
-          severity='warning',
-      )
-  return None
-
-
-def check_whole_paragraph_bold(
-    doc: models.MaskedDocument,
-) -> tuple[models.Finding, ...]:
-  """Flags plain body-prose paragraphs wrapped entirely in bold formatting."""
-  findings: list[models.Finding] = []
-  for paragraph in prose_ir.iter_body_paragraphs(doc):
-    if para_finding := _evaluate_whole_paragraph_bold(doc, paragraph):
-      findings.append(para_finding)
   return tuple(findings)

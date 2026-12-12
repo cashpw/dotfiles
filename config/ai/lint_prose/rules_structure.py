@@ -107,10 +107,59 @@ def _evaluate_bold_colon_list(
   return None
 
 
+def _evaluate_whole_paragraph_bold(
+    doc: models.MaskedDocument, paragraph: Sequence[int]
+) -> models.Finding | None:
+  """Flags a plain body-prose paragraph wrapped entirely in bold formatting.
+
+  Args:
+    doc: Masked document containing `paragraph`.
+    paragraph: 0-based line indices of one body-prose paragraph.
+
+  Returns:
+    A `bold-colon-wall` warning on the paragraph's first line, or None when
+    the paragraph is not wrapped in one bold marker pair around 3+ words.
+  """
+  if not paragraph:
+    return None
+  joined = ' '.join(doc.uncommented_lines[idx].strip() for idx in paragraph)
+  markers = ('**', '__', '*') if doc.syntax == 'org' else ('**', '__')
+  for marker in markers:
+    width = len(marker)
+    if len(joined) <= width * 2 or not (
+        joined.startswith(marker) and joined.endswith(marker)
+    ):
+      continue
+    inner = joined[width:-width]
+    if width == 1 and (inner[0].isspace() or inner[-1].isspace()):
+      continue
+    if marker not in inner and len(mask_blocks.WORD_RE.findall(inner)) >= 3:
+      return models.structural_finding(
+          doc,
+          paragraph[0] + 1,
+          1,
+          'bold-colon-wall',
+          joined[:40],
+          'Entire paragraph is wrapped in bold formatting.',
+          'Remove paragraph-wide bolding; use plain prose or a heading.',
+          severity='warning',
+      )
+  return None
+
+
 def check_bold_colon_wall(
     doc: models.MaskedDocument, cfg: models.BoldColonWallConfig
 ) -> tuple[models.Finding, ...]:
-  """Flags unordered `- **Label:**` bullet walls."""
+  """Flags unordered `- **Label:**` bullet walls and whole-bold paragraphs.
+
+  Args:
+    doc: Masked document to scan.
+    cfg: Bold-colon wall thresholds. When `cfg.warn_whole_paragraph` is True,
+      body-prose paragraphs wrapped entirely in bold also warn.
+
+  Returns:
+    List-wall findings in source order, followed by whole-paragraph warnings.
+  """
   findings: list[models.Finding] = []
   line_count = len(doc.source_lines)
   current_list: list[tuple[int, bool]] = []
@@ -152,6 +201,10 @@ def check_bold_colon_wall(
 
   if trailing := _evaluate_bold_colon_list(doc, current_list, cfg):
     findings.append(trailing)
+  if cfg.warn_whole_paragraph:
+    for paragraph in prose_ir.iter_body_paragraphs(doc):
+      if para_finding := _evaluate_whole_paragraph_bold(doc, paragraph):
+        findings.append(para_finding)
   return tuple(findings)
 
 
@@ -206,7 +259,7 @@ def _is_singular_plural_pair(first: str, second: str) -> bool:
 def _body_tokens_after_colon(
     doc: models.MaskedDocument, line_index: int, body_start: int
 ) -> Sequence[str | None]:
-  """Returns ordered lowercase prose words and None sentinels for masked spans."""
+  """Returns ordered lowercase prose words, with None for masked spans."""
   prose_line = doc.prose_lines[line_index]
   tokens: list[tuple[int, str | None]] = [
       (word_match.start(), word_match.group(0).lower())
@@ -340,7 +393,7 @@ def _blank_line_keeps_list(
 
 
 def _push_list_indent(indent_stack: list[int], line: str) -> tuple[int, int]:
-  """Updates `indent_stack` for a list item and returns `(leading_len, depth)`."""
+  """Updates `indent_stack` for a list item; returns `(leading_len, depth)`."""
   leading_len = len(line) - len(line.lstrip(' \t'))
   indent = len(line[:leading_len].expandtabs(4))
   while indent_stack and indent_stack[-1] > indent:

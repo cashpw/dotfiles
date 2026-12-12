@@ -18,6 +18,8 @@ _GLOSSARY_FILE_SUFFIXES: tuple[str, ...] = ('.txt', '.lst', '.glossary')
 _DEFAULT_BACKTICK_MSG = 'Avoid backticking plain prose token.'
 _DEFAULT_BACKTICK_FIX = 'Remove backticks around the plain prose term.'
 _MAX_CACHE_ENTRIES = 32
+_HARPER_RULE_PREFIX = 'harper.'
+_FOOTNOTE_KEY = 'footnote_integrity'
 _MISSING = object()
 _SEVERITIES: Mapping[str, models.Severity] = types.MappingProxyType({
     'error': 'error',
@@ -27,6 +29,9 @@ _SEVERITIES: Mapping[str, models.Severity] = types.MappingProxyType({
 })
 
 _FileStamp: TypeAlias = tuple[int, int] | None
+_AncestorsByProfile: TypeAlias = Mapping[
+    models.ProfileName, tuple[models.ProfileName, ...]
+]
 
 
 def validate_profile(
@@ -320,7 +325,7 @@ def parse_disabled_rules(specs: Sequence[str] = ()) -> tuple[str, ...]:
   Raises:
     ValueError: If any specification is empty or yields no rule names.
   """
-  seen_lower: dict[str, str] = {}
+  parsed: list[list[str]] = []
   for raw_spec in specs:
     spec = raw_spec.strip()
     if not spec:
@@ -328,11 +333,48 @@ def parse_disabled_rules(specs: Sequence[str] = ()) -> tuple[str, ...]:
     items = [part.strip() for part in spec.split(',') if part.strip()]
     if not items:
       raise ValueError('--disable value must contain at least one rule ID.')
-    for item in items:
-      lower = item.lower()
-      if lower not in seen_lower:
-        seen_lower[lower] = item
+    parsed.append(items)
+  return merge_rule_names(*parsed)
+
+
+def merge_rule_names(*rule_iterables: Iterable[str]) -> tuple[str, ...]:
+  """Merges rule IDs with case-insensitive deduplication.
+
+  Args:
+    *rule_iterables: Rule ID iterables, merged in order.
+
+  Returns:
+    Tuple of rule IDs preserving the first-seen casing and order.
+  """
+  seen_lower: dict[str, str] = {}
+  for rules in rule_iterables:
+    for rule in rules:
+      seen_lower.setdefault(rule.lower(), rule)
   return tuple(seen_lower.values())
+
+
+def split_backend_rule_names(
+    rules: Iterable[str],
+) -> tuple[tuple[str, ...], tuple[str, ...]]:
+  """Splits rule IDs into Vale and Harper backend rule names.
+
+  Args:
+    rules: Rule IDs such as `em-dash`, `cashpw.Slop`, or `harper.LongSentences`.
+
+  Returns:
+    `(vale_rules, harper_rules)`: dotted rule IDs without a `harper.` prefix,
+    and Harper rule names with the case-insensitive `harper.` prefix removed.
+    Undotted structural rule IDs appear in neither tuple.
+  """
+  vale_rules: list[str] = []
+  harper_rules: list[str] = []
+  for rule in rules:
+    if rule.lower().startswith(_HARPER_RULE_PREFIX):
+      if harper_rule := rule[len(_HARPER_RULE_PREFIX) :]:
+        harper_rules.append(harper_rule)
+    elif '.' in rule:
+      vale_rules.append(rule)
+  return merge_rule_names(vale_rules), merge_rule_names(harper_rules)
 
 
 def deep_merge(
@@ -351,6 +393,115 @@ def deep_merge(
       merged[key] = existing + copy.deepcopy(value)
     else:
       merged[key] = copy.deepcopy(value)
+  return merged
+
+
+def _merge_footnote_integrity(
+    parent: models.JsonObject,
+    child: models.JsonObject,
+) -> models.JsonObject:
+  """Merges `footnote_integrity` across `mode` and legacy key styles.
+
+  A child `mode` replaces the parent policy. Child `enabled`/`ban_all` keys
+  apply on top of the parent's resolved mode, so `enabled: false` over a
+  `ban_all` parent disables footnote checks instead of raising, and a legacy
+  child over a parent `mode` takes effect instead of being ignored.
+
+  Args:
+    parent: Parent or base `footnote_integrity` mapping.
+    child: Child or overlay `footnote_integrity` mapping.
+
+  Returns:
+    A `{'mode': ...}` mapping, or the child's raw `mode` for later validation.
+  """
+  if child.get('mode') is not None:
+    return {'mode': copy.deepcopy(child['mode'])}
+  parent_mode = _parse_footnote_mode(parent)
+  has_enabled = child.get('enabled') is not None
+  has_ban_all = child.get('ban_all') is not None
+  enabled = _get_bool(
+      child, 'enabled', parent_mode is not models.FootnoteMode.DISABLED
+  )
+  ban_all = _get_bool(
+      child, 'ban_all', enabled and parent_mode is models.FootnoteMode.BAN_ALL
+  )
+  if has_ban_all and ban_all and not has_enabled:
+    enabled = True
+  merged_mode = _parse_footnote_mode({'enabled': enabled, 'ban_all': ban_all})
+  return {'mode': merged_mode.value}
+
+
+def _merge_profile_dicts(
+    parent: models.JsonObject,
+    child: models.JsonObject,
+) -> models.JsonObject:
+  """Deep-merges a child profile over a parent profile.
+
+  Used for both overlay-over-base profile merges and `"extends"` resolution.
+  `footnote_integrity` merges atomically via `_merge_footnote_integrity`.
+
+  Args:
+    parent: Parent or base profile mapping.
+    child: Child or overlay profile mapping.
+
+  Returns:
+    A fresh merged mapping; neither input is mutated.
+  """
+  merged = dict(
+      deep_merge(
+          parent,
+          {key: value for key, value in child.items() if key != _FOOTNOTE_KEY},
+      )
+  )
+  if _FOOTNOTE_KEY in child:
+    child_footnote = child[_FOOTNOTE_KEY]
+    parent_footnote = parent.get(_FOOTNOTE_KEY)
+    if isinstance(child_footnote, Mapping) and isinstance(
+        parent_footnote, Mapping
+    ):
+      merged[_FOOTNOTE_KEY] = _merge_footnote_integrity(
+          parent_footnote, child_footnote
+      )
+    else:
+      merged[_FOOTNOTE_KEY] = copy.deepcopy(child_footnote)
+  return merged
+
+
+def _merge_config_dicts(
+    base_data: models.JsonObject,
+    overlay_data: models.JsonObject,
+) -> models.JsonObject:
+  """Deep-merges overlay config over base config, profile by profile."""
+  merged = dict(
+      deep_merge(
+          base_data,
+          {
+              key: value
+              for key, value in overlay_data.items()
+              if key != 'profiles'
+          },
+      )
+  )
+  if 'profiles' not in overlay_data:
+    return merged
+  base_profiles = base_data.get('profiles')
+  overlay_profiles = overlay_data['profiles']
+  if not isinstance(base_profiles, Mapping) or not isinstance(
+      overlay_profiles, Mapping
+  ):
+    merged['profiles'] = copy.deepcopy(overlay_profiles)
+    return merged
+  profiles: dict[str, object] = {
+      str(name): copy.deepcopy(data) for name, data in base_profiles.items()
+  }
+  for raw_name, child in overlay_profiles.items():
+    name = str(raw_name)
+    parent = profiles.get(name)
+    if isinstance(parent, Mapping) and isinstance(child, Mapping):
+      profiles[name] = _merge_profile_dicts(parent, child)
+    else:
+      profiles[name] = copy.deepcopy(child)
+  merged['profiles'] = profiles
   return merged
 
 
@@ -465,26 +616,85 @@ def _parse_profile_list(
   return frozenset(validate_profile(str(item), valid_profiles) for item in raw)
 
 
+def _with_descendants(
+    profiles: frozenset[models.ProfileName],
+    ancestors_by_profile: _AncestorsByProfile,
+) -> frozenset[models.ProfileName]:
+  """Returns `profiles` plus every profile that transitively extends one."""
+  return frozenset(
+      name
+      for name, ancestors in ancestors_by_profile.items()
+      if name in profiles or not profiles.isdisjoint(ancestors)
+  )
+
+
+def _parse_explicit_exclusions(
+    entry: models.JsonObject,
+    valid_profiles: frozenset[models.ProfileName],
+) -> frozenset[models.ProfileName]:
+  raw_exclude = entry.get('exclude_profiles')
+  if raw_exclude is None:
+    return frozenset()
+  return _parse_profile_list(raw_exclude, 'exclude_profiles', valid_profiles)
+
+
 def _parse_entry_profiles(
     entry: models.JsonObject,
     default_profiles: frozenset[models.ProfileName] | None,
-    valid_profiles: frozenset[models.ProfileName],
+    ancestors_by_profile: _AncestorsByProfile,
 ) -> frozenset[models.ProfileName] | None:
-  """Resolves active profiles from `profiles` or `exclude_profiles`."""
+  """Resolves active profiles from `profiles` or `exclude_profiles`.
+
+  Profiles that extend a listed (or default) profile inherit its inclusion or
+  exclusion.
+
+  Args:
+    entry: JSON pattern entry.
+    default_profiles: Profiles used when the entry lists neither key, or None
+      for every profile.
+    ancestors_by_profile: Each valid profile's ancestors, nearest first.
+
+  Returns:
+    The active profile set, or None for every profile.
+
+  Raises:
+    ValueError: If both keys are set or a listed profile is unknown.
+  """
+  valid_profiles = frozenset(ancestors_by_profile)
   raw_include = entry.get('profiles')
-  raw_exclude = entry.get('exclude_profiles')
-  if raw_include is not None and raw_exclude is not None:
+  if raw_include is not None and entry.get('exclude_profiles') is not None:
     raise ValueError(
         'Pattern rule cannot specify both "profiles" and "exclude_profiles".'
     )
   if raw_include is not None:
-    return _parse_profile_list(raw_include, 'profiles', valid_profiles)
-  if raw_exclude is not None:
-    excluded = _parse_profile_list(
-        raw_exclude, 'exclude_profiles', valid_profiles
+    return _with_descendants(
+        _parse_profile_list(raw_include, 'profiles', valid_profiles),
+        ancestors_by_profile,
     )
-    return valid_profiles - excluded
-  return default_profiles
+  if entry.get('exclude_profiles') is not None:
+    excluded = _parse_explicit_exclusions(entry, valid_profiles)
+    return valid_profiles - _with_descendants(excluded, ancestors_by_profile)
+  if default_profiles is None:
+    return None
+  return _with_descendants(default_profiles, ancestors_by_profile)
+
+
+def _nearest_profile_override(
+    lineage: Sequence[models.ProfileName],
+    overrides: Mapping[models.ProfileName, models.JsonObject],
+    explicitly_excluded: frozenset[models.ProfileName],
+) -> models.JsonObject | None:
+  """Returns the closest override along `lineage` (self first), if any.
+
+  An explicit `exclude_profiles` entry closer than any override stops the walk,
+  so an excluded child never inherits its parent's override.
+  """
+  for name in lineage:
+    if name in overrides:
+      return overrides[name]
+    if name in explicitly_excluded:
+      return None
+  return None
 
 
 def _parse_footnote_mode(footnote: models.JsonObject) -> models.FootnoteMode:
@@ -560,6 +770,12 @@ def _parse_profile_config(
       for item in _as_sequence(cl_data.get('banned_headers'))
       if (stripped := str(item).strip().lower())
   )
+  disabled_rules = _parse_rule_name_list(
+      profile_data.get('disabled_rules'), 'disabled_rules'
+  )
+  vale_from_disabled, harper_from_disabled = split_backend_rule_names(
+      disabled_rules
+  )
   return models.ProfileConfig(
       backtick_density=models.BacktickDensityConfig(
           enabled=_get_bool(density, 'enabled', False),
@@ -608,15 +824,20 @@ def _parse_profile_config(
           min_count=max(1, _get_int(acronyms, 'min_count', 1)),
           skip_details=_get_bool(acronyms, 'skip_details', False),
       ),
-      vale_disabled_rules=_dedupe_strings(
-          _as_sequence(profile_data.get('vale_disabled_rules'))
+      vale_disabled_rules=merge_rule_names(
+          _dedupe_strings(
+              _as_sequence(profile_data.get('vale_disabled_rules'))
+          ),
+          vale_from_disabled,
       ),
-      harper_disabled_rules=_parse_rule_name_list(
-          profile_data.get('harper_disabled_rules'), 'harper_disabled_rules'
+      harper_disabled_rules=merge_rule_names(
+          _parse_rule_name_list(
+              profile_data.get('harper_disabled_rules'),
+              'harper_disabled_rules',
+          ),
+          harper_from_disabled,
       ),
-      disabled_rules=_parse_rule_name_list(
-          profile_data.get('disabled_rules'), 'disabled_rules'
-      ),
+      disabled_rules=disabled_rules,
   )
 
 
@@ -626,10 +847,14 @@ def _expand_pattern_entry(
     default_rule: str,
     default_scope: models.PatternScope,
     default_profiles: frozenset[models.ProfileName] | None,
-    valid_profiles: frozenset[models.ProfileName],
+    ancestors_by_profile: _AncestorsByProfile,
 ) -> tuple[models.CompiledPatternRule, ...]:
-  """Compiles one JSON pattern entry (expanding `profile_overrides` if set)."""
+  """Compiles one JSON pattern entry (expanding `profile_overrides` if set).
+
+  A profile without its own override inherits the nearest ancestor's override.
+  """
   entry, pattern = _as_pattern_entry(raw_entry)
+  valid_profiles = frozenset(ancestors_by_profile)
 
   rule_name = str(entry.get('rule', default_rule))
   re_flags = (re.IGNORECASE if _get_bool(entry, 'ignorecase', True) else 0) | (
@@ -644,7 +869,9 @@ def _expand_pattern_entry(
       severity=_normalize_severity(entry.get('severity'), 'error'),
       non_overridable=_get_bool(entry, 'non_overridable', True),
       scope=parent_scope,
-      profiles=_parse_entry_profiles(entry, default_profiles, valid_profiles),
+      profiles=_parse_entry_profiles(
+          entry, default_profiles, ancestors_by_profile
+      ),
       syntax_error=_get_bool(entry, 'syntax_error', False),
   )
 
@@ -657,8 +884,7 @@ def _expand_pattern_entry(
         'expected a non-empty mapping.'
     )
 
-  expanded: list[models.CompiledPatternRule] = []
-  overridden: set[models.ProfileName] = set()
+  explicit_overrides: dict[models.ProfileName, models.JsonObject] = {}
   for profile_key, override_raw in raw_overrides.items():
     profile_name = validate_profile(str(profile_key), valid_profiles)
     if not isinstance(override_raw, Mapping):
@@ -666,6 +892,17 @@ def _expand_pattern_entry(
           f'Pattern rule {rule_name!r} override for {profile_name!r} '
           'must be a mapping.'
       )
+    explicit_overrides[profile_name] = override_raw
+  explicitly_excluded = _parse_explicit_exclusions(entry, valid_profiles)
+
+  expanded: list[models.CompiledPatternRule] = []
+  overridden: set[models.ProfileName] = set()
+  for profile_name, ancestors in ancestors_by_profile.items():
+    override_raw = _nearest_profile_override(
+        (profile_name, *ancestors), explicit_overrides, explicitly_excluded
+    )
+    if override_raw is None:
+      continue
     overridden.add(profile_name)
     expanded.append(
         dataclasses.replace(
@@ -686,7 +923,7 @@ def _expand_pattern_entry(
         )
     )
 
-  parent_profiles = _parse_entry_profiles(entry, None, valid_profiles)
+  parent_profiles = _parse_entry_profiles(entry, None, ancestors_by_profile)
   if parent_profiles and (remaining := parent_profiles - overridden):
     expanded.append(dataclasses.replace(base_rule, profiles=remaining))
   return tuple(expanded)
@@ -698,7 +935,7 @@ def _parse_pattern_rules(
     default_rule: str,
     default_scope: models.PatternScope,
     default_profiles: frozenset[models.ProfileName] | None,
-    valid_profiles: frozenset[models.ProfileName],
+    ancestors_by_profile: _AncestorsByProfile,
 ) -> tuple[models.CompiledPatternRule, ...]:
   """Compiles a sequence of JSON pattern entries into pattern rules."""
   rules: list[models.CompiledPatternRule] = []
@@ -709,7 +946,7 @@ def _parse_pattern_rules(
             default_rule=default_rule,
             default_scope=default_scope,
             default_profiles=default_profiles,
-            valid_profiles=valid_profiles,
+            ancestors_by_profile=ancestors_by_profile,
         )
     )
   return tuple(rules)
@@ -718,7 +955,7 @@ def _parse_pattern_rules(
 def _parse_backtick_rules(
     raw_entries: object,
     *,
-    valid_profiles: frozenset[models.ProfileName],
+    ancestors_by_profile: _AncestorsByProfile,
 ) -> tuple[models.CompiledBacktickRule, ...]:
   """Compiles a sequence of JSON backticked-prose entries."""
   rules: list[models.CompiledBacktickRule] = []
@@ -732,7 +969,7 @@ def _parse_backtick_rules(
             fix=str(entry.get('fix', _DEFAULT_BACKTICK_FIX)),
             severity=_normalize_severity(entry.get('severity'), 'warning'),
             non_overridable=_get_bool(entry, 'non_overridable', False),
-            profiles=_parse_entry_profiles(entry, None, valid_profiles),
+            profiles=_parse_entry_profiles(entry, None, ancestors_by_profile),
         )
     )
   return tuple(rules)
@@ -741,9 +978,13 @@ def _parse_backtick_rules(
 def _parse_shortlink_config(
     merged: models.JsonObject,
     *,
-    valid_profiles: frozenset[models.ProfileName],
+    ancestors_by_profile: _AncestorsByProfile,
 ) -> models.ShortlinkCollisionConfig | None:
-  """Compiles shortlink collision prefixes and profile settings, or None."""
+  """Compiles shortlink collision prefixes and profile settings, or None.
+
+  Profiles that extend a listed profile inherit shortlink collision checks.
+  """
+  valid_profiles = frozenset(ancestors_by_profile)
   cleaned = _dedupe_strings(
       stripped
       for raw in _as_sequence(merged.get('shortlink_collision_prefixes'))
@@ -764,8 +1005,11 @@ def _parse_shortlink_config(
   elif isinstance(raw_profiles, Sequence) and not isinstance(
       raw_profiles, (str, bytes)
   ):
-    profiles = frozenset(
-        validate_profile(str(item), valid_profiles) for item in raw_profiles
+    profiles = _with_descendants(
+        frozenset(
+            validate_profile(str(item), valid_profiles) for item in raw_profiles
+        ),
+        ancestors_by_profile,
     )
   else:
     raise ValueError(
@@ -841,7 +1085,7 @@ def _parse_rule_name_list(raw: object, field_name: str) -> tuple[str, ...]:
     raise ValueError(
         f'Invalid {field_name} {raw!r}; expected a list of rule names.'
     )
-  seen_lower: dict[str, str] = {}
+  names: list[str] = []
   for item in raw:
     if not isinstance(item, str):
       raise ValueError(
@@ -849,6 +1093,7 @@ def _parse_rule_name_list(raw: object, field_name: str) -> tuple[str, ...]:
       )
     if (
         not item
+        or item.lower() == _HARPER_RULE_PREFIX
         or item.startswith('-')
         or ',' in item
         or any(ch.isspace() for ch in item)
@@ -857,10 +1102,8 @@ def _parse_rule_name_list(raw: object, field_name: str) -> tuple[str, ...]:
           f'Invalid {field_name} entry {item!r}; expected a non-empty rule '
           'name without whitespace, commas, or leading "-".'
       )
-    lower = item.lower()
-    if lower not in seen_lower:
-      seen_lower[lower] = item
-  return tuple(seen_lower.values())
+    names.append(item)
+  return merge_rule_names(names)
 
 
 def _parse_harper_mask_patterns(raw: object) -> tuple[re.Pattern[str], ...]:
@@ -964,60 +1207,79 @@ def load_overlay_vocab_terms(overlay_dir: str | None) -> tuple[str, ...]:
   return tuple(seen)
 
 
+def _parse_profile_parents(
+    raw_profiles: Mapping[models.ProfileName, models.JsonObject],
+) -> dict[models.ProfileName, models.ProfileName]:
+  """Validates every `"extends"` value and maps each child to its parent."""
+  parent_by_profile: dict[models.ProfileName, models.ProfileName] = {}
+  for name, profile_data in raw_profiles.items():
+    if 'extends' not in profile_data:
+      continue
+    raw_parent = profile_data['extends']
+    if (
+        not isinstance(raw_parent, str)
+        or not raw_parent
+        or raw_parent != raw_parent.strip()
+    ):
+      raise ValueError(
+          f'Profile {name!r} has invalid "extends" value '
+          f'{raw_parent!r}; expected a non-empty profile name string.'
+      )
+    if raw_parent not in raw_profiles:
+      expected = sorted(raw_profiles)
+      raise ValueError(
+          f'Profile {name!r} extends unknown profile '
+          f'{raw_parent!r}; expected one of {expected}.'
+      )
+    parent_by_profile[name] = raw_parent
+  return parent_by_profile
+
+
 def _resolve_profile_inheritance(
     raw_profiles: Mapping[models.ProfileName, models.JsonObject],
-) -> dict[models.ProfileName, models.JsonObject]:
-  """Resolves single-parent `"extends"` chains with cycle detection."""
-  resolved: dict[models.ProfileName, models.JsonObject] = {}
-  for start_name in raw_profiles:
-    if start_name in resolved:
-      continue
-    chain: list[models.ProfileName] = []
-    chain_index: dict[models.ProfileName, int] = {}
-    current: models.ProfileName | None = start_name
-    while current is not None and current not in resolved:
-      chain_index[current] = len(chain)
-      chain.append(current)
-      profile_data = raw_profiles[current]
-      if 'extends' not in profile_data:
-        current = None
-        break
-      raw_parent = profile_data['extends']
-      if (
-          not isinstance(raw_parent, str)
-          or not raw_parent
-          or raw_parent != raw_parent.strip()
-      ):
-        raise ValueError(
-            f'Profile {current!r} has invalid "extends" value '
-            f'{raw_parent!r}; expected a non-empty profile name string.'
-        )
-      if raw_parent not in raw_profiles:
-        expected = sorted(raw_profiles)
-        raise ValueError(
-            f'Profile {current!r} extends unknown profile '
-            f'{raw_parent!r}; expected one of {expected}.'
-        )
-      if raw_parent in chain_index:
-        cycle = ' -> '.join((*chain[chain_index[raw_parent] :], raw_parent))
-        raise ValueError(f'Profile inheritance cycle detected: {cycle}.')
-      current = raw_parent
+) -> tuple[Mapping[models.ProfileName, models.JsonObject], _AncestorsByProfile]:
+  """Resolves single-parent `"extends"` chains with cycle detection.
 
-    for name in reversed(chain):
-      profile_data = raw_profiles[name]
-      if 'extends' not in profile_data:
-        resolved[name] = profile_data
-      else:
-        parent_name = str(profile_data['extends'])
-        child_without_extends = {
-            key: value
-            for key, value in profile_data.items()
-            if key != 'extends'
-        }
-        resolved[name] = deep_merge(
-            resolved[parent_name], child_without_extends
-        )
-  return resolved
+  Args:
+    raw_profiles: Validated raw profile mappings keyed by profile name.
+
+  Returns:
+    `(resolved_profiles, ancestors_by_profile)`: each profile merged over its
+    ancestors via `_merge_profile_dicts` (without `"extends"` keys), and each
+    profile's ancestor names ordered nearest first.
+
+  Raises:
+    ValueError: On invalid or unknown `"extends"` values or cycles.
+  """
+  parent_by_profile = _parse_profile_parents(raw_profiles)
+  ancestors_by_profile: dict[str, tuple[str, ...]] = {}
+  for name in raw_profiles:
+    chain = [name]
+    chain_index = {name: 0}
+    parent = parent_by_profile.get(name)
+    while parent is not None:
+      if parent in chain_index:
+        cycle = ' -> '.join((*chain[chain_index[parent] :], parent))
+        raise ValueError(f'Profile inheritance cycle detected: {cycle}.')
+      chain_index[parent] = len(chain)
+      chain.append(parent)
+      parent = parent_by_profile.get(parent)
+    ancestors_by_profile[name] = tuple(chain[1:])
+
+  resolved: dict[models.ProfileName, models.JsonObject] = {}
+  for name, ancestors in ancestors_by_profile.items():
+    root_name, *descendant_names = (*reversed(ancestors), name)
+    merged = _without_extends(raw_profiles[root_name])
+    for lineage_name in descendant_names:
+      merged = _merge_profile_dicts(
+          merged, _without_extends(raw_profiles[lineage_name])
+      )
+    resolved[name] = merged
+  return resolved, ancestors_by_profile
+
+
+def _without_extends(profile_data: models.JsonObject) -> models.JsonObject:
+  return {key: value for key, value in profile_data.items() if key != 'extends'}
 
 
 def parse_config(
@@ -1048,7 +1310,7 @@ def parse_config(
       `profile_overrides`, or invalid regex patterns.
   """
   merged: models.JsonObject = (
-      deep_merge(base_data, overlay_data)
+      _merge_config_dicts(base_data, overlay_data)
       if overlay_data is not None
       else base_data
   )
@@ -1063,7 +1325,9 @@ def parse_config(
     if not isinstance(raw_profile_data, Mapping):
       raise ValueError(f'Profile {profile_name!r} config must be a mapping.')
     validated_raw_profiles[profile_name] = raw_profile_data
-  resolved_profiles = _resolve_profile_inheritance(validated_raw_profiles)
+  resolved_profiles, ancestors_by_profile = _resolve_profile_inheritance(
+      validated_raw_profiles
+  )
   profiles: dict[models.ProfileName, models.ProfileConfig] = {
       profile_name: _parse_profile_config(merged, profile_data)
       for profile_name, profile_data in resolved_profiles.items()
@@ -1083,21 +1347,21 @@ def parse_config(
           default_rule='safety-pattern',
           default_scope=models.PatternScope.RAW,
           default_profiles=None,
-          valid_profiles=valid_profiles,
+          ancestors_by_profile=ancestors_by_profile,
       ),
       dismissive_triage_patterns=_parse_pattern_rules(
           merged.get('dismissive_triage_patterns'),
           default_rule='dismissive-triage',
           default_scope=models.PatternScope.ABOVE_DETAILS_PROSE,
           default_profiles=dismissive_defaults,
-          valid_profiles=valid_profiles,
+          ancestors_by_profile=ancestors_by_profile,
       ),
       backticked_prose_patterns=_parse_backtick_rules(
           merged.get('backticked_prose_patterns'),
-          valid_profiles=valid_profiles,
+          ancestors_by_profile=ancestors_by_profile,
       ),
       shortlink_collisions=_parse_shortlink_config(
-          merged, valid_profiles=valid_profiles
+          merged, ancestors_by_profile=ancestors_by_profile
       ),
       base_dir=base_dir,
       overlay_dir=overlay_dir,

@@ -29,9 +29,9 @@ logic in shared modules.
     rules or terms.
 3.  Inspect masked views (`uncommented_lines`, `prose_lines`, `zones`,
     `headings`) before editing a rule. When non-prose syntax (code, links,
-    drawers, comments, quotes, or trailers) leaks into prose, fix it in
-    `mask_blocks.py`, `mask_inline.py`, or `mask_org.py` rather than patching
-    the rule.
+    drawers, comments, or quotes) leaks into prose, fix it in `mask_blocks.py`,
+    `mask_inline.py`, or `mask_org.py` rather than patching the rule. Fix CL
+    trailer and footer detection in `rules_cl.py`.
 4.  Add a minimal regression test in the owning suite (and a golden corpus case
     when cross-cutting).
 
@@ -61,11 +61,10 @@ logic in shared modules.
     `__init__.py`. Run package tests explicitly by module name with isolated
     bytecode-free Python:
 
-```bash
-PYTHONPATH="$HOME/proj/dotfiles/config/ai" python3 -S -B -m unittest \
-  lint_prose.<module>
-```
-
+    ```bash
+    PYTHONPATH="$HOME/proj/dotfiles/config/ai" python3 -S -B -m unittest \
+      lint_prose.<module>
+    ```
 -   Route structural unit tests through `test_support.lint_structural` (which
     disables Vale, Harper, host overlays, and host glossaries by default) and
     build executable stubs with POSIX `/bin/sh` via
@@ -77,3 +76,7 @@ PYTHONPATH="$HOME/proj/dotfiles/config/ai" python3 -S -B -m unittest \
 -   Run `./scripts/check.sh` to execute all `lint_prose/*_test.py` modules under
     `python3 -S -B` alongside `scripts/tests/lint_prose_test.py` and the
     secret-hook checks.
+-   In a downstream synced mirror of this directory, `./scripts/check.sh` does
+    not exist: follow the mirror's `README.md` or any sibling overlay
+    `README.md` for test commands, and land synced-file edits upstream first so
+    the next sync does not overwrite them.

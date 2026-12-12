@@ -10,7 +10,7 @@ from . import lint_prose
 from . import mask_org
 from . import models
 from . import prose_ir
-from . import rules_prose
+from . import rules_structure
 from . import test_support
 
 
@@ -167,12 +167,35 @@ class TypographyAndEmDashTest(unittest.TestCase):
     result = test_support.lint_structural(doc)
     self.assertEqual(
         [
-            (f.line, f.col, f.rule, f.severity, f.match)
-            for f in _by_rule(result, 'typography')
+            (
+                finding.line,
+                finding.col,
+                finding.rule,
+                finding.severity,
+                finding.match,
+            )
+            for finding in _by_rule(result, 'typography')
         ],
         [(1, 1, 'typography', 'warning', '\U0001F680')],
         msg=test_support.format_findings(result.findings),
     )
+
+  def test_typography_heading_emoji_col_skips_prefixes(self):
+    cases = (
+        ('## 1. \U0001F680 Launch\n\nBody prose.\n', 'doc.md', 7),
+        ('* TODO \U0001F680 Launch\n\nBody prose.\n', 'doc.org', 8),
+    )
+    for text, filename, want_col in cases:
+      with self.subTest(filename=filename):
+        result = test_support.lint_structural(text, filename=filename)
+        self.assertEqual(
+            [
+                (finding.line, finding.col, finding.match)
+                for finding in _by_rule(result, 'typography')
+            ],
+            [(1, want_col, '\U0001F680')],
+            msg=test_support.format_findings(result.findings),
+        )
 
 
 class ListsAndFootnotesTest(unittest.TestCase):
@@ -225,6 +248,34 @@ class ListsAndFootnotesTest(unittest.TestCase):
         'unordered list items use bold-colon leads', findings[0].message
     )
     self.assertIn('Entire paragraph is wrapped in bold', findings[1].message)
+
+  def test_bold_colon_wall_honors_warn_whole_paragraph_toggle(self):
+    text = '**This entire paragraph is wrapped in bold formatting.**\n'
+    doc = lint_prose.mask_markdown(text)
+    enabled = models.BoldColonWallConfig(enabled=True)
+    disabled = models.BoldColonWallConfig(
+        enabled=True, warn_whole_paragraph=False
+    )
+    self.assertEqual(
+        [
+            (finding.line, finding.severity)
+            for finding in rules_structure.check_bold_colon_wall(doc, enabled)
+        ],
+        [(1, 'warning')],
+    )
+    self.assertEqual(rules_structure.check_bold_colon_wall(doc, disabled), ())
+
+    overlay = {
+        'profiles': {
+            'human-doc': {'bold_colon_wall': {'warn_whole_paragraph': False}}
+        }
+    }
+    result = test_support.lint_structural(text, overlay=overlay)
+    self.assertEqual(
+        _by_rule(result, 'bold-colon-wall'),
+        [],
+        msg=test_support.format_findings(result.findings),
+    )
 
   def test_bold_label_echo_markdown_matches(self):
     md_doc = textwrap.dedent("""\
@@ -856,7 +907,7 @@ class ProseStatsTest(unittest.TestCase):
         'A slightly longer sentence with `token` inside it here.\n\n'
         'Line — dash.\n'
     )
-    result = test_support.lint_structural(doc, stats=True)
+    result = test_support.lint_structural(doc, include_stats=True)
     stats = result.stats
     self.assertIsNotNone(stats)
     self.assertEqual(stats.files, 1)
@@ -896,18 +947,22 @@ class ProseStatsTest(unittest.TestCase):
         },
     )
 
-    clean_stats = test_support.lint_structural('Clean prose.\n', stats=True)
+    clean_stats = test_support.lint_structural(
+        'Clean prose.\n', include_stats=True
+    )
     self.assertTrue(
         lint_prose.format_result_text(clean_stats).startswith('stats: ')
     )
-    clean_no_stats = test_support.lint_structural('Clean prose.\n', stats=False)
+    clean_no_stats = test_support.lint_structural(
+        'Clean prose.\n', include_stats=False
+    )
     self.assertNotIn(
         'stats', json.loads(lint_prose.format_result_json(clean_no_stats))
     )
 
   def test_stats_edge_cases_and_final_finding_counts(self):
     # Empty and code-fence-only docs produce zero words and 0.0 rate.
-    empty_res = test_support.lint_structural('', stats=True)
+    empty_res = test_support.lint_structural('', include_stats=True)
     empty_stats = empty_res.stats
     self.assertIsNotNone(empty_stats)
     self.assertEqual(empty_stats.words, 0)
@@ -917,7 +972,7 @@ class ProseStatsTest(unittest.TestCase):
     self.assertEqual(empty_stats.sentence_words_p90, 0)
 
     fence_only = test_support.lint_structural(
-        '```python\nx = 1\n```\n', stats=True
+        '```python\nx = 1\n```\n', include_stats=True
     )
     fence_stats = fence_only.stats
     self.assertIsNotNone(fence_stats)
@@ -926,7 +981,7 @@ class ProseStatsTest(unittest.TestCase):
 
     # Multi-line wrapped paragraph with inline code span on continuation line.
     wrapped = 'First sentence here.\nSecond line has `code_span` inside it.\n'
-    wrapped_res = test_support.lint_structural(wrapped, stats=True)
+    wrapped_res = test_support.lint_structural(wrapped, include_stats=True)
     wrapped_stats = wrapped_res.stats
     self.assertIsNotNone(wrapped_stats)
     self.assertEqual(wrapped_stats.sentences, 2)
@@ -959,7 +1014,7 @@ class ProseStatsTest(unittest.TestCase):
     # Stats reflect post-filter/post-style-as-info findings.
     mixed = 'Line — dash and `HTTP 403` status.\n'
     disabled_res = test_support.lint_structural(
-        mixed, disabled_rules=('em-dash',), stats=True
+        mixed, disabled_rules=('em-dash',), include_stats=True
     )
     disabled_stats = disabled_res.stats
     self.assertIsNotNone(disabled_stats)
@@ -968,7 +1023,7 @@ class ProseStatsTest(unittest.TestCase):
     self.assertEqual(disabled_stats.info, 0)
 
     soft_res = test_support.lint_structural(
-        mixed, style_as_info=True, stats=True
+        mixed, style_as_info=True, include_stats=True
     )
     soft_stats = soft_res.stats
     self.assertIsNotNone(soft_stats)
@@ -1047,17 +1102,61 @@ class ProseIrTest(unittest.TestCase):
     )
     self.assertEqual(second.word_count, 6)
 
+  def test_iter_sentences_splits_after_closing_quote_before_code_span(self):
+    text = 'He said "stop now." `Runner` exits after `TTL` ends.\n'
+    doc = lint_prose.mask_markdown(text)
+    sentences = list(prose_ir.iter_sentences(doc, (0,)))
+    self.assertEqual(
+        [
+            (sentence.col, [span.content for span in sentence.code_spans])
+            for sentence in sentences
+        ],
+        [(1, []), (text.index('`Runner`') + 1, ['Runner', 'TTL'])],
+    )
+    self.assertTrue(sentences[0].prose_text.endswith('now."'))
+
   def test_compute_doc_prose_metrics_excludes_headings_and_lists_from_sentences(
       self,
   ):
+    # An H2 lead keeps the bullet out of H1 top-metadata scanning.
     doc = lint_prose.mask_markdown(
-        '# Title\n\n'
-        '- Short bullet.\n\n'
+        '## Section\n\n'
+        '- Short bullet with `flag`.\n\n'
         'First sentence has five words. '
         'Second sentence has six prose words.\n'
     )
     metrics = prose_ir.compute_doc_prose_metrics(doc)
     self.assertEqual(metrics.sentence_word_counts, (5, 6))
+    # Words and spans cover headings and list items too: 1 + 3 + 11 words.
+    self.assertEqual(metrics.words, 15)
+    self.assertEqual(metrics.code_spans, 1)
+
+  def test_org_keyword_lines_never_merge_into_one_sentence(self):
+    keywords = (
+        '#+DESCRIPTION: Uses =alpha= and =beta=\n'
+        '#+CAPTION: Shows =gamma= here\n\n'
+        'Body prose.\n'
+    )
+    doc = mask_org.mask_org(keywords, filename='doc.org')
+    blocks = list(
+        prose_ir.iter_prose_blocks(doc, skip_zones=prose_ir.DENSITY_SKIP_ZONES)
+    )
+    self.assertEqual(blocks, [(0,), (1,), (3,)])
+    result = test_support.lint_structural(keywords, filename='doc.org')
+    self.assertEqual(
+        _by_rule(result, 'backtick-density'),
+        [],
+        msg=test_support.format_findings(result.findings),
+    )
+
+    # Control: the same spans in one body paragraph do crowd one sentence.
+    body = 'Uses =alpha= and =beta=\nshows =gamma= here.\n'
+    control = test_support.lint_structural(body, filename='doc.org')
+    self.assertEqual(
+        [finding.line for finding in _by_rule(control, 'backtick-density')],
+        [1],
+        msg=test_support.format_findings(control.findings),
+    )
 
   def test_whole_paragraph_bold_ignores_headings_lists_and_blockquotes(self):
     md_doc = lint_prose.mask_markdown(
@@ -1069,9 +1168,14 @@ class ProseIrTest(unittest.TestCase):
         '> **Bold blockquote paragraph here**\n\n'
         '**Actual bold body paragraph here.**\n'
     )
-    findings = rules_prose.check_whole_paragraph_bold(md_doc)
+    findings = rules_structure.check_bold_colon_wall(
+        md_doc, models.BoldColonWallConfig(enabled=True)
+    )
     self.assertEqual(
-        [(f.line, f.rule, f.severity) for f in findings],
+        [
+            (finding.line, finding.rule, finding.severity)
+            for finding in findings
+        ],
         [(11, 'bold-colon-wall', 'warning')],
         msg=test_support.format_findings(findings),
     )

@@ -246,8 +246,74 @@ class MarkdownMaskingTest(unittest.TestCase):
     self.assertFalse(bool(doc.zones[22] & models.LineZone.HEADING))
     self.assertFalse(bool(doc.zones[23] & models.LineZone.LIST_ITEM))
 
+  def test_markdown_list_item_ends_at_comment_led_unindented_prose(self):
+    doc = lint_prose.mask_markdown(
+        '- Item one\n\n<!-- note --> Prose after the comment.\n'
+    )
+    self.assertTrue(bool(doc.zones[0] & models.LineZone.LIST_ITEM))
+    self.assertFalse(bool(doc.zones[2] & models.LineZone.LIST_ITEM))
+
+  def test_markdown_list_item_embedded_vs_top_level_blocks(self):
+    embedded = lint_prose.mask_markdown(
+        '- Item\n\n'
+        '  ```sh\n'
+        '  echo hi\n'
+        '  ```\n\n'
+        '  Still in the item.\n\n'
+        '```sh\n'
+        'echo top\n'
+        '```\n\n'
+        '  Indented after a top-level fence.\n'
+    )
+    self.assertTrue(bool(embedded.zones[2] & models.LineZone.FENCE))
+    self.assertTrue(bool(embedded.zones[6] & models.LineZone.LIST_ITEM))
+    self.assertTrue(bool(embedded.zones[8] & models.LineZone.FENCE))
+    self.assertFalse(bool(embedded.zones[12] & models.LineZone.LIST_ITEM))
+
+    cases = {
+        'table': '- Item\n\n| A | B |\n| - | - |\n| 1 | 2 |\n\n  After.\n',
+        'rule': '- Item\n\n---\n\n  After.\n',
+        'blockquote': '- Item\n\n> Quote.\n\n  After.\n',
+        'link def': '- Item\n\n[ref]: https://ex.org\n\n  After.\n',
+        'heading': '- Item\n\n## Next\n\n  After.\n',
+    }
+    for name, text in cases.items():
+      with self.subTest(boundary=name):
+        doc = lint_prose.mask_markdown(text)
+        last = len(doc.source_lines) - 1
+        self.assertEqual(doc.source_lines[last], '  After.')
+        self.assertTrue(bool(doc.zones[0] & models.LineZone.LIST_ITEM))
+        self.assertFalse(bool(doc.zones[last] & models.LineZone.LIST_ITEM))
+
 
 class OrgMaskingTest(unittest.TestCase):
+
+  def test_org_list_item_embedded_vs_top_level_blocks(self):
+    doc = mask_org.mask_org(
+        '- Org item\n\n'
+        '  #+begin_src sh\n'
+        '  echo hi\n'
+        '  #+end_src\n\n'
+        '  Still in the Org item.\n\n'
+        '#+begin_quote\n'
+        'Quoted.\n'
+        '#+end_quote\n\n'
+        '  Indented after a top-level quote.\n',
+        filename='notes.org',
+    )
+    self.assertTrue(bool(doc.zones[2] & models.LineZone.FENCE))
+    self.assertTrue(bool(doc.zones[6] & models.LineZone.LIST_ITEM))
+    self.assertTrue(bool(doc.zones[9] & models.LineZone.QUOTE))
+    self.assertFalse(bool(doc.zones[12] & models.LineZone.LIST_ITEM))
+
+    for name, text in {
+        'rule': '- Org item\n\n-----\n\n  After.\n',
+        'heading': '- Org item\n\n* Next\n\n  After.\n',
+    }.items():
+      with self.subTest(boundary=name):
+        reset = mask_org.mask_org(text, filename='notes.org')
+        self.assertTrue(bool(reset.zones[0] & models.LineZone.LIST_ITEM))
+        self.assertFalse(bool(reset.zones[4] & models.LineZone.LIST_ITEM))
 
   def test_mask_org_conserves_line_counts_and_char_lengths(self):
     cases = (

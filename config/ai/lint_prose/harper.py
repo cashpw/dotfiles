@@ -137,7 +137,7 @@ def _project_org_inline(line: str) -> str:
 
   chars = list(line)
   for token in tokens:
-    if token.kind == 'link' and token.link is not None:
+    if isinstance(token, mask_org.OrgLinkToken):
       parsed = token.link
       if parsed.desc_start is None or parsed.desc_end is None:
         chars[token.start : token.end] = list(
@@ -352,8 +352,8 @@ def prepare_harper_input(
   prepared_lines: list[str] = []
   for line_index, source_line in enumerate(doc.source_lines):
     zone = doc.zones[line_index]
-    if cl_footer_spans is not None and cl_footer_spans.is_blank_line(
-        line_index, source_line, zone, mask_blocks.FOOTER_TAG_RE
+    if cl_footer_spans is not None and mask_blocks.is_cl_blank_line(
+        cl_footer_spans, line_index, source_line, zone
     ):
       prepared_lines.append('')
       continue
@@ -631,17 +631,15 @@ def _clean_harper_stderr(raw_stderr: str) -> str:
 
 def _normalize_ignore_rules(disabled_rules: Sequence[str]) -> tuple[str, ...]:
   """Strips optional `harper.` prefixes and deduplicates `--ignore` rules."""
-  seen_lower: dict[str, str] = {}
+  rules: list[str] = []
   for raw_rule in disabled_rules:
     rule = raw_rule.strip()
     if rule.lower().startswith('harper.'):
       rule = rule[len('harper.') :].strip()
     if not rule or rule.startswith('-') or ',' in rule:
       continue
-    lower = rule.lower()
-    if lower not in seen_lower:
-      seen_lower[lower] = rule
-  return tuple(seen_lower.values())
+    rules.append(rule)
+  return config_loader.merge_rule_names(rules)
 
 
 def run_harper_batch(

@@ -203,7 +203,9 @@ class MaskedDocument:
     masked_token_cols_by_line: Read-only map from 0-based `line_index` to sorted
       0-based column offsets of masked non-display tokens (bare URLs, angle
       autolinks, bare Org links, and Org citations).
-    headings: Parsed Markdown or Org section headings in document order.
+    headings: Parsed Markdown or Org section headings in document order. Org
+      headings tagged `:noexport:` and their subtrees are omitted even though
+      their lines keep `LineZone.HEADING`.
   """
 
   filename: str
@@ -244,21 +246,6 @@ class ClFooterSpans:
   ignored_indices: frozenset[int]
   footer_indices: frozenset[int]
   footer_values: frozenset[str]
-
-  def is_blank_line(
-      self,
-      line_index: int,
-      line: str,
-      zone: LineZone,
-      footer_tag_re: re.Pattern[str],
-  ) -> bool:
-    """Returns True when a CL line should be blanked for prose backends."""
-    return (
-        line_index in self.ignored_indices
-        or line_index in self.footer_indices
-        or bool(zone & LineZone.DETAILS)
-        or bool(footer_tag_re.match(line.strip()))
-    )
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -530,12 +517,15 @@ class ProfileConfig:
     details_layer: `<details>` spacing and above-fold backtick settings.
     cl_hygiene: CL description structural and footer settings.
     acronyms: Unexpanded-acronym and reverse-definition settings.
-    vale_disabled_rules: Vale rule IDs disabled in `.vale.ini` for this profile.
+    vale_disabled_rules: Vale rule IDs disabled in `.vale.ini` for this profile,
+      including dotted IDs from `disabled_rules`.
     harper_disabled_rules: Harper rule names disabled via `--ignore` for this
-      profile.
+      profile, including `harper.`-prefixed `disabled_rules` entries (with the
+      prefix removed).
     disabled_rules: Overridable rule IDs suppressed for this profile (never
-      suppresses `non_overridable=True` safety rules; dotted Vale and `harper.`
-      entries are also forwarded to Vale and Harper).
+      suppresses `non_overridable=True` safety rules). Config parsing copies
+      dotted Vale IDs into `vale_disabled_rules` and Harper rules into
+      `harper_disabled_rules`; Harper rules need the `harper.` prefix here.
   """
 
   backtick_density: BacktickDensityConfig = BacktickDensityConfig()
@@ -653,3 +643,113 @@ class CompiledConfig:
   harper_disabled_rules: tuple[str, ...] = ()
   harper_bin_names: tuple[str, ...] = ()
   harper_mask_patterns: tuple[re.Pattern[str], ...] = ()
+
+
+def coerce_str_tuple(value: object, field_name: str) -> tuple[str, ...]:
+  """Returns `value` as a tuple of strings, rejecting bare `str` or `bytes`.
+
+  Args:
+    value: Tuple or list of strings to normalize.
+    field_name: Option name used in error messages.
+
+  Returns:
+    `value` as a tuple, so frozen option bundles stay hashable.
+
+  Raises:
+    ValueError: If `value` is a bare `str` or `bytes`, is not a tuple or list,
+      or holds non-string items.
+  """
+  if isinstance(value, (str, bytes)):
+    raise ValueError(
+        f'{field_name} must be a sequence of strings, not a bare '
+        f'{type(value).__name__}.'
+    )
+  if not isinstance(value, (tuple, list)):
+    raise ValueError(
+        f'{field_name} must be a tuple or list of strings, got '
+        f'{type(value).__name__}.'
+    )
+  for item in value:
+    if not isinstance(item, str):
+      raise ValueError(
+          f'{field_name} items must be strings, got {type(item).__name__}.'
+      )
+  return tuple(value)
+
+
+@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
+class LintOptions:
+  """Immutable configuration options controlling one `lint_prose` run.
+
+  `lint_text` and `lint_files` use these defaults for any option omitted from
+  both `options=` and their individual keyword arguments.
+
+  Attributes:
+    profile: Profile name defined in the active config (default: `'human-doc'`).
+    syntax: Syntax parser (`'auto'`, `'markdown'`, `'org'`, `'email'`, or
+      `'commit'`).
+    strict: When True, warnings also cause `LintResult.ok` to be False.
+    safety_only: When True, skips Vale, Harper, and non-safety checks (still
+      enforces non-overridable `'cl-required-footer'` on profiles with
+      `cl_hygiene.enabled` unless `require_footers=False`).
+    require_footers: When False, skips required final footer tag checks on
+      profiles with `cl_hygiene.enabled`.
+    use_vale: Whether to invoke Vale when `safety_only` is False.
+    use_harper: Whether to invoke Harper CLI when `safety_only` is False.
+    overlay_dir: Explicit overlay directory path, or None to auto-discover.
+    vale_bin: Explicit `vale` binary path, or None to auto-discover.
+    vale_timeout_s: Per-invocation Vale subprocess timeout in seconds.
+    harper_bin: Explicit `harper-cli` binary path, or None to auto-discover.
+    harper_timeout_s: Harper batch subprocess timeout in seconds.
+    config: Pre-loaded `CompiledConfig` to reuse, or None to load from disk.
+    style_as_info: When True, downgrades advisory voice and style findings to
+      `'info'` while keeping safety, leak, and broken-rendering syntax errors at
+      `'error'`.
+    baseline: Optional maximum count of overridable failing findings allowed
+      while keeping `LintResult.ok` True (non-overridable safety errors always
+      fail), or None to require zero failing findings.
+    disabled_rules: Tuple of rule IDs (or comma-separated strings) to suppress;
+      ignored for non-overridable safety rules. Lists are coerced to tuples and
+      a bare string is rejected.
+    glossary_terms: Tuple of glossary file paths or comma-separated inline
+      terms, set by the `glossary=` keyword of `lint_text` and `lint_files`.
+      Lists are coerced to tuples and a bare string is rejected.
+    use_user_glossary: When True with `safety_only=False`, auto-loads
+      `~/.config/lint_prose/glossary.txt` (or `LINT_PROSE_GLOSSARY_PATH`) for
+      Vale, Harper, and acronym checks, and merges
+      `~/.config/harper-ls/dictionary.txt` into Harper runs only.
+    include_stats: When True, populates `LintResult.stats`.
+  """
+
+  profile: str = 'human-doc'
+  syntax: str = 'auto'
+  strict: bool = False
+  safety_only: bool = False
+  require_footers: bool = True
+  use_vale: bool = True
+  use_harper: bool = True
+  overlay_dir: str | None = None
+  vale_bin: str | None = None
+  vale_timeout_s: float = DEFAULT_VALE_TIMEOUT_S
+  harper_bin: str | None = None
+  harper_timeout_s: float = DEFAULT_HARPER_TIMEOUT_S
+  config: CompiledConfig | None = None
+  style_as_info: bool = False
+  baseline: int | None = None
+  disabled_rules: tuple[str, ...] = ()
+  glossary_terms: tuple[str, ...] = ()
+  use_user_glossary: bool = True
+  include_stats: bool = False
+
+  def __post_init__(self) -> None:
+    # Frozen dataclasses need object.__setattr__ to normalize fields.
+    object.__setattr__(
+        self,
+        'disabled_rules',
+        coerce_str_tuple(self.disabled_rules, 'disabled_rules'),
+    )
+    object.__setattr__(
+        self,
+        'glossary_terms',
+        coerce_str_tuple(self.glossary_terms, 'glossary_terms'),
+    )

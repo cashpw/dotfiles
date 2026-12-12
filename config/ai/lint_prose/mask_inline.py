@@ -497,7 +497,10 @@ def mask_markdown_with_premasked(
       source.source_lines, block.uncommented_lines, inlined.zones
   )
   final_zones, headings = mask_blocks.mark_section_and_details_zones(
-      block.uncommented_lines, inlined.prose_lines, zones_with_footnotes
+      source.source_lines,
+      block.uncommented_lines,
+      inlined.prose_lines,
+      zones_with_footnotes,
   )
   return models.MaskedDocument(
       filename=source.filename,

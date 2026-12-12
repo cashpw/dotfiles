@@ -8,9 +8,10 @@ Harper CLI grammar and spelling checks.
 ## Architecture
 
 The linter runs a deterministic multistage pipeline with zero third-party Python
-dependencies. It masks non-prose regions in a length-preserving pass, runs
-structural and safety checks in Python, and invokes isolated Vale and Harper CLI
-subprocesses when their binaries are available.
+dependencies. It masks non-prose regions in a length-preserving pass, splits the
+remaining prose into a shared intermediate representation (IR) of paragraphs and
+sentences, runs structural and safety checks in Python, and invokes isolated
+Vale and Harper CLI subprocesses when their binaries are available.
 
 Cluster              | Scope and responsibility
 :------------------- | :--------------------------------------------------------
@@ -35,8 +36,10 @@ configured fallback binary names. When available, the engine prepares
 line-and-column-preserving Markdown views that project Org-mode syntax and
 configured mask patterns, stages a merged user dictionary beside an empty
 file-dictionary directory, and runs one batched invocation without parallel file
-processing. If either binary is absent, the linter degrades cleanly and records
-the skipped backend in JSON metadata.
+processing.
+
+If either binary is absent, the linter degrades cleanly and records the skipped
+backend in JSON metadata.
 
 ## Supported syntax modes
 
@@ -44,12 +47,14 @@ Automatic syntax detection inspects the filename (or logical standard input
 filename) and selects the matching masker. You can also select a syntax mode
 explicitly with the syntax flag.
 
-Syntax     | Auto-detection and masked non-prose regions
-:--------- | :------------------------------------------------------------------
-`markdown` | Default (`.md`): front matter, fences, HTML, tables, code, links
-`org`      | `.org`: drawers, blocks, `:noexport:`, tables, citations, code
-`email`    | Explicit `--syntax=email`: headers, MML tags, `>` quotes, `-- ` sig
-`commit`   | Commit buffers and `*.jjdescription`: `JJ:`, `#` comments, `>8`
+- Markdown (the default, for .md files): front matter, fences, HTML comments,
+  table separators, code, and links
+- Org-mode (.org files): drawers, blocks, noexport subtrees, tables, citations,
+  and code
+- Email (only with `--syntax=email`): headers, MIME Meta Language (MML) tags,
+  quoted replies, and signatures
+- Commit (commit buffers and jj description files): jj instruction lines, hash
+  comments, and scissors lines
 
 ## Usage
 
@@ -76,13 +81,13 @@ Flag                       | Purpose
 `--no-harper`              | Skip the Harper CLI grammar and spelling backend
 `--safety-only`            | Run non-overridable safety rules and CL footers
 `--strict`                 | Exit 1 on warnings in addition to errors
-`--style-as-info`          | Downgrade style warnings to `info` (safety strict)
+`--style-as-info`          | Style findings to `info`; safety and syntax strict
 `--baseline=N`             | Allow up to `N` overridable failing findings
 `--disable=RULES`          | Suppress overridable rule IDs (repeatable)
 `--glossary=TERMS_OR_FILE` | Extra glossary file or comma-separated terms
 `--stats`                  | Append word, backtick, sentence, and count metrics
 `--format=text\|json`      | Text diagnostics or version-1 JSON with skip info
-`--overlay=DIR`            | Override overlay discovery (empty dir disables)
+`--overlay=DIR`            | Override overlay discovery (see below)
 
 ## Overlays and profiles
 
@@ -97,19 +102,23 @@ match:
 
 Priority | Source                         | Notes
 :------- | :----------------------------- | :-----------------------------------
-1        | `--overlay=DIR`                | Explicit flag (empty dir disables)
+1        | `--overlay=DIR`                | Explicit flag (see below)
 2        | `LINT_PROSE_OVERLAY_DIR`       | Environment variable override
 3        | `work_overlay/`                | Sibling dir (`overlay.json`, styles)
 4        | `~/.config/lint_prose/overlay` | Host-local user overlay directory
 
+To disable overlays, pass the overlay flag the path of an existing empty
+directory. An empty flag value does not disable overlays; it falls through to
+the next discovery source.
+
 ## Personal glossary
 
 Place machine-local approved terms and acronyms (one per line; the loader skips
-blank lines and hash comments) in your personal glossary file, or override its
-path via the glossary environment variable. The linter loads that file alongside
+blank lines and hash comments) in `~/.config/lint_prose/glossary.txt`, or point
+`LINT_PROSE_GLOSSARY_PATH` at another file. The linter loads that file alongside
 any explicit glossary flags and stages those terms into ephemeral Vale and
-Harper vocabularies. For Harper, the staged dictionary also merges your personal
-Harper dictionary, overlay accept lists, and known acronyms.
+Harper vocabularies. For Harper, the staged dictionary also merges
+`~/.config/harper-ls/dictionary.txt`, overlay accept lists, and known acronyms.
 
 ## Testing
 

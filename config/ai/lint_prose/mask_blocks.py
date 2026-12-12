@@ -1,6 +1,6 @@
 """Pure block-level Markdown parsers, zone scanners, and shared structure."""
 
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterator, MutableSequence, Sequence
 import re
 from typing import Literal, TypeAlias
 
@@ -491,8 +491,9 @@ def advance_top_metadata_state(
 
 
 def mark_list_items(
+    source_lines: Sequence[str],
     uncommented_lines: Sequence[str],
-    zones: list[models.LineZone],
+    zones: MutableSequence[models.LineZone],
     *,
     item_re: re.Pattern[str],
     extra_boundary_res: Sequence[re.Pattern[str]] = (),
@@ -500,9 +501,15 @@ def mark_list_items(
 ) -> None:
   """Marks `LineZone.LIST_ITEM` on list items and their continuation lines.
 
+  A loose list continues across blank lines only through lines whose raw
+  source is indented, so `<!-- note --> Prose` (indented only after comment
+  masking) ends the list. Fences, tables, and quotes stay inside the list when
+  their opening line is indented, while a column-0 one ends it.
+
   Args:
+    source_lines: Raw source lines aligned with `uncommented_lines`.
     uncommented_lines: Stage 2 uncommented lines.
-    zones: Mutable per-line `LineZone` list updated in place.
+    zones: Mutable per-line `LineZone` sequence updated in place.
     item_re: Regex matching a list item start line in the active syntax.
     extra_boundary_res: Regexes for non-list block boundaries (for example, HTML
       block tags, footnote definitions, link definitions, or Org keywords).
@@ -517,15 +524,25 @@ def mark_list_items(
       | models.LineZone.FRONTMATTER
       | models.LineZone.NOEXPORT
   )
+  embedded_mask = (
+      models.LineZone.FENCE | models.LineZone.TABLE | models.LineZone.QUOTE
+  )
   in_list_item = False
   in_loose_list = False
+  active_embedded = models.LineZone.NONE
   for line_index, line in enumerate(uncommented_lines):
     zone = zones[line_index]
+    is_indented = source_lines[line_index].startswith((' ', '\t'))
     if zone & skip_mask:
       in_list_item = False
+      embedded = zone & embedded_mask
       if zone & hard_reset_mask:
         in_loose_list = False
+      elif embedded and not (embedded & active_embedded) and not is_indented:
+        in_loose_list = False
+      active_embedded = embedded
       continue
+    active_embedded = models.LineZone.NONE
     if not line.strip():
       in_list_item = False
       continue
@@ -540,7 +557,7 @@ def mark_list_items(
       in_list_item = True
       in_loose_list = True
       continue
-    if in_list_item or (in_loose_list and line.startswith((' ', '\t'))):
+    if in_list_item or (in_loose_list and is_indented):
       zones[line_index] |= models.LineZone.LIST_ITEM
       in_list_item = True
       continue
@@ -549,11 +566,23 @@ def mark_list_items(
 
 
 def mark_section_and_details_zones(
+    source_lines: Sequence[str],
     uncommented_lines: Sequence[str],
     prose_lines: Sequence[str],
     base_zones: Sequence[models.LineZone],
 ) -> tuple[tuple[models.LineZone, ...], tuple[models.Heading, ...]]:
-  """Marks section, `DETAILS`, `HEADING`, and `LIST_ITEM` zones and headings."""
+  """Marks section, `DETAILS`, `HEADING`, and `LIST_ITEM` zones and headings.
+
+  Args:
+    source_lines: Raw source lines, used to judge list continuation indent.
+    uncommented_lines: Stage 2 uncommented lines.
+    prose_lines: Stage 3 prose lines with inline code masked.
+    base_zones: Per-line `LineZone` flags from earlier masking stages.
+
+  Returns:
+    `(zones, headings)`: the updated per-line zones and parsed Markdown
+    headings in document order.
+  """
   # Scan `<details>` tags strictly against code-masked `prose_lines` so literal
   # inline mentions like `` `<details>` `` never open a `DETAILS` zone.
   zones = list(base_zones)
@@ -631,6 +660,7 @@ def mark_section_and_details_zones(
       zones[line_index] |= models.LineZone.FOR_AGENTS
 
   mark_list_items(
+      source_lines,
       uncommented_lines,
       zones,
       item_re=LIST_ANY_ITEM_RE,
@@ -638,3 +668,30 @@ def mark_section_and_details_zones(
       stop_on_blockquote=True,
   )
   return (tuple(zones), tuple(headings))
+
+
+def is_cl_blank_line(
+    cl_footer_spans: models.ClFooterSpans,
+    line_index: int,
+    line: str,
+    zone: models.LineZone,
+) -> bool:
+  """Returns whether a CL line should be blanked for prose backends.
+
+  Args:
+    cl_footer_spans: Trailer and footer spans from
+      `rules_cl.locate_cl_trailers_and_footers`.
+    line_index: 0-based index of `line` in the source document.
+    line: Raw source line.
+    zone: `LineZone` flags for `line`.
+
+  Returns:
+    True for ignored trailer lines, trailing footers, `<details>` lines, and
+    any other `KEY=value` footer-tag line.
+  """
+  return (
+      line_index in cl_footer_spans.ignored_indices
+      or line_index in cl_footer_spans.footer_indices
+      or bool(zone & models.LineZone.DETAILS)
+      or bool(FOOTER_TAG_RE.match(line.strip()))
+  )

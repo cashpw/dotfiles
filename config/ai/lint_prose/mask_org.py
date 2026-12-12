@@ -45,10 +45,11 @@ ORG_TODO_PREFIX_RE = re.compile(
 ORG_PRIORITY_PREFIX_RE = re.compile(r'^\[#[A-Z]\][ \t]+')
 _ORG_FOOTNOTES_TITLE_RE = re.compile(r'^footnotes\b')
 ORG_CITE_RE = re.compile(r'\[cite(?:/[A-Za-z0-9_-]+)?:[^\]]+\]')
-ORG_FN_REF_RE = re.compile(r'\[fn:[A-Za-z0-9_-]*\]')
-ORG_INLINE_SRC_RE = re.compile(r'src_[A-Za-z0-9_+-]+(?:\[[^\]]*\])?\{[^}]*\}')
+_ORG_FN_REF_RE = re.compile(r'\[fn:[A-Za-z0-9_-]*\]')
+_ORG_INLINE_SRC_RE = re.compile(r'src_[A-Za-z0-9_+-]+(?:\[[^\]]*\])?\{[^}]*\}')
 
 OrgInlineTokenKind: TypeAlias = Literal['code', 'link', 'cite', 'fn', 'src']
+OrgSpanTokenKind: TypeAlias = Literal['code', 'cite', 'fn', 'src']
 
 _ORG_EMPH_PRE: frozenset[str] = frozenset(' \t-({\'"[')
 _ORG_EMPH_POST: frozenset[str] = frozenset(' \t-.,;:!?\')}"]')
@@ -89,20 +90,40 @@ class OrgLinkSpan:
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
-class OrgInlineToken:
-  """One parsed Org-mode inline token with 0-based half-open offsets.
+class OrgSpanToken:
+  """One parsed non-link Org inline token with 0-based half-open offsets.
 
   Attributes:
-    kind: Token category (`'code'`, `'link'`, `'cite'`, `'fn'`, or `'src'`).
+    kind: Token category (`'code'`, `'cite'`, `'fn'`, or `'src'`).
     start: Inclusive 0-based start offset on the source line.
     end: Exclusive 0-based end offset on the source line.
-    link: Parsed `OrgLinkSpan` when `kind == 'link'`, otherwise None.
   """
 
-  kind: OrgInlineTokenKind
+  kind: OrgSpanTokenKind
   start: int
   end: int
-  link: OrgLinkSpan | None = None
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class OrgLinkToken:
+  """One parsed Org bracket link with 0-based half-open offsets.
+
+  Attributes:
+    start: Inclusive 0-based start offset of the opening `[[`.
+    end: Exclusive 0-based end offset after the closing `]]`.
+    link: Parsed target and description spans.
+  """
+
+  start: int
+  end: int
+  link: OrgLinkSpan
+
+  @property
+  def kind(self) -> Literal['link']:
+    return 'link'
+
+
+OrgInlineToken: TypeAlias = OrgSpanToken | OrgLinkToken
 
 
 def _find_drawer_end(
@@ -490,6 +511,23 @@ def parse_org_link(line: str, start: int) -> OrgLinkSpan | None:
   return None
 
 
+def _iter_code_tokens(
+    line: str, start: int, end_limit: int
+) -> Iterator[OrgSpanToken]:
+  """Yields `=code=` and `~code~` tokens inside `line[start:end_limit]`."""
+  pos = start
+  while pos < end_limit:
+    if (
+        line[pos] in ('=', '~')
+        and (span_end := find_org_code_span_end(line, pos, end_limit))
+        is not None
+    ):
+      yield OrgSpanToken('code', pos, span_end)
+      pos = span_end
+    else:
+      pos += 1
+
+
 def iter_org_inline_tokens(
     line: str, *, include_footnotes_and_src: bool = False
 ) -> Iterator[OrgInlineToken]:
@@ -505,7 +543,8 @@ def iter_org_inline_tokens(
       references (`'fn'`) and inline `src_<lang>{...}` blocks (`'src'`).
 
   Yields:
-    `OrgInlineToken` objects with 0-based half-open `[start, end)` offsets.
+    `OrgLinkToken` or `OrgSpanToken` objects with 0-based half-open
+    `[start, end)` offsets.
   """
   has_basic = '=' in line or '~' in line or '[[' in line or '[cite' in line
   has_extra = include_footnotes_and_src and ('[fn:' in line or 'src_' in line)
@@ -518,38 +557,24 @@ def iter_org_inline_tokens(
     char = line[pos]
     if char in ('=', '~'):
       if (span_end := find_org_code_span_end(line, pos, line_len)) is not None:
-        yield OrgInlineToken('code', pos, span_end)
+        yield OrgSpanToken('code', pos, span_end)
         pos = span_end
         continue
     elif line.startswith('[[', pos):
       if (parsed := parse_org_link(line, pos)) is not None:
-        yield OrgInlineToken('link', pos, parsed.link_end, link=parsed)
+        yield OrgLinkToken(pos, parsed.link_end, parsed)
         if parsed.desc_start is not None and parsed.desc_end is not None:
-          desc_pos = parsed.desc_start
-          while desc_pos < parsed.desc_end:
-            if (
-                line[desc_pos] in ('=', '~')
-                and (
-                    span_end := find_org_code_span_end(
-                        line, desc_pos, parsed.desc_end
-                    )
-                )
-                is not None
-            ):
-              yield OrgInlineToken('code', desc_pos, span_end)
-              desc_pos = span_end
-            else:
-              desc_pos += 1
+          yield from _iter_code_tokens(line, parsed.desc_start, parsed.desc_end)
         pos = parsed.link_end
         continue
     elif line.startswith('[cite', pos):
       if cite_match := ORG_CITE_RE.match(line, pos):
-        yield OrgInlineToken('cite', pos, cite_match.end())
+        yield OrgSpanToken('cite', pos, cite_match.end())
         pos = cite_match.end()
         continue
     elif include_footnotes_and_src and line.startswith('[fn:', pos):
-      if fn_match := ORG_FN_REF_RE.match(line, pos):
-        yield OrgInlineToken('fn', pos, fn_match.end())
+      if fn_match := _ORG_FN_REF_RE.match(line, pos):
+        yield OrgSpanToken('fn', pos, fn_match.end())
         pos = fn_match.end()
         continue
     elif (
@@ -557,8 +582,8 @@ def iter_org_inline_tokens(
         and line.startswith('src_', pos)
         and (pos == 0 or not (line[pos - 1].isalnum() or line[pos - 1] == '_'))
     ):
-      if src_match := ORG_INLINE_SRC_RE.match(line, pos):
-        yield OrgInlineToken('src', pos, src_match.end())
+      if src_match := _ORG_INLINE_SRC_RE.match(line, pos):
+        yield OrgSpanToken('src', pos, src_match.end())
         pos = src_match.end()
         continue
     pos += 1
@@ -596,7 +621,7 @@ def _mask_org_inline_line(
           )
       )
       prose_chars[token.start : token.end] = [' '] * (token.end - token.start)
-    elif token.kind == 'link' and token.link is not None:
+    elif isinstance(token, OrgLinkToken):
       parsed = token.link
       if target_text := line_text[
           parsed.target_start : parsed.target_end
@@ -658,6 +683,7 @@ def mask_org(
       block_pass.zones,
   )
   mask_blocks.mark_list_items(
+      source.source_lines,
       block_pass.uncommented,
       block_pass.zones,
       item_re=mask_blocks.ORG_LIST_ANY_ITEM_RE,

@@ -5,9 +5,11 @@ import contextlib
 import json
 import os
 import re
+import shlex
 import subprocess
 import tempfile
 import textwrap
+from typing import TypeAlias
 import unittest
 from unittest import mock
 
@@ -21,7 +23,7 @@ from . import rules_cl
 from . import test_support
 from . import vale
 
-_SubprocessOutcome = subprocess.CompletedProcess[str] | BaseException
+_SubprocessOutcome: TypeAlias = subprocess.CompletedProcess[str] | BaseException
 
 
 class _ValeRecorder:
@@ -360,12 +362,13 @@ class ValeBackendTest(unittest.TestCase):
     session = vale.ValeSession(
         vale_bin='/fake/vale', ini_path='/fake/.vale.ini', env={}
     )
-    cases: tuple[tuple[str, _SubprocessOutcome, str, str], ...] = (
+    cases: tuple[tuple[str, _SubprocessOutcome, str, str, bool], ...] = (
         (
             'timeout',
             subprocess.TimeoutExpired(cmd=['/fake/vale'], timeout=1.0),
             'timeout',
             'timed out',
+            False,
         ),
         (
             'nonzero_exit',
@@ -377,12 +380,14 @@ class ValeBackendTest(unittest.TestCase):
             ),
             'execution_error',
             'bad config',
+            True,
         ),
         (
             'os_error',
             OSError('exec format error'),
             'execution_error',
             'exec format error',
+            False,
         ),
         (
             'invalid_json',
@@ -391,9 +396,10 @@ class ValeBackendTest(unittest.TestCase):
             ),
             'invalid_json',
             'invalid JSON',
+            False,
         ),
     )
-    for name, response, want_reason, want_detail in cases:
+    for name, response, want_reason, want_detail, exact in cases:
       with self.subTest(case=name):
         recorder = _ValeRecorder([response], read_ini=False)
         with recorder.patch():
@@ -405,7 +411,10 @@ class ValeBackendTest(unittest.TestCase):
               timeout_s=1.0,
           )
         self.assertEqual(outcome.skip_reason, want_reason)
-        self.assertIn(want_detail, outcome.detail)
+        if exact:
+          self.assertEqual(outcome.detail, want_detail)
+        else:
+          self.assertIn(want_detail, outcome.detail)
 
   def test_vale_batch_preserves_details_and_breaks_on_execution_error(self):
     with tempfile.TemporaryDirectory() as tmp_dir:
@@ -659,7 +668,10 @@ class ValeBackendTest(unittest.TestCase):
       stub_vale = test_support.make_exec_stub(
           tmp_dir,
           'vale',
-          body=f"#!/bin/sh\ncat >/dev/null\nprintf '%s\\n' '{payload}'\n",
+          body=(
+              '#!/bin/sh\ncat >/dev/null\n'
+              f"printf '%s\\n' {shlex.quote(payload)}\n"
+          ),
       )
       result = lint_prose.lint_text(
           'We utilize plain tools.\n',
@@ -674,11 +686,21 @@ class ValeBackendTest(unittest.TestCase):
     self.assertEqual(dict(result.skipped_backends), {})
     self.assertEqual(
         [
-            (f.line, f.col, f.rule, f.severity, f.backend, f.match)
-            for f in result.findings
+            (
+                finding.line,
+                finding.col,
+                finding.rule,
+                finding.severity,
+                finding.backend,
+                finding.match,
+            )
+            for finding in result.findings
         ],
         [(1, 4, 'cashpw.Slop', 'warning', 'vale', 'utilize')],
         msg=test_support.format_findings(result.findings),
+    )
+    self.assertEqual(
+        [finding.message for finding in result.findings], ["Use 'use'."]
     )
 
 
@@ -962,13 +984,40 @@ class HarperBackendTest(unittest.TestCase):
     findings = harper.parse_harper_json(payload, {'0000.md': doc})
     self.assertIsNotNone(findings)
     self.assertEqual(
-        [(f.line, f.rule, f.match) for f in findings],
+        [(finding.line, finding.rule, finding.match) for finding in findings],
         [
             (2, 'harper.SpellCheck', 'THe'),
             (2, 'harper.SpellCheck', 'typo'),
             (3, 'harper.Spaces', '  '),
             (7, 'harper.LongSentences', 'Regular paragraph sentence'),
         ],
+        msg=test_support.format_findings(findings),
+    )
+
+  def test_harper_long_sentences_dropped_on_list_continuations(self):
+    md_text = (
+        '- Bullet starts here\n'
+        '  wrapped continuation sentence runs on.\n\n'
+        '  Loose indented list paragraph runs on.\n\n'
+        'Body paragraph sentence runs on.\n'
+    )
+    doc = lint_prose.mask_markdown(md_text, filename='doc.md')
+    lints = [
+        test_support.harper_lint(
+            md_text, matched, rule='LongSentences', message='Too long'
+        )
+        for matched in (
+            'wrapped continuation sentence',
+            'Loose indented list paragraph',
+            'Body paragraph sentence',
+        )
+    ]
+    payload = json.dumps([{'file': '0000.md', 'lints': lints}])
+    findings = harper.parse_harper_json(payload, {'0000.md': doc})
+    self.assertIsNotNone(findings)
+    self.assertEqual(
+        [(finding.line, finding.rule, finding.match) for finding in findings],
+        [(6, 'harper.LongSentences', 'Body paragraph sentence')],
         msg=test_support.format_findings(findings),
     )
 
@@ -1091,7 +1140,9 @@ class HarperBackendTest(unittest.TestCase):
       )
 
       with (
-          mock.patch.dict(os.environ, {'HOME': home_dir}, clear=False),
+          mock.patch.dict(
+              os.environ, test_support.isolated_env(home=home_dir), clear=True
+          ),
           recorder.patch(),
       ):
         res = lint_prose.lint_files(
@@ -1108,8 +1159,15 @@ class HarperBackendTest(unittest.TestCase):
       self.assertTrue(res.ok)
       self.assertEqual(
           [
-              (f.file, f.line, f.col, f.rule, f.severity, f.fix)
-              for f in res.findings
+              (
+                  finding.file,
+                  finding.line,
+                  finding.col,
+                  finding.rule,
+                  finding.severity,
+                  finding.fix,
+              )
+              for finding in res.findings
           ],
           [
               (file1, 1, 10, 'harper.The', 'warning', 'Replace with: "the"'),
@@ -1177,7 +1235,9 @@ class HarperBackendTest(unittest.TestCase):
           )
       )
       with (
-          mock.patch.dict(os.environ, {'HOME': home_dir}, clear=False),
+          mock.patch.dict(
+              os.environ, test_support.isolated_env(home=home_dir), clear=True
+          ),
           recorder.patch(),
       ):
         lint_prose.lint_files(
@@ -1200,12 +1260,13 @@ class HarperBackendTest(unittest.TestCase):
     doc = lint_prose.mask_markdown('Clean sentence.\n', filename='a.md')
     with tempfile.TemporaryDirectory() as tmp_dir:
       fake_bin = test_support.make_exec_stub(tmp_dir, 'harper-cli')
-      cases: tuple[tuple[str, _SubprocessOutcome, str, str], ...] = (
+      cases: tuple[tuple[str, _SubprocessOutcome, str, str, bool], ...] = (
           (
               'timeout',
               subprocess.TimeoutExpired(cmd=[fake_bin], timeout=1.0),
               'timeout',
               'timed out',
+              False,
           ),
           (
               'bad_dialect',
@@ -1220,6 +1281,7 @@ class HarperBackendTest(unittest.TestCase):
               ),
               'execution_error',
               "Error: Invalid dialect 'bogus'",
+              True,
           ),
           (
               'exit1_non_json',
@@ -1231,6 +1293,7 @@ class HarperBackendTest(unittest.TestCase):
               ),
               'execution_error',
               '',
+              False,
           ),
           (
               'invalid_json',
@@ -1239,15 +1302,17 @@ class HarperBackendTest(unittest.TestCase):
               ),
               'invalid_json',
               '',
+              False,
           ),
           (
               'os_error',
               OSError('exec format error'),
               'execution_error',
               'exec format error',
+              False,
           ),
       )
-      for name, response, want_reason, want_detail in cases:
+      for name, response, want_reason, want_detail, exact in cases:
         with self.subTest(case=name):
           recorder = _HarperRecorder(response)
           with recorder.patch():
@@ -1258,7 +1323,9 @@ class HarperBackendTest(unittest.TestCase):
                 timeout_s=1.0,
             )
           self.assertEqual(outcome.skip_reason, want_reason)
-          if want_detail:
+          if exact:
+            self.assertEqual(outcome.detail, want_detail)
+          elif want_detail:
             self.assertIn(want_detail, outcome.detail)
 
   def test_cli_rejected_harper_bin_override_keeps_json_and_stderr_separate(
@@ -1343,7 +1410,10 @@ class HarperBackendTest(unittest.TestCase):
         )
     self.assertFalse(res.ok)
     self.assertEqual(
-        [(f.line, f.rule, f.severity) for f in res.findings],
+        [
+            (finding.line, finding.rule, finding.severity)
+            for finding in res.findings
+        ],
         [(5, 'harper.AnA', 'warning')],
         msg=test_support.format_findings(res.findings),
     )
@@ -1356,7 +1426,10 @@ class HarperBackendTest(unittest.TestCase):
 
     self.assertTrue(soft.ok)
     self.assertEqual(
-        [(f.line, f.rule, f.severity) for f in soft.findings],
+        [
+            (finding.line, finding.rule, finding.severity)
+            for finding in soft.findings
+        ],
         [(5, 'harper.AnA', 'info')],
     )
 
@@ -1408,7 +1481,7 @@ class HarperBackendTest(unittest.TestCase):
           [finding.rule for finding in safety.findings], ['chatbot-residue']
       )
 
-  def test_prepare_harper_input_masks_email_and_commit_syntaxes_and_cli_no_harper(
+  def test_prepare_harper_input_masks_email_commit_and_cli_no_harper(
       self,
   ):
     self.assertEqual(
@@ -1469,7 +1542,7 @@ class HarperBackendTest(unittest.TestCase):
                 source,
                 'teh',
                 rule='The',
-                message='Did you mean the?',
+                message="Did you mean 'the'?",
                 suggestions=('Replace with: "the"',),
             )
         ],
@@ -1478,7 +1551,7 @@ class HarperBackendTest(unittest.TestCase):
       stub_harper = test_support.make_exec_stub(
           tmp_dir,
           'harper-cli',
-          body=f"#!/bin/sh\nprintf '%s\\n' '{payload}'\nexit 1\n",
+          body=f"#!/bin/sh\nprintf '%s\\n' {shlex.quote(payload)}\nexit 1\n",
       )
       result = lint_prose.lint_text(
           source,
@@ -1493,8 +1566,16 @@ class HarperBackendTest(unittest.TestCase):
     self.assertEqual(dict(result.skipped_backends), {})
     self.assertEqual(
         [
-            (f.line, f.col, f.rule, f.severity, f.backend, f.match, f.fix)
-            for f in result.findings
+            (
+                finding.line,
+                finding.col,
+                finding.rule,
+                finding.severity,
+                finding.backend,
+                finding.match,
+                finding.fix,
+            )
+            for finding in result.findings
         ],
         [(
             1,
@@ -1506,6 +1587,10 @@ class HarperBackendTest(unittest.TestCase):
             'Replace with: "the"',
         )],
         msg=test_support.format_findings(result.findings),
+    )
+    self.assertEqual(
+        [finding.message for finding in result.findings],
+        ["Did you mean 'the'?"],
     )
 
 

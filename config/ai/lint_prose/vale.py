@@ -165,8 +165,8 @@ def prepare_vale_input(
         or (blank_non_prose and bool(zone & _VALE_BLANK_ZONES))
         or (
             cl_footer_spans is not None
-            and cl_footer_spans.is_blank_line(
-                line_index, line, zone, mask_blocks.FOOTER_TAG_RE
+            and mask_blocks.is_cl_blank_line(
+                cl_footer_spans, line_index, line, zone
             )
         )
     )
