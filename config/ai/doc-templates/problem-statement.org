@@ -4,10 +4,11 @@
 #+begin_comment
 Keep this document brief enough to scan in a single sitting. Focus on the
 problem and required outcomes, not technical solutions. Keep and tailor the
-Scope quote banner below the metadata list in the finished file (linking any
-sibling docs that exist and phrasing unlinked ones so the wording works before
-and after linking), treat the comment blocks below as starting prompts rather
-than a checklist, and delete all comment blocks as you write.
+Goal and Scope quote banners below the metadata list in the finished file (use
+Goal or Goals as appropriate, linking any sibling docs that exist and phrasing
+unlinked ones so the wording works before and after linking), treat the comment
+blocks below as starting prompts rather than a checklist, and delete all comment
+blocks as you write.
 #+end_comment
 
 - Approvers: @approver-1, @approver-2
@@ -16,6 +17,11 @@ than a checklist, and delete all comment blocks as you write.
 - Project hub: [[file:README.org][README.org]] /(omit if standalone; link all active project docs from the hub)/
 - Tracking issue: =<issue-id>= /(link this doc in the root issue description so all project docs are discoverable in one place)/
 - Last updated: YYYY-MM-DD
+
+#+begin_quote
+Goal: Agree on the problem framing, stakes, and success criteria for [project
+or area] so we can evaluate solution alternatives against shared requirements.
+#+end_quote
 
 #+begin_quote
 Scope: This document defines the problem, non-scope, stakes, and measurable

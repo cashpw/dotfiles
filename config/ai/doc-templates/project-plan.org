@@ -15,8 +15,9 @@ For cross-team projects spanning separate components, group each team's project
 issue under a shared tracking list or label. Wait until the milestones and
 estimates in this plan are approved before creating and linking child milestone
 issues (leave links as "TBD after approval" during review) to avoid tracker
-churn. Keep and tailor the Scope quote banner below the metadata list in the
-finished file, and delete all comment blocks as you write.
+churn. Keep and tailor the Goal and Scope quote banners below the metadata list
+in the finished file (use Goal or Goals as appropriate), and delete all comment
+blocks as you write.
 #+end_comment
 
 - Approvers: @approver-1, @approver-2
@@ -25,6 +26,12 @@ finished file, and delete all comment blocks as you write.
 - Project hub: [[file:README.org][README.org]] /(omit if standalone; link all active project docs from the hub)/
 - Tracking issue: =<issue-id>= /(link this doc in the root issue description so all project docs are discoverable in one place; include any cross-team tracking list link)/
 - Last updated: YYYY-MM-DD
+
+#+begin_quote
+Goal: Align on milestone slicing, staffing assumptions, P50-P90 schedule
+bounds, and pre-agreed de-scoping levers for [project] so teams can commit to
+execution.
+#+end_quote
 
 #+begin_quote
 Scope: This document sets bounded milestone timelines, staffing assumptions,

@@ -8,10 +8,10 @@ Design document. Because readers rarely click through a chain of prior
 documents, make this document self-contained: briefly summarize the problem
 upfront, highlight any requirements that changed since the Problem statement,
 and compare high-level system boundaries rather than low-level code schemas.
-Keep and tailor the Scope quote banner below the metadata list in the finished
-file (linking existing sibling docs in place and phrasing unlinked ones so the
-wording works before and after linking), and delete all comment blocks as you
-write.
+Keep and tailor the Goal and Scope quote banners below the metadata list in the
+finished file (use Goal or Goals as appropriate, linking existing sibling docs
+in place and phrasing unlinked ones so the wording works before and after
+linking), and delete all comment blocks as you write.
 #+end_comment
 
 - Approvers: @approver-1, @approver-2
@@ -20,6 +20,11 @@ write.
 - Project hub: [[file:README.org][README.org]] /(omit if standalone; link all active project docs from the hub)/
 - Tracking issue: =<issue-id>= /(link this doc in the root issue description so all project docs are discoverable in one place)/
 - Last updated: YYYY-MM-DD
+
+#+begin_quote
+Goal: Agree on a high-level direction for [project or area] and unblock the
+Design document.
+#+end_quote
 
 #+begin_quote
 Scope: This document compares candidate high-level directions to align on an

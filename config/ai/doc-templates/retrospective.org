@@ -7,9 +7,9 @@ series, each doc reflects what was true when it was written. Rather than
 rewriting the Design document or Project plan after the project finishes, use
 this retrospective to record what actually happened: whether we solved the
 original problem, how the code diverged from the design, how our timeline
-estimates held up, and what was left unfinished. Keep and tailor the Scope
-quote banner below the metadata list in the finished file, and delete all
-comment blocks as you write.
+estimates held up, and what was left unfinished. Keep and tailor the Goal and
+Scope quote banners below the metadata list in the finished file (use Goal or
+Goals as appropriate), and delete all comment blocks as you write.
 
 Tip (let an LLM draft this via issue-mining): for long-running projects where
 it is hard to remember what happened months ago, paste the prompt below into an
@@ -48,6 +48,12 @@ agent with issue-tracker access to generate a first draft from your issue tree:
 - Project hub: [[file:README.org][README.org]] /(omit if standalone; link all active project docs from the hub)/
 - Tracking issue: =<issue-id>= /(link this doc in the root issue description so all project docs are discoverable in one place; include any cross-team tracking list link)/
 - Last updated: YYYY-MM-DD
+
+#+begin_quote
+Goal: Record what shipped against the original problem and plan for [project],
+capture estimation and execution lessons, and assign owners to any remaining
+follow-ups.
+#+end_quote
 
 #+begin_quote
 Scope: This document records actual outcomes, design divergences, timeline

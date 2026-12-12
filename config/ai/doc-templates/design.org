@@ -13,9 +13,10 @@ context instead of forcing readers through linked chains, and keep citations
 one-way (never link ai-spec.org from this document; put that pointer under a
 bottom "* For agents" heading in the project hub README.org).
 
-Keep and tailor the Scope quote banner below the metadata list in the finished
-file, and delete all comment blocks and the touchpoint checklist at the bottom
-before sharing. Leave zero "N/A" placeholders.
+Keep and tailor the Goal and Scope quote banners below the metadata list in the
+finished file (use Goal or Goals as appropriate), and delete all comment blocks
+and the touchpoint checklist at the bottom before sharing. Leave zero "N/A"
+placeholders.
 #+end_comment
 
 - Approvers: @approver-1, @approver-2
@@ -25,6 +26,11 @@ before sharing. Leave zero "N/A" placeholders.
 - Project plan: [[link-to-project-plan][Project plan]] /(omit on focused features without a separate plan)/
 - Tracking issue: =<issue-id>=
 - Last updated: YYYY-MM-DD
+
+#+begin_quote
+Goal: Align on and approve the architecture, trade-offs, and rollout plan for
+[project or feature] to unblock implementation.
+#+end_quote
 
 #+begin_quote
 Scope: This document proposes and defends the architecture, trade-offs,
