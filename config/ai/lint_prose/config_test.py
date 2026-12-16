@@ -133,6 +133,8 @@ class ConfigParsingTest(unittest.TestCase):
     self.assertFalse(compiled.profiles['cl-desc'].nested_list.enabled)
     for profile_name in ('human-doc', 'bug', 'cl-desc'):
       self.assertTrue(compiled.profiles[profile_name].bold_label_echo.enabled)
+      self.assertTrue(compiled.profiles[profile_name].list_lead_count.enabled)
+    self.assertFalse(compiled.profiles['agent-spec'].list_lead_count.enabled)
 
     clamped = test_support.compile_test_config(
         {'profiles': {'human-doc': {'nested_list': {'max_depth': 0}}}}
@@ -159,6 +161,11 @@ class ConfigParsingTest(unittest.TestCase):
       config.parse_config(
           base,
           {'profiles': {'human-doc': {'bold_label_echo': {'enabled': 'yes'}}}},
+      )
+    with self.assertRaisesRegex(ValueError, 'enabled'):
+      config.parse_config(
+          base,
+          {'profiles': {'human-doc': {'list_lead_count': {'enabled': 'yes'}}}},
       )
     with self.assertRaisesRegex(ValueError, 'enabled'):
       config.parse_config(

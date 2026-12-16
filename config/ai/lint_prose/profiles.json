@@ -19,6 +19,9 @@
       "bold_label_echo": {
         "enabled": true
       },
+      "list_lead_count": {
+        "enabled": true
+      },
       "nested_list": {
         "enabled": true,
         "max_depth": 2
@@ -52,6 +55,9 @@
         "warn_whole_paragraph": true
       },
       "bold_label_echo": {
+        "enabled": true
+      },
+      "list_lead_count": {
         "enabled": true
       },
       "nested_list": {
@@ -88,6 +94,9 @@
         "warn_whole_paragraph": true
       },
       "bold_label_echo": {
+        "enabled": true
+      },
+      "list_lead_count": {
         "enabled": true
       },
       "nested_list": {
@@ -136,6 +145,9 @@
       "bold_label_echo": {
         "enabled": true
       },
+      "list_lead_count": {
+        "enabled": true
+      },
       "nested_list": {
         "enabled": true,
         "max_depth": 1
@@ -169,6 +181,9 @@
         "warn_whole_paragraph": true
       },
       "bold_label_echo": {
+        "enabled": true
+      },
+      "list_lead_count": {
         "enabled": true
       },
       "nested_list": {
@@ -207,6 +222,9 @@
       "bold_label_echo": {
         "enabled": true
       },
+      "list_lead_count": {
+        "enabled": true
+      },
       "nested_list": {
         "enabled": true,
         "max_depth": 1
@@ -243,6 +261,9 @@
       "bold_label_echo": {
         "enabled": true
       },
+      "list_lead_count": {
+        "enabled": false
+      },
       "nested_list": {
         "enabled": false
       },
@@ -274,6 +295,9 @@
         "warn_whole_paragraph": true
       },
       "bold_label_echo": {
+        "enabled": true
+      },
+      "list_lead_count": {
         "enabled": true
       },
       "nested_list": {

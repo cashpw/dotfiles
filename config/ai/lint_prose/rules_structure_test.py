@@ -521,6 +521,165 @@ class ListsAndFootnotesTest(unittest.TestCase):
         [('bold-label-echo', 'info')],
     )
 
+  def test_list_lead_count_markdown_and_org_matches(self):
+    md_doc = textwrap.dedent("""\
+        # Verification
+
+        We add counters to answer three questions:
+
+        - First question
+          - Nested detail does not change top-level count
+        - Second question
+        - Third question
+
+        We split verification in two:
+
+        1. Offline checks
+        2. Online telemetry
+
+        First sentence stays quiet. We track 2
+        separate failure modes:
+
+        - Timeout spikes
+        - Version skew
+    """)
+    md_res = test_support.lint_structural(md_doc)
+    md_hits = _by_rule(md_res, 'list-lead-count')
+    self.assertEqual(
+        [(f.line, f.col, f.severity, f.match) for f in md_hits],
+        [
+            (3, 27, 'warning', 'three'),
+            (10, 26, 'warning', 'two'),
+            (15, 38, 'warning', '2'),
+        ],
+        msg=test_support.format_findings(md_res.findings),
+    )
+
+    org_doc = textwrap.dedent("""\
+        #+title: Verification
+
+        * Overview
+
+        The matcher bridges four recurring differences:
+
+        1. Synthetic connectors
+        2. Split roads
+        3. Retracted segments
+        4. Sub-segment parity
+    """)
+    org_res = test_support.lint_structural(org_doc, filename='plan.org')
+    org_hits = _by_rule(org_res, 'list-lead-count')
+    self.assertEqual(
+        [(f.line, f.col, f.severity, f.match) for f in org_hits],
+        [(5, 21, 'warning', 'four')],
+        msg=test_support.format_findings(org_res.findings),
+    )
+
+  def test_list_lead_count_exemptions(self):
+    clean_md = textwrap.dedent("""\
+        # Design
+
+        After 3 retries, the worker logs these fields:
+
+        - Request ID
+        - Cell name
+        - Latency
+        - Error code
+        - Retry count
+
+        We ran 3 benchmarks last week. Here are the takeaways:
+
+        - Warm cache is flat
+        - Cold start drops 10%
+        - Memory stays steady
+
+        In Stage 2, we monitor:
+
+        - Tail latency
+        - Error rate
+
+        Wait at least 2 minutes before checking:
+
+        - Primary queue
+        - Secondary queue
+
+        Compare 2-3 candidate options:
+
+        - Option A
+        - Option B
+
+        Pick 2 or 3 signals:
+
+        - Drop rate
+        - Miss rate
+
+        The two-way sync covers:
+
+        - Local edits
+        - Remote edits
+
+        Inline `2` code is masked before:
+
+        - Alpha
+        - Beta
+
+        ## Appendix
+
+        We list two symbols here:
+
+        - Alpha
+        - Beta
+
+        ## For agents
+
+        Check two invariants:
+
+        - First invariant
+        - Second invariant
+    """)
+    res = test_support.lint_structural(clean_md)
+    self.assertEqual(
+        _by_rule(res, 'list-lead-count'),
+        [],
+        msg=test_support.format_findings(res.findings),
+    )
+
+  def test_list_lead_count_profiles_suppression_and_style_as_info(self):
+    sample = 'We track two signals:\n\n- Alpha\n- Beta\n'
+    spec_res = test_support.lint_structural(sample, profile='agent-spec')
+    self.assertEqual(_by_rule(spec_res, 'list-lead-count'), [])
+
+    suppressed_md = (
+        '<!-- lint-prose: disable-next-line list-lead-count -->\n' + sample
+    )
+    self.assertEqual(
+        _by_rule(
+            test_support.lint_structural(suppressed_md), 'list-lead-count'
+        ),
+        [],
+    )
+    suppressed_org = (
+        '# lint-prose: disable-next-line list-lead-count\n' + sample
+    )
+    self.assertEqual(
+        _by_rule(
+            test_support.lint_structural(suppressed_org, filename='doc.org'),
+            'list-lead-count',
+        ),
+        [],
+    )
+    cli_disabled = test_support.lint_structural(
+        sample, disabled_rules=('list-lead-count',)
+    )
+    self.assertEqual(_by_rule(cli_disabled, 'list-lead-count'), [])
+
+    soft = test_support.lint_structural(sample, style_as_info=True, strict=True)
+    self.assertTrue(soft.ok)
+    self.assertEqual(
+        [(finding.rule, finding.severity) for finding in soft.findings],
+        [('list-lead-count', 'info')],
+    )
+
   def test_nested_bullet_depth_markdown_and_exempt_zones(self):
     md_doc = textwrap.dedent("""\
         # Design

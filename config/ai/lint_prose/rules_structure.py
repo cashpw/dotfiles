@@ -1,8 +1,10 @@
 """Pure document-structure checks (lists, footnotes, and `<details>` layers)."""
 
-from collections.abc import Iterable, Sequence
+import bisect
+from collections.abc import Iterable, Mapping, Sequence
 import dataclasses
 import re
+import types
 
 from . import mask_blocks
 from . import models
@@ -13,6 +15,57 @@ _WALL_SKIP = (
     | models.LineZone.TABLE
     | models.LineZone.FOOTNOTE
     | models.LineZone.TOP_METADATA
+)
+_LIST_LEAD_SKIP = (
+    _WALL_SKIP | models.LineZone.APPENDIX | models.LineZone.FOR_AGENTS
+)
+_LIST_COUNT_WORDS: Mapping[str, int] = types.MappingProxyType({
+    'two': 2,
+    'three': 3,
+    'four': 4,
+    'five': 5,
+    'six': 6,
+    'seven': 7,
+    'eight': 8,
+    'nine': 9,
+    'ten': 10,
+    'eleven': 11,
+    'twelve': 12,
+    '2': 2,
+    '3': 3,
+    '4': 4,
+    '5': 5,
+    '6': 6,
+    '7': 7,
+    '8': 8,
+    '9': 9,
+    '10': 10,
+    '11': 11,
+    '12': 12,
+})
+_LIST_COUNT_TOKEN_RE = re.compile(
+    r'(?<![-\w.~$#])'
+    r'(two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|'
+    r'1[0-2]|[2-9])'
+    r'(?![-\w.%+])',
+    re.IGNORECASE,
+)
+_LIST_COUNT_PREFIX_EXCLUDE_RE = re.compile(
+    r'\b(?:at\s+least|at\s+most|up\s+to|more\s+than|fewer\s+than|'
+    r'less\s+than|over|under|about|around|roughly|nearly|approximately|'
+    r'between|from|top|first|last|next|every|stage|phase|part|step|tier|'
+    r'option|level|round|wave|milestone|chapter|section|figure|table|'
+    r'appendix|version|priority|http|p)\s+$',
+    re.IGNORECASE,
+)
+_LIST_COUNT_SUFFIX_EXCLUDE_RE = re.compile(
+    r'^\s*(?:'
+    r'(?:ms|s|sec|secs|second|seconds|min|mins|minute|minutes|hr|hrs|hour|'
+    r'hours|day|days|week|weeks|month|months|year|years|km|m|cm|mm|mi|ft|'
+    r'px|pt|kb|mb|gb|tb|hz|khz|mhz|ghz|qps|rps|fps|percent|pct|times|x)\b|'
+    r'(?:or|to|and)\s+(?:two|three|four|five|six|seven|eight|nine|ten|'
+    r'eleven|twelve|\d+)\b)',
+    re.IGNORECASE,
 )
 _DETAILS_CAP_SKIP = (
     models.NON_PROSE | models.LineZone.TABLE | models.LineZone.DETAILS
@@ -338,6 +391,166 @@ def check_bold_label_echo(
             'prose.',
             'Drop the bold label and open directly with the sentence, or use '
             'a distinct opening.',
+        )
+    )
+  return tuple(findings)
+
+
+def _leading_indent(line: str) -> int:
+  """Returns the tab-expanded leading indentation width of `line`."""
+  leading_len = len(line) - len(line.lstrip(' \t'))
+  return len(line[:leading_len].expandtabs(4))
+
+
+def _count_top_level_list_items(
+    doc: models.MaskedDocument,
+    start_index: int,
+    list_item_re: re.Pattern[str],
+    heading_re: re.Pattern[str],
+) -> int:
+  """Counts top-level items in the list block beginning at `start_index`."""
+  line_count = len(doc.uncommented_lines)
+  base_indent = _leading_indent(doc.uncommented_lines[start_index])
+  item_count = 0
+  active_embedded = models.LineZone.NONE
+
+  for line_index in range(start_index, line_count):
+    line = doc.uncommented_lines[line_index]
+    if doc.zones[line_index] & prose_ir.DENSITY_SKIP_ZONES:
+      if embedded := _embedded_list_block_zone(
+          doc, line_index, active_embedded
+      ):
+        active_embedded = embedded
+        continue
+      break
+
+    active_embedded = models.LineZone.NONE
+    if list_item_re.match(line):
+      indent = _leading_indent(line)
+      if indent < base_indent:
+        break
+      if indent == base_indent:
+        item_count += 1
+      continue
+
+    if not line.strip():
+      if _blank_line_keeps_list(doc, line_index, list_item_re, heading_re):
+        continue
+      break
+
+    if _is_indented_list_continuation(line, heading_re):
+      continue
+    break
+
+  return item_count
+
+
+def _join_sentence_slice(
+    doc: models.MaskedDocument,
+    paragraph: Sequence[int],
+    start_line: int,
+    start_col: int,
+) -> tuple[str, list[tuple[int, int, int]]]:
+  """Joins `paragraph` prose from 1-based `(start_line, start_col)` onward."""
+  start_index = start_line - 1
+  segments: list[tuple[int, int, int]] = []
+  parts: list[str] = []
+  offset = 0
+  for line_index in paragraph:
+    if line_index < start_index:
+      continue
+    col_offset = start_col - 1 if line_index == start_index else 0
+    piece = doc.prose_lines[line_index][col_offset:]
+    segments.append((offset, line_index, col_offset))
+    parts.append(piece)
+    offset += len(piece) + 1
+  return (' '.join(parts), segments)
+
+
+def _find_matching_list_count_token(
+    sentence_text: str, item_count: int
+) -> tuple[int, str] | None:
+  """Returns `(offset, token)` for the last count token matching `item_count`."""
+  matched: tuple[int, str] | None = None
+  for token_match in _LIST_COUNT_TOKEN_RE.finditer(sentence_text):
+    token = token_match.group(1)
+    if _LIST_COUNT_WORDS.get(token.lower()) != item_count:
+      continue
+    if _LIST_COUNT_PREFIX_EXCLUDE_RE.search(
+        sentence_text[: token_match.start()]
+    ):
+      continue
+    if _LIST_COUNT_SUFFIX_EXCLUDE_RE.search(sentence_text[token_match.end() :]):
+      continue
+    matched = (token_match.start(1), token)
+  return matched
+
+
+def check_list_lead_count(
+    doc: models.MaskedDocument,
+) -> tuple[models.Finding, ...]:
+  """Flags colon lead-ins that state the exact count of the following list."""
+  is_org = doc.syntax == 'org'
+  list_item_re = (
+      mask_blocks.ORG_LIST_ANY_ITEM_RE
+      if is_org
+      else mask_blocks.LIST_ANY_ITEM_RE
+  )
+  heading_re = (
+      mask_blocks.ORG_HEADING_RE if is_org else mask_blocks.ATX_HEADING_RE
+  )
+  line_count = len(doc.uncommented_lines)
+  findings: list[models.Finding] = []
+
+  for paragraph in prose_ir.iter_body_paragraphs(
+      doc, skip_zones=_LIST_LEAD_SKIP
+  ):
+    last_line_index = paragraph[-1]
+    if not doc.prose_lines[last_line_index].rstrip().endswith(':'):
+      continue
+    next_idx = mask_blocks.next_nonblank_index(
+        doc.uncommented_lines, last_line_index + 1
+    )
+    if (
+        next_idx >= line_count
+        or (doc.zones[next_idx] & _LIST_LEAD_SKIP)
+        or not list_item_re.match(doc.uncommented_lines[next_idx])
+    ):
+      continue
+    item_count = _count_top_level_list_items(
+        doc, next_idx, list_item_re, heading_re
+    )
+    if item_count < 2:
+      continue
+    sentences = list(prose_ir.iter_sentences(doc, paragraph))
+    if not sentences:
+      continue
+    last_sentence = sentences[-1]
+    sentence_text, segments = _join_sentence_slice(
+        doc, paragraph, last_sentence.line, last_sentence.col
+    )
+    hit = _find_matching_list_count_token(sentence_text, item_count)
+    if hit is None:
+      continue
+    offset, token = hit
+    seg_starts = [seg_start for seg_start, _, _ in segments]
+    slot = max(
+        0, min(bisect.bisect_right(seg_starts, offset) - 1, len(segments) - 1)
+    )
+    seg_start, line_index, col_offset = segments[slot]
+    col = col_offset + (offset - seg_start) + 1
+    findings.append(
+        models.structural_finding(
+            doc,
+            line_index + 1,
+            col,
+            'list-lead-count',
+            token,
+            f'Lead-in repeats the list count ("{token}") ahead of a '
+            f'{item_count}-item list.',
+            'Drop the count from the lead-in and let the list speak for '
+            'itself.',
+            severity='warning',
         )
     )
   return tuple(findings)

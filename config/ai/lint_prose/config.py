@@ -760,6 +760,7 @@ def _parse_profile_config(
   density = _as_mapping(profile_data.get('backtick_density'))
   wall = _as_mapping(profile_data.get('bold_colon_wall'))
   label_echo = _as_mapping(profile_data.get('bold_label_echo'))
+  list_lead_count = _as_mapping(profile_data.get('list_lead_count'))
   nested_list = _as_mapping(profile_data.get('nested_list'))
   footnote = _as_mapping(profile_data.get('footnote_integrity'))
   details = _as_mapping(profile_data.get('details_layer'))
@@ -793,6 +794,9 @@ def _parse_profile_config(
       ),
       bold_label_echo=models.BoldLabelEchoConfig(
           enabled=_get_bool(label_echo, 'enabled', False),
+      ),
+      list_lead_count=models.ListLeadCountConfig(
+          enabled=_get_bool(list_lead_count, 'enabled', False),
       ),
       nested_list=models.NestedListConfig(
           enabled=_get_bool(nested_list, 'enabled', False),

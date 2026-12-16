@@ -192,6 +192,8 @@ def _run_structural(
     )
   if profile_config.bold_label_echo.enabled:
     findings.extend(rules_structure.check_bold_label_echo(doc))
+  if profile_config.list_lead_count.enabled:
+    findings.extend(rules_structure.check_list_lead_count(doc))
   if profile_config.nested_list.enabled:
     findings.extend(
         rules_structure.check_nested_bullet_depth(

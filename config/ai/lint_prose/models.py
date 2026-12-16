@@ -435,6 +435,17 @@ class BoldLabelEchoConfig:
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
+class ListLeadCountConfig:
+  """Settings for count-before-list lead-in checks.
+
+  Attributes:
+    enabled: Whether count-before-list lead-in checks run on this profile.
+  """
+
+  enabled: bool = False
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
 class NestedListConfig:
   """Thresholds for nested bullet and ordered list depth checks.
 
@@ -512,6 +523,7 @@ class ProfileConfig:
     backtick_density: Body-prose inline code density thresholds.
     bold_colon_wall: Bold-lead bullet wall and bold paragraph thresholds.
     bold_label_echo: Bold-colon list label subject-echo settings.
+    list_lead_count: Count-before-list lead-in settings.
     nested_list: Nested bullet and ordered list depth thresholds.
     footnote_integrity: Footnote validation or banning policy.
     details_layer: `<details>` spacing and above-fold backtick settings.
@@ -531,6 +543,7 @@ class ProfileConfig:
   backtick_density: BacktickDensityConfig = BacktickDensityConfig()
   bold_colon_wall: BoldColonWallConfig = BoldColonWallConfig()
   bold_label_echo: BoldLabelEchoConfig = BoldLabelEchoConfig()
+  list_lead_count: ListLeadCountConfig = ListLeadCountConfig()
   nested_list: NestedListConfig = NestedListConfig()
   footnote_integrity: FootnoteIntegrityConfig = FootnoteIntegrityConfig()
   details_layer: DetailsLayerConfig = DetailsLayerConfig()
