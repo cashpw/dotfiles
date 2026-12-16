@@ -64,6 +64,20 @@ class ConfigParsingTest(unittest.TestCase):
     with self.assertRaisesRegex(ValueError, 'Unknown profile'):
       config.parse_config(base, bad_overlay)
 
+  def test_validate_profile_suggests_close_match(self):
+    with self.assertRaisesRegex(
+        ValueError,
+        r"Unknown profile 'human-docs'; expected one of .*; "
+        r"did you mean 'human-doc'\?$",
+    ):
+      config.validate_profile('human-docs')
+
+  def test_validate_profile_omits_suggestion_without_close_match(self):
+    with self.assertRaises(ValueError) as raised:
+      config.validate_profile('zzzz')
+    self.assertIn("Unknown profile 'zzzz'", str(raised.exception))
+    self.assertNotIn('did you mean', str(raised.exception))
+
   def test_invalid_regex_raises_value_error(self):
     base = test_support.load_base_data()
     bad_overlay: dict[str, object] = {
@@ -434,10 +448,15 @@ class ConfigParsingTest(unittest.TestCase):
             'UseEllipsisCharacter',
             'Dashes',
             'NumericRangeEnDash',
+            'ExpandConfiguration',
+            'ExpandMemoryShorthands',
+            'ExpandTimeShorthands',
+            'ExpandDependencies',
+            'ExpandStandardInputAndOutput',
         ),
     )
     self.assertEqual(compiled.harper_bin_names, ())
-    self.assertEqual(compiled.harper_mask_patterns, ())
+    self.assertEqual(len(compiled.harper_mask_patterns), 6)
     for profile_name in models.SUPPORTED_PROFILES:
       self.assertEqual(
           compiled.profiles[profile_name].harper_disabled_rules, ()
@@ -466,16 +485,54 @@ class ConfigParsingTest(unittest.TestCase):
             'UseEllipsisCharacter',
             'Dashes',
             'NumericRangeEnDash',
+            'ExpandConfiguration',
+            'ExpandMemoryShorthands',
+            'ExpandTimeShorthands',
+            'ExpandDependencies',
+            'ExpandStandardInputAndOutput',
             'OxfordComma',
         ),
     )
     self.assertEqual(merged.harper_bin_names, ('alt-harper', 'harper-v3'))
-    self.assertEqual(len(merged.harper_mask_patterns), 2)
-    self.assertTrue(merged.harper_mask_patterns[0].search('See short/abc-1'))
-    self.assertTrue(merged.harper_mask_patterns[1].search('See REF/42'))
+    self.assertEqual(len(merged.harper_mask_patterns), 6 + 2)
+    self.assertTrue(merged.harper_mask_patterns[-2].search('See short/abc-1'))
+    self.assertTrue(merged.harper_mask_patterns[-1].search('See REF/42'))
     self.assertEqual(
         merged.profiles['notes'].harper_disabled_rules, ('LongSentences',)
     )
+
+  def test_base_harper_mask_patterns_mask_technical_tokens(self):
+    patterns = test_support.base_config().harper_mask_patterns
+    cases = (
+        ('See README.md now', 'README.md'),
+        ('At 2026-12-12T12:34:56Z it ran', '2026-12-12T12:34:56Z'),
+        ('took 1m09s', '1m09s'),
+        (
+            'id 123e4567-e89b-12d3-a456-426614174000',
+            '123e4567-e89b-12d3-a456-426614174000',
+        ),
+        ('commit d7c3e68', 'd7c3e68'),
+        ('ship v1.2 soon', 'v1.2'),
+        ('a P1 bug', 'P1'),
+    )
+    for text, match in cases:
+      with self.subTest(text=text):
+        found = [m.group(0) for p in patterns for m in p.finditer(text)]
+        self.assertIn(match, found)
+
+  def test_base_harper_mask_patterns_leave_prose_words(self):
+    patterns = test_support.base_config().harper_mask_patterns
+    for text in (
+        'deface the facade',
+        'a decade ago',
+        'foo/go/bar and file.go/bar',
+        'e.g. the end.',
+        'Acme3 tools',
+    ):
+      with self.subTest(text=text):
+        self.assertEqual(
+            [m.group(0) for p in patterns for m in p.finditer(text)], []
+        )
 
   def test_harper_config_validation_rejects_invalid_fields(self):
     base = test_support.load_base_data()

@@ -1,8 +1,0 @@
-extends: existence
-message: "Drop trailing conjunction '%s' at the end of a list item."
-level: warning
-scope: list
-ignorecase: true
-nonword: true
-tokens:
-  - '(?:[,;] )?\b(?:and|or)\s*$'

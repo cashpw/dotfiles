@@ -744,7 +744,7 @@ class HarperBackendTest(unittest.TestCase):
       self.assertEqual(result.backends, ('structural', 'harper'))
       self.assertEqual([cmd[0] for cmd in recorder.cmds], [fallback_bin])
 
-  def test_build_dictionary_words_filters_re2_and_expands_acronym_plurals(self):
+  def test_build_dictionary_words_filters_re2_and_expands_inflections(self):
     words = harper.build_dictionary_words([
         '# Comment line',
         '',
@@ -769,12 +769,18 @@ class HarperBackendTest(unittest.TestCase):
         'A',
         'AST',
         'Acme3',
+        'Zephyr',
+        'Kubernetes',
     ])
     self.assertEqual(
         words,
         (
             'AcmeTool',
+            "AcmeTool's",
+            'AcmeTools',
             'foo-bar',
+            "foo-bar's",
+            'foo-bars',
             "don't",
             'AST',
             'ASTs',
@@ -784,8 +790,13 @@ class HarperBackendTest(unittest.TestCase):
             'IOs',
             'A',
             'Acme3',
+            'Zephyr',
+            "Zephyr's",
+            'Zephyrs',
+            'Kubernetes',
         ),
     )
+    self.assertNotIn('zephyr', words)
 
   def test_prepare_harper_input_markdown_cl_and_mask_patterns(self):
     md_text = (

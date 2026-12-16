@@ -5,10 +5,9 @@ level: warning
 scope: heading
 match: $sentence
 indicators:
-  - ":"
   - "."
 exceptions:
-  - "^[A-Z0-9]+s?$"
+  - "^[A-Z0-9]+s?:?$"
   - I
   - "I'm"
   - "I've"

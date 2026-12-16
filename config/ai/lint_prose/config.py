@@ -3,6 +3,7 @@
 from collections.abc import Iterable, Mapping, Sequence
 import copy
 import dataclasses
+import difflib
 import functools
 import json
 import os
@@ -58,7 +59,11 @@ def validate_profile(
   )
   if profile not in allowed:
     expected = sorted(allowed)
-    raise ValueError(f'Unknown profile {profile!r}; expected one of {expected}')
+    message = f'Unknown profile {profile!r}; expected one of {expected}'
+    close = difflib.get_close_matches(profile, expected, n=1)
+    if close:
+      message += f'; did you mean {close[0]!r}?'
+    raise ValueError(message)
   return profile
 
 

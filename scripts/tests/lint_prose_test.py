@@ -637,9 +637,10 @@ class HostValeCanaryTest(unittest.TestCase):
     yml_files = sorted(
         name for name in os.listdir(styles_dir) if name.endswith('.yml')
     )
-    self.assertEqual(len(yml_files), 14, msg=str(yml_files))
+    self.assertEqual(len(yml_files), 13, msg=str(yml_files))
     self.assertNotIn('Acronyms.yml', yml_files)
     self.assertNotIn('EmDash.yml', yml_files)
+    self.assertNotIn('DanglingConjunction.yml', yml_files)
 
     heading_doc = '# Title Case Heading\n\nClean body sentence.\n'
     with tempfile.TemporaryDirectory() as empty_dir:
@@ -664,6 +665,28 @@ class HostValeCanaryTest(unittest.TestCase):
     self.assertIn('cashpw.Headings', _rules(human_res))
     self.assertIn('vale', cl_res.backends)
     self.assertNotIn('cashpw.Headings', _rules(cl_res))
+
+  def test_cashpw_headings_allows_lowercase_after_colon(self):
+    cases = (
+        ('# Option A: normal graduation\n', False),
+        ('# Fix: b/123 regression\n', False),
+        ('# Root cause: the cache\n', False),
+        ('# Option A: Normal graduation\n', True),
+        ('# Root cause: The cache\n', True),
+    )
+    with tempfile.TemporaryDirectory() as empty_dir:
+      for heading, expect_flag in cases:
+        with self.subTest(heading=heading):
+          res = lint_prose.lint_text(
+              f'{heading}\nClean body sentence.\n',
+              profile='human-doc',
+              overlay_dir=empty_dir,
+              use_vale=True,
+              use_harper=False,
+              use_user_glossary=False,
+          )
+          self.assertIn('vale', res.backends)
+          self.assertEqual('cashpw.Headings' in _rules(res), expect_flag)
 
   def test_generic_golden_corpus_live_vale_precision_and_recall(self):
     manifest_path = os.path.join(_LINT_PROSE_DIR, 'testdata', 'manifest.json')

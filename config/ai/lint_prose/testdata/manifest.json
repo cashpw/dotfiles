@@ -37,9 +37,9 @@
         {"rule": "cashpw.Closers", "match_contains": "That distinction matters."}
       ],
       "harper_must_flag": [
-        {"rule": "harper.SpellCheck", "line": 7, "match_contains": "MTR"},
-        {"rule": "harper.ExpandConfiguration", "line": 13, "match_contains": "config"}
-      ]
+        {"rule": "harper.SpellCheck", "line": 7, "match_contains": "MTR"}
+      ],
+      "harper_must_not_flag": ["harper.ExpandConfiguration"]
     },
     {
       "id": "ai_slop_draft_org",
@@ -112,7 +112,6 @@
       "structural_must_not_flag": ["backtick-density", "em-dash"],
       "structural_must_not_flag_lines": [2, 8, 9, 13, 14, 20, 26, 30, 37],
       "vale_must_flag": [
-        {"rule": "cashpw.DanglingConjunction", "line": 16},
         {"rule": "cashpw.HarnessVerb", "line": 26, "match_contains": "harness"},
         {"rule": "cashpw.PassiveVoice", "line": 27, "match_contains": "are deleted"}
       ],

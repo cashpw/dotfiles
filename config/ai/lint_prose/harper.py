@@ -98,7 +98,10 @@ def build_dictionary_words(
 
   Drops blank lines, `#` comments, multi-word entries containing whitespace,
   and entries containing Go RE2 regex metacharacters. Emits `<ACRONYM>s`
-  alongside pure-uppercase `[A-Z]{2,}` acronyms so plurals pass `SpellCheck`.
+  alongside pure-uppercase `[A-Z]{2,}` acronyms so plurals pass `SpellCheck`,
+  and `<Word>'s` plus `<Word>s` for other entries of 2+ characters that end
+  in a letter, contain no apostrophe, and don't already end in `s`. Never
+  emits lowercase variants, so proper-noun casing errors still surface.
 
   Args:
     *sources: Iterables of raw dictionary, glossary, or vocabulary lines.
@@ -117,7 +120,21 @@ def build_dictionary_words(
       seen[word] = None
       if _UPPER_ACRONYM_RE.match(word):
         seen[f'{word}s'] = None
+      elif _takes_inflections(word):
+        seen[f"{word}'s"] = None
+        seen[f'{word}s'] = None
   return tuple(seen)
+
+
+def _takes_inflections(word: str) -> bool:
+  """Returns True if `word` should also accept possessive and plural forms."""
+  return (
+      len(word) >= 2
+      and word[-1].isalpha()
+      and "'" not in word
+      and not word.isupper()
+      and not word.endswith(('s', 'S'))
+  )
 
 
 def _backtick_mask(length: int) -> str:
