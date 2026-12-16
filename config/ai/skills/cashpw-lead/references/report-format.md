@@ -37,4 +37,5 @@ Downstream `Author` and `Synthesizer` subagents read Tier 2 in full:
 -   Write extracted facts and planned edits to `scratch/` before running the
     project test suite or reading extra packages so progress survives timeouts
     or HTTP 429 retries, then call `send_message` with the `scratch/` path and a
-    short summary.
+    completion reply of at most 5 lines (status, one-line summary, and
+    `scratch/` pointer; never paste full reports inline).
