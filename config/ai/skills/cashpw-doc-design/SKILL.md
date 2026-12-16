@@ -29,9 +29,9 @@ or drafting.
     big-picture reuse granularity, one-way `ai-spec.org` citations, and the
     `T1`-`T8` touchpoint checklist.
 -   Keep and tailor the template's `#+begin_quote` scope banner below the
-    metadata list in the drafted output, and delete all `#+begin_comment` ...
-    `#+end_comment` instruction blocks and the removable touchpoint checklist
-    block before sharing.
+    `#+begin_docmeta` block in the drafted output, and delete all
+    `#+begin_comment` ... `#+end_comment` instruction blocks and the removable
+    touchpoint checklist block before sharing.
 
 ## Research, touchpoint triage, and collaboration
 
@@ -64,7 +64,7 @@ or drafting.
     measurements.
 -   Write to or modify the target Org file only after explicit Human Lead
     approval, and remind the Human Lead to link it from the project hub
-    (`README.org` or rich-text `Overview` tab) and root tracking issue.
+    (`overview.org` or rich-text `Overview` tab) and root tracking issue.
 
 ## Execution steps
 
@@ -72,8 +72,9 @@ or drafting.
     `~/.config/ai/prompts/writing/docs.md` via `read_file` without modifying
     target files.
 2.  Ask only for missing initial context (skip items already provided inline):
-    -   Paths or links to the project hub (`README.org` or rich-text `Overview`
-        tab), Problem statement, and Solution alternatives.
+    -   Paths or links to the project hub (`overview.org` or rich-text
+        `Overview` tab), Background (if present), Problem statement, and
+        Solution options.
     -   Target output file path and root tracking issue.
     -   Specific technical questions or suspected risks to inspect first.
 3.  Dispatch parallel `Reader` subagents (`TypeName: "self"`,

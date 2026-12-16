@@ -1,0 +1,58 @@
+#+title: [Project name]
+
+#+begin_comment
+Serve as the project hub (and Tab 1 "Overview" in a multi-tab rich-text doc).
+Keep this page brief enough to orient a cold reader in under two minutes: state
+what the project is, link every active project document, and define shared
+terminology grouped by concept. Keep shared project metadata (impacted partner
+teams and tracking issue) in the docmeta block here; sibling documents hold
+only Author, Status, and Last updated. Track reviewers or approvers in a review
+table in rich-text docs rather than in docmeta. Keep internal agent
+pointers (such as ai-spec.org) out of human tabs or behind a separate
+non-exported section. Delete all comment blocks as you write.
+#+end_comment
+
+#+begin_docmeta
+Author: @author
+Impacted partner teams: [Team names, or "None"]
+Status: Draft
+Tracking issue: <issue-id>
+Last updated: YYYY-MM-DD
+#+end_docmeta
+
+* Overview
+
+#+begin_comment
+Summarize what this project does and why it exists in 2-4 plain sentences so a
+cold reader understands the scope before opening sibling docs.
+#+end_comment
+
+* Project documents
+
+#+begin_comment
+List each active document in the hub with a one-line scope summary. Clearly
+mark any non-human working scratchpad (such as design-notes.org) so human
+reviewers know to skip it.
+#+end_comment
+
+- [[file:background.org][Background]]: [how the existing system works today; shared context across sibling docs]
+- [[file:problem-statement.org][Problem statement]]: [problem, non-scope, stakes, and required qualities]
+- [[file:solution-options.org][Solution options]]: [candidate directions and recommended approach]
+- [[file:design.org][Design document]]: [detailed architecture, trade-offs, and rollout plan]
+- [[file:project-plan.org][Project plan]]: [milestones and effort estimates]
+
+* Terminology
+
+#+begin_comment
+Define domain terms and disambiguate overloaded names (such as shared team or
+identifier names). Group related terms into a nested bullet list with bold term
+labels before `:` and one plain, legible sentence per term. Skip downstream
+concepts that are not central to this project.
+#+end_comment
+
+- [Concept group 1]
+  - *[Term A]*: [one plain sentence stating what matters for this doc]
+  - *[Term B]*: [one plain sentence]
+- Disambiguating "[overloaded term]"
+  - *[Meaning 1]*: [one plain sentence]
+  - *[Meaning 2]*: [one plain sentence]

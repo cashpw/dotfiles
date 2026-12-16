@@ -1,50 +1,54 @@
-#+title: [Project name]: Problem statement
-#+author: @author
+#+title: Problem statement
+#+subtitle: [Project name]
 
 #+begin_comment
 Keep this document brief enough to scan in a single sitting. Focus on the
-problem and required outcomes, not technical solutions. Keep and tailor the
-Goal and Scope quote banners below the metadata list in the finished file (use
-Goal or Goals as appropriate, linking any sibling docs that exist and phrasing
-unlinked ones so the wording works before and after linking), treat the comment
-blocks below as starting prompts rather than a checklist, and delete all comment
-blocks as you write.
+problem and required outcomes, not technical solutions. Keep only Author,
+Status, and Last updated in the docmeta block below; shared project metadata
+(impacted partner teams and tracking issue) lives in overview.org, and
+reviewers or approvers belong in a review table in rich-text docs rather than
+in docmeta. Keep and tailor the Goal and Scope quote banners below the docmeta
+block in the finished file (use Goal or Goals as appropriate, linking any
+sibling docs that exist and phrasing unlinked ones so the wording works before
+and after linking), treat the comment blocks below as starting prompts rather
+than a checklist, and delete all comment blocks as you write.
 #+end_comment
 
-- Approvers: @approver-1, @approver-2
-- Impacted partner teams: [Team names, or "None"]
-- Status: =draft= | =review= | =current= | =needs update= | =obsolete=
-- Project hub: [[file:README.org][README.org]] /(omit if standalone; link all active project docs from the hub)/
-- Tracking issue: =<issue-id>= /(link this doc in the root issue description so all project docs are discoverable in one place)/
-- Last updated: YYYY-MM-DD
+#+begin_docmeta
+Author: @author
+Status: Draft
+Last updated: YYYY-MM-DD
+#+end_docmeta
 
 #+begin_quote
 Goal: Agree on the problem framing, stakes, and success criteria for [project
-or area] so we can evaluate solution alternatives against shared requirements.
+or area] so we can evaluate solution options against shared requirements.
 #+end_quote
 
 #+begin_quote
-Scope: This document defines the problem, non-scope, stakes, and measurable
-success criteria only. It intentionally omits candidate solutions,
-architecture, and schedules, which belong in separate Alternatives, Design,
-and Project plan documents.
+Scope: This document states the problem and defines non-scope, stakes, and
+measurable success criteria only. It intentionally omits technical background,
+candidate solutions, detailed architecture, and schedules, which belong in
+separate Background, Solution options, Design, and Project plan documents.
 #+end_quote
 
-* Problem summary
-
-** Problem description
+* Problem statement
 
 #+begin_comment
-Describe what is broken, slow, or missing today without proposing a fix. Link
-to evidence showing how the problem appears in practice (bugs, postmortems,
-dashboards, or user research).
+State what is broken, slow, or missing today in 1-3 concise sentences without
+proposing a fix. Link to evidence showing how the problem appears in practice
+(bugs, postmortems, dashboards, or user research). On standalone 1-2 pagers
+without a separate background.org, replace the link line below with a short
+inline paragraph explaining how the system works today.
 #+end_comment
+
+For how the existing system works today, see [[file:background.org][Background]].
 
 ** Out-of-scope problems
 
 #+begin_comment
 List adjacent problems, workflows, or systems this project will not solve.
-Save rejected technical designs for the Solution alternatives document.
+Save rejected technical designs for the Solution options document.
 #+end_comment
 
 * Significance

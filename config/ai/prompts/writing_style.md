@@ -14,6 +14,10 @@ Directness and active prose:
     "causes a disruption in").
 -   Name what did what (for example: "the generator drops X because Y", not "X
     is dropped").
+-   Put the main clause before a trailing purpose clause instead of fronting an
+    incomplete clause (write "We could replay traces offline to avoid increasing
+    CPU usage on phones" instead of "To avoid increasing CPU usage on phones, we
+    could replay traces offline").
 
 Evidence, candor, and labels:
 
@@ -52,6 +56,10 @@ Evidence, candor, and labels:
     -   Rewrite reframes built on negative contrast ("not just X, it's Y"),
         dramatic one-line closers, wooden "This + [noun]" openers, and textbook
         lecturing on standard infrastructure.
+    -   Omit tallying counts ahead of a list ("answer five questions:", "add
+        three areas of coverage:", "bridges four differences:") unless the count
+        itself carries meaning (for example: a fixed quorum or labeled diagram
+        regions); let the list speak for itself.
     -   Unpack coined or stacked hyphenated modifiers before a noun into plain
         phrases (write "a reader familiar with the repo" instead of "a
         repo-familiar reader").
@@ -60,6 +68,8 @@ Evidence, candor, and labels:
     -   Keep examples distinct from sole causes, preserve meaning when
         simplifying abstract prose, and replace vague quantifiers (for example:
         "plenty of", "many", "various") with concrete counts.
+    -   Expand clipped noun stacks into plain prepositional or verb phrases
+        (write "increasing CPU usage on phones" instead of "phone CPU cost").
 -   Trim dead weight as you write: throat-clearing, nominalizations, redundant
     pairs ("clear and unambiguous"), empty intensifiers ("really very useful"),
     and dead metaphors ("at the end of the day", "boil the ocean"), while

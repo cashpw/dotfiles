@@ -7,11 +7,16 @@ specs (`ai-spec.org`) separate under `writing/for-agents.md`.
 ## Choose the smallest document
 
 -   Start every multi-change project (skip for single-change fixes) with a brief
-    `README.org` hub linking its active sub-docs instead of one monolith:
-    -   Include goal, status, tracking issue, links to active human sub-docs
-        (problem statement, alternatives, design, project plan, retrospective),
-        and a bottom `* For agents` pointer to `ai-spec.org` so human design
-        docs never link `ai-spec.org`.
+    `overview.org` hub linking its active sub-docs instead of one monolith:
+    -   Put shared project metadata (`Author`, `Impacted partner teams`,
+        `Status`, `Tracking issue`, and `Last updated`) in `overview.org`'s
+        `#+begin_docmeta` block; sibling human sub-docs keep only `Author`,
+        `Status`, and `Last updated`, and reviewers or approvers belong in a
+        review table in the rich-text doc rather than in `docmeta`.
+    -   Include links to active human sub-docs in order (background, problem
+        statement, solution options, design, project plan, retrospective), and a
+        bottom `* For agents` pointer to `ai-spec.org` so human design docs
+        never link `ai-spec.org`.
     -   When collaborating in tabbed rich-text docs (outside Org repos), map the
         hub to the opening `Overview` tab and each human sub-doc to a sibling
         tab, keeping `ai-spec.org` in a separate document to preserve the
@@ -23,10 +28,10 @@ specs (`ai-spec.org`) separate under `writing/for-agents.md`.
     sub-problems into linked sub-documents or tabs when one doc grows hard to
     scan.
 -   Keep each template's 1-2 sentence `#+begin_quote` scope banner below the top
-    metadata list so reviewers see what the document decides and what it
-    intentionally defers before reading (link existing sibling docs in place and
-    avoid words like "future" or "follow-up" so the wording stays valid in Org
-    and rich-text docs before and after links are added).
+    `#+begin_docmeta` block so reviewers see what the document decides and what
+    it intentionally defers before reading (link existing sibling docs in place
+    and avoid words like "future" or "follow-up" so the wording stays valid in
+    Org and rich-text docs before and after links are added).
 
 ## Plain roles before code symbols
 
@@ -108,10 +113,11 @@ Make each 1-2 pager self-contained and match one purpose:
 
 Headings, prose, lists, and wording:
 
--   Use unnumbered Org headings (`*`, `**`, `***`) with `#+title:` and
-    `#+author:` keywords at the top (Org export numbers headings automatically),
-    preferring level-1 (`*`) and level-2 (`**`) headings in 1-2 pagers and
-    custom sections:
+-   Use unnumbered Org headings (`*`, `**`, `***`) with `#+title:` (and
+    `#+subtitle: <Project name>` on non-overview sibling docs, with `#+title:`
+    set to the document type) plus a `#+begin_docmeta` block at the top (Org
+    export numbers headings automatically), preferring level-1 (`*`) and level-2
+    (`**`) headings in 1-2 pagers and custom sections:
     -   When a section needs level-4+ (`****`) headings, flatten it, convert
         repeated sub-items into a 2D Org table, or split sub-problems into
         linked 1-pagers.
@@ -242,6 +248,12 @@ the primary store. Serving owns the cache fleet while storage owns the primary.
 -   Good: "Write for a reader familiar with the repo, skip comments that narrate
     the diff, and name tests without underscores."
 
+### Example: main clause first and unpacked noun stacks
+
+-   Bad: "To avoid phone CPU cost, we could replay traces offline."
+-   Good: "We could replay traces offline to avoid increasing CPU usage on
+    phones."
+
 ### Example: defining domain terms before using them
 
 -   Bad: "Switching from eager fan-out to horizoned matching prevents warm-path
@@ -304,6 +316,10 @@ Verification and cleanup:
     a shift in how teams ship. That distinction matters."
 -   Good: "Separating schema validation from rollout checks stops typos from
     blocking deploys."
+-   Bad (count-before-list lead-in): "We'll add lightweight counters to answer
+    five health and map-skew questions:"
+-   Good: "We'll add lightweight counters to answer health and map-skew
+    questions:"
 -   Bad (flag state framed as user identity): "The fallback path hides
     recommendations from disabled users."
 -   Good: "The fallback path hides recommendations when the flag is off."

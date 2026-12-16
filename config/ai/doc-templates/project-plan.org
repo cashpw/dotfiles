@@ -1,5 +1,5 @@
-#+title: [Project name]: Project plan
-#+author: @author
+#+title: Project plan
+#+subtitle: [Project name]
 
 #+begin_comment
 Keep this document concise and high-level. Give managers and stakeholders a
@@ -15,17 +15,19 @@ For cross-team projects spanning separate components, group each team's project
 issue under a shared tracking list or label. Wait until the milestones and
 estimates in this plan are approved before creating and linking child milestone
 issues (leave links as "TBD after approval" during review) to avoid tracker
-churn. Keep and tailor the Goal and Scope quote banners below the metadata list
-in the finished file (use Goal or Goals as appropriate), and delete all comment
-blocks as you write.
+churn. Keep only Author, Status, and Last updated in the docmeta block below;
+shared project metadata lives in overview.org, and reviewers or approvers
+belong in a review table in rich-text docs rather than in docmeta. Keep and
+tailor the Goal and Scope quote banners below the docmeta block in the finished
+file (use Goal or Goals as appropriate), and delete all comment blocks as you
+write.
 #+end_comment
 
-- Approvers: @approver-1, @approver-2
-- Impacted partner teams: [Team names, or "None"]
-- Status: =draft= | =review= | =current= | =needs update= | =obsolete=
-- Project hub: [[file:README.org][README.org]] /(omit if standalone; link all active project docs from the hub)/
-- Tracking issue: =<issue-id>= /(link this doc in the root issue description so all project docs are discoverable in one place; include any cross-team tracking list link)/
-- Last updated: YYYY-MM-DD
+#+begin_docmeta
+Author: @author
+Status: Draft
+Last updated: YYYY-MM-DD
+#+end_docmeta
 
 #+begin_quote
 Goal: Align on milestone slicing, staffing assumptions, P50-P90 schedule
@@ -49,9 +51,9 @@ Summarize what is being built, why it matters, and the project Definition of
 done in a short paragraph, then link to the prior documents.
 #+end_comment
 
-For full background and design details, see the
+For full background and design details, see [[link-to-background][Background]],
 [[link-to-problem-statement][Problem statement]],
-[[link-to-alternatives-doc][Solution alternatives]], and
+[[link-to-solution-options][Solution options]], and
 [[link-to-design-doc][Design document]].
 
 ** Staffing and effective capacity assumptions

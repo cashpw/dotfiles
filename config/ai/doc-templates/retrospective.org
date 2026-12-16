@@ -1,5 +1,5 @@
-#+title: [Project name]: Retrospective
-#+author: @author
+#+title: Retrospective
+#+subtitle: [Project name]
 
 #+begin_comment
 Keep this document concise and self-contained. Like the other documents in this
@@ -7,16 +7,20 @@ series, each doc reflects what was true when it was written. Rather than
 rewriting the Design document or Project plan after the project finishes, use
 this retrospective to record what actually happened: whether we solved the
 original problem, how the code diverged from the design, how our timeline
-estimates held up, and what was left unfinished. Keep and tailor the Goal and
-Scope quote banners below the metadata list in the finished file (use Goal or
-Goals as appropriate), and delete all comment blocks as you write.
+estimates held up, and what was left unfinished. Keep only Author, Status, and
+Last updated in the docmeta block below; shared project metadata lives in
+overview.org, and reviewers belong in a review table in rich-text docs rather
+than in docmeta. Keep and tailor the Goal and Scope quote banners below the
+docmeta block in the finished file (use Goal or Goals as appropriate), and
+delete all comment blocks as you write.
 
 Tip (let an LLM draft this via issue-mining): for long-running projects where
 it is hard to remember what happened months ago, paste the prompt below into an
 agent with issue-tracker access to generate a first draft from your issue tree:
 
-  Read the root Project issue (<issue-id>), along with the linked Problem
-  statement, Solution alternatives, Design document, and Project plan.
+  Read the root Project issue (<issue-id>), along with the linked
+  Background, Problem statement, Solution options, Design document, and Project
+  plan.
   1. Fetch child Milestone issues and their child Task issues in the issue
      tracker (including any linked cross-team tracking list). Prioritize
      Milestone issue summary comments, design-change notes, and rollbacks
@@ -42,12 +46,11 @@ agent with issue-tracker access to generate a first draft from your issue tree:
      production dashboard metrics are not recorded in the issues).
 #+end_comment
 
-- Reviewers: @reviewer-1, @reviewer-2
-- Impacted partner teams: [Team names, or "None"]
-- Status: =draft= | =review= | =current= | =needs update= | =obsolete=
-- Project hub: [[file:README.org][README.org]] /(omit if standalone; link all active project docs from the hub)/
-- Tracking issue: =<issue-id>= /(link this doc in the root issue description so all project docs are discoverable in one place; include any cross-team tracking list link)/
-- Last updated: YYYY-MM-DD
+#+begin_docmeta
+Author: @author
+Status: Draft
+Last updated: YYYY-MM-DD
+#+end_docmeta
 
 #+begin_quote
 Goal: Record what shipped against the original problem and plan for [project],
@@ -71,8 +74,9 @@ Summarize the original problem, what we built to fix it, and the headline
 outcome in a short paragraph, then link to the earlier documents.
 #+end_comment
 
-For earlier context, see the [[link-to-problem-statement][Problem statement]],
-[[link-to-alternatives-doc][Solution alternatives]],
+For earlier context, see [[link-to-background][Background]],
+[[link-to-problem-statement][Problem statement]],
+[[link-to-solution-options][Solution options]],
 [[link-to-design-doc][Design document]], and
 [[link-to-project-plan][Project plan]].
 

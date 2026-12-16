@@ -1,12 +1,12 @@
 ---
 name: cashpw-doc-review
 description: >-
-  Reviews project documents (Problem Statement, Solution Alternatives, Design
-  Document, Project Plan, Retrospective, or AI Working Spec) against templates
-  in ~/.config/ai/doc-templates/, checking raw sources, proportionality, and
-  design touchpoints. Use when critiquing a project doc or AI working spec for
-  clarity, soundness, and stage readiness. Don't use for code reviews or
-  drafting docs from scratch.
+  Reviews project documents (Overview, Background, Problem Statement, Solution
+  Options, Design Document, Project Plan, Retrospective, or AI Working Spec)
+  against templates in ~/.config/ai/doc-templates/, checking raw sources,
+  proportionality, and design touchpoints. Use when critiquing a project doc or
+  AI working spec for clarity, soundness, and stage readiness. Don't use for
+  code reviews or drafting docs from scratch.
 ---
 
 # Project document review
@@ -22,18 +22,19 @@ of inventing filler nits.
 1.  Ask the Human Lead for the path or content of the document to review (skip
     if already provided inline).
 2.  Match the document to its template under `~/.config/ai/doc-templates/`
-    (`problem-statement.org`, `alternatives.org`, `design.org`,
-    `project-plan.org`, `retrospective.org`, or `ai-spec.org`), and read it via
-    `read_file` alongside `~/.config/ai/prompts/writing_style.md` and the
-    matching audience guide under `~/.config/ai/prompts/writing/` from the table
-    below. Then run `lint_prose` with the matching profile to surface
-    deterministic leaks, broken syntax, and advisory style notes upfront:
+    (`overview.org`, `background.org`, `problem-statement.org`,
+    `solution-options.org`, `design.org`, `project-plan.org`,
+    `retrospective.org`, or `ai-spec.org`), and read it via `read_file`
+    alongside `~/.config/ai/prompts/writing_style.md` and the matching audience
+    guide under `~/.config/ai/prompts/writing/` from the table below. Then run
+    `lint_prose` with the matching profile to surface deterministic leaks,
+    broken syntax, and advisory style notes upfront:
 
-    Document type                    | Audience guide     | Profile
-    :------------------------------- | :----------------- | :--------------
-    Design, problem, or alternatives | `docs.md`          | `human-doc`
-    Plan, retro, or leadership doc   | `non-technical.md` | `non-technical`
-    `ai-spec.org`                    | `for-agents.md`    | `agent-spec`
+    Document type                                     | Audience guide     | Profile
+    :------------------------------------------------ | :----------------- | :------
+    Overview, background, problem, options, or design | `docs.md`          | `human-doc`
+    Plan, retro, or leadership doc                    | `non-technical.md` | `non-technical`
+    `ai-spec.org`                                     | `for-agents.md`    | `agent-spec`
 
     ```bash
     # Document file on disk:
@@ -96,7 +97,7 @@ from its text and links alone, evaluating prose and audience altitude against
     repeated caveats, or duplicated tables), walls of bullets with bold labels,
     and audience-fence leaks (human docs must never link `ai-spec.org`, which
     belongs only under a bottom `* For agents` heading in the project hub
-    `README.org`).
+    `overview.org`).
 
 ### 2. Heilmeier soundness, proportionality, and reuse
 
@@ -135,12 +136,16 @@ required sections, status metadata, content rules, and removed `#+begin_comment`
 instruction blocks, plus these adversarial stage gates:
 
 -   Confirm the template's retained `#+begin_quote` scope banner is present
-    below the metadata list (plus the top `Audience:` banner on `ai-spec.org`)
-    and accurately states what the doc covers and defers, flagging content that
-    bleeds past its declared stage (such as solution proposals in a Problem
-    statement, detailed wire schemas in Solution alternatives, milestone
-    schedules in a Design document, or per-change task lists in a Project plan).
--   Confirm multi-change human docs carry a project hub reference (or live as
+    below the `#+begin_docmeta` block (plus the top `Audience:` banner on
+    `ai-spec.org`), that shared metadata lives in `overview.org` while sibling
+    human docs keep only `Author`, `Status`, and `Last updated` (with reviewers
+    or approvers in a review table in the rich-text doc instead of `docmeta`),
+    and that the scope banner accurately states what the doc covers and defers,
+    flagging content that bleeds past its declared stage (such as solution
+    proposals in a Problem statement, detailed wire schemas in Solution options,
+    milestone schedules in a Design document, or per-change task lists in a
+    Project plan).
+-   Confirm multi-change human docs are linked from `overview.org` (and live as
     sibling tabs under a rich-text `Overview` tab with `ai-spec.org` in a
     separate document).
 -   For `design.org`, verify detail subsections flow naturally from high-level

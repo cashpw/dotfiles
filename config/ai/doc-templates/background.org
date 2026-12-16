@@ -1,0 +1,53 @@
+#+title: Background
+#+subtitle: [Project name]
+
+#+begin_comment
+Provide shared technical background on how the existing system works today so
+sibling documents (Problem statement, Solution options, and Design document)
+can link here instead of duplicating explanations. Write this document so it
+can serve as the basis for evergreen technical documentation.
+
+Keep Author, Status, and Last updated in the docmeta block below. Shared
+project metadata (such as impacted partner teams and tracking issue) lives in
+overview.org, and reviewers or approvers belong in a review table in rich-text
+docs rather than in docmeta. Keep and tailor the Goal and Scope quote banners
+below the docmeta block, treat the comment blocks as starting prompts, and
+delete all comment blocks as you write.
+#+end_comment
+
+#+begin_docmeta
+Author: @author
+Status: Draft
+Last updated: YYYY-MM-DD
+#+end_docmeta
+
+#+begin_quote
+Goal: Provide shared technical background on how [system, workflow, or feature]
+works today across sibling project documents.
+#+end_quote
+
+#+begin_quote
+Scope: This document explains the existing system, key components, and
+boundaries relevant to [project or area], serving as the basis for evergreen
+technical documentation. It intentionally omits the project problem, candidate
+solutions, proposed architecture, and schedules, which belong in separate
+Problem statement, Solution options, Design, and Project plan documents.
+#+end_quote
+
+* How it works today
+
+#+begin_comment
+Explain how the relevant system, workflow, or feature works today in plain
+roles (key components, boundaries, and code or data flow) so cold readers share
+context before evaluating problems or proposals. Include a concise diagram only
+when it materially clarifies component or data flow.
+#+end_comment
+
+* Key boundaries and differences
+
+#+begin_comment
+Document recurring quirks, cross-system boundaries, or model mismatches that
+affect multiple sibling documents (for example: server versus client data
+models, caching layers, or fallback boundaries). Delete or rename this heading
+if a single section covers the system cleanly.
+#+end_comment

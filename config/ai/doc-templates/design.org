@@ -1,5 +1,5 @@
-#+title: [Project name]: Design document
-#+author: @author
+#+title: Design document
+#+subtitle: [Project name]
 
 #+begin_comment
 Write this document for cold human engineers and partner tech leads to propose
@@ -11,21 +11,22 @@ hard to scan. Follow ~/.config/ai/prompts/writing/docs.md: lead with plain
 roles before code symbols, make this document self-contained with concise
 context instead of forcing readers through linked chains, and keep citations
 one-way (never link ai-spec.org from this document; put that pointer under a
-bottom "* For agents" heading in the project hub README.org).
+bottom "* For agents" heading in the project hub overview.org).
 
-Keep and tailor the Goal and Scope quote banners below the metadata list in the
-finished file (use Goal or Goals as appropriate), and delete all comment blocks
-and the touchpoint checklist at the bottom before sharing. Leave zero "N/A"
-placeholders.
+Keep only Author, Status, and Last updated in the docmeta block below; shared
+project metadata (impacted partner teams and tracking issue) lives in
+overview.org, and reviewers or approvers belong in a review table in rich-text
+docs rather than in docmeta. Keep and tailor the Goal and Scope quote banners
+below the docmeta block in the finished file (use Goal or Goals as appropriate),
+and delete all comment blocks and the touchpoint checklist at the bottom before
+sharing. Leave zero "N/A" placeholders.
 #+end_comment
 
-- Approvers: @approver-1, @approver-2
-- Impacted partner teams: [Team names, or "None"]
-- Status: =draft= | =review= | =current= | =needs update= | =obsolete=
-- Project hub: [[file:README.org][README.org]] /(omit if standalone; link all active project docs from the hub)/
-- Project plan: [[link-to-project-plan][Project plan]] /(omit on focused features without a separate plan)/
-- Tracking issue: =<issue-id>=
-- Last updated: YYYY-MM-DD
+#+begin_docmeta
+Author: @author
+Status: Draft
+Last updated: YYYY-MM-DD
+#+end_docmeta
 
 #+begin_quote
 Goal: Align on and approve the architecture, trade-offs, and rollout plan for
@@ -54,12 +55,13 @@ without clicking links.
 #+begin_comment
 Explain what is broken, slow, or missing today and why it matters. State what
 qualities a solution must have, and where helpful what qualities we are not
-concerned with. Link to the Problem statement and Solution alternatives when
+concerned with. Link to Background, Problem statement, and Solution options when
 written, and note any requirements added or updated since prior docs.
 #+end_comment
 
-For prior context, see the [[link-to-problem-statement][Problem statement]]
-and [[link-to-alternatives-doc][Solution alternatives]].
+For prior context, see [[link-to-background][Background]],
+[[link-to-problem-statement][Problem statement]], and
+[[link-to-solution-options][Solution options]].
 
 ** Goals
 
@@ -83,14 +85,13 @@ reviewer might assume are in scope, with a brief reason why each is excluded.
 ** Background
 
 #+begin_comment
-Explain how the system works today prior to these changes using plain roles,
-focusing on the components and workflows relevant to this design. Define any
-ambiguous or conflicting domain terms upfront so they are used consistently
-across this doc, your schemas, and your code, and link directly to existing
-directories or docs instead of re-explaining standard infrastructure. Add
-level-3 subsections (***) as appropriate (or link separate documents/tabs when
-background is lengthy), and delete this subsection if Problem summary and
-requirements already gives a cold reader enough context.
+Link to [[file:background.org][Background]] instead of duplicating shared
+system background, and record only design-specific system details not already
+covered there. Delete this subsection if Background and Problem summary and
+requirements already give a cold reader enough context. If the project has no
+separate background.org, briefly explain how the system works today here using
+plain roles, link directly to existing docs, and add level-3 subsections (***)
+only as needed.
 #+end_comment
 
 * Proposal
@@ -159,8 +160,8 @@ Include applicable core architecture subsections in natural high-to-low order:
 #+begin_comment
 Present only realistic alternatives a smart engineer would advocate for
 (including a minimalist or extend-existing option and status quo when
-relevant), or summarize briefly and link to alternatives.org when a Solution
-alternatives document already settled direction.
+relevant), or summarize briefly and link to solution-options.org when a Solution
+options document already settled direction.
 #+end_comment
 
 ** Alternative 1: [Descriptive name]

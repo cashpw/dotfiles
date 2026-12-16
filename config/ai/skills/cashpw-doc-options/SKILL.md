@@ -1,17 +1,17 @@
 ---
-name: cashpw-doc-alternatives
+name: cashpw-doc-options
 description: >-
   Aligns on 1-3 ranked candidate options upfront, then batch-drafts a Solution
-  Alternatives document following ~/.config/ai/doc-templates/alternatives.org
+  Options document following ~/.config/ai/doc-templates/solution-options.org
   with a fresh critic pass against raw sources. Use when comparing candidate
   technical directions before a detailed design. Don't use for detailed design
   docs (cashpw-doc-design), doc reviews (cashpw-doc-review), or prose editing
   (cashpw-edit).
 ---
 
-# Solution alternatives drafting
+# Solution options drafting
 
-Draft a concise Solution alternatives document that aligns stakeholders on a
+Draft a concise Solution options document that aligns stakeholders on a
 high-level technical direction before writing a detailed Design document.
 Explore the codebase first, narrow to 1-3 candidate options in chat, batch-draft
 the full document to `scratch/` in one pass, and run a clean-session source
@@ -19,7 +19,7 @@ check before human review.
 
 ## Template and guides
 
-Read `~/.config/ai/doc-templates/alternatives.org` and
+Read `~/.config/ai/doc-templates/solution-options.org` and
 `~/.config/ai/prompts/writing/docs.md` (plus
 `~/.config/ai/prompts/writing/non-technical.md` when approvers include PMs, EMs,
 or TPMs) via `read_file` before asking questions or drafting.
@@ -28,8 +28,8 @@ or TPMs) via `read_file` before asking questions or drafting.
     section structure, comparison criteria, effort-range rules, and
     deferred-scope boundaries.
 -   Keep and tailor the template's `#+begin_quote` scope banner below the
-    metadata list in the drafted output, follow the `#+begin_comment` ...
-    `#+end_comment` blocks as instructions, and omit all comment blocks.
+    `#+begin_docmeta` block in the drafted output, follow the `#+begin_comment`
+    ... `#+end_comment` blocks as instructions, and omit all comment blocks.
 
 ## Research, spikes, and collaboration
 
@@ -54,17 +54,17 @@ or TPMs) via `read_file` before asking questions or drafting.
     capability or quota limit instead of guessing.
 -   Write to or modify the target Org file only after explicit Human Lead
     approval, and remind the Human Lead to link the document from the project
-    hub (`README.org` or rich-text `Overview` tab) and root tracking issue.
+    hub (`overview.org` or rich-text `Overview` tab) and root tracking issue.
 
 ## Execution steps
 
-1.  Read `~/.config/ai/doc-templates/alternatives.org` and
+1.  Read `~/.config/ai/doc-templates/solution-options.org` and
     `~/.config/ai/prompts/writing/docs.md` (plus
     `~/.config/ai/prompts/writing/non-technical.md` for leadership approvers)
     via `read_file` without modifying target files.
 2.  Ask only for missing initial context (skip items already provided inline):
-    -   Paths or links to the project hub (`README.org` or `Overview` tab) and
-        Problem statement.
+    -   Paths or links to the project hub (`overview.org` or rich-text
+        `Overview` tab), Background (if present), and Problem statement.
     -   Target output path and root tracking issue.
     -   Candidate approaches in mind and specific research questions.
 3.  Dispatch parallel `Reader` subagents (`TypeName: "self"`,

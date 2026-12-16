@@ -1,5 +1,5 @@
-#+title: [Project name]: Solution alternatives
-#+author: @author
+#+title: Solution options
+#+subtitle: [Project name]
 
 #+begin_comment
 Keep this document concise and scannable in one sitting. Use it to align
@@ -8,18 +8,20 @@ Design document. Because readers rarely click through a chain of prior
 documents, make this document self-contained: briefly summarize the problem
 upfront, highlight any requirements that changed since the Problem statement,
 and compare high-level system boundaries rather than low-level code schemas.
-Keep and tailor the Goal and Scope quote banners below the metadata list in the
-finished file (use Goal or Goals as appropriate, linking existing sibling docs
-in place and phrasing unlinked ones so the wording works before and after
-linking), and delete all comment blocks as you write.
+Keep only Author, Status, and Last updated in the docmeta block below; shared
+project metadata lives in overview.org, and reviewers or approvers belong in a
+review table in rich-text docs rather than in docmeta. Keep and tailor the Goal
+and Scope quote banners below the docmeta block in the finished file (use Goal
+or Goals as appropriate, linking existing sibling docs in place and phrasing
+unlinked ones so the wording works before and after linking), and delete all
+comment blocks as you write.
 #+end_comment
 
-- Approvers: @approver-1, @approver-2
-- Impacted partner teams: [Team names, or "None"]
-- Status: =draft= | =review= | =current= | =needs update= | =obsolete=
-- Project hub: [[file:README.org][README.org]] /(omit if standalone; link all active project docs from the hub)/
-- Tracking issue: =<issue-id>= /(link this doc in the root issue description so all project docs are discoverable in one place)/
-- Last updated: YYYY-MM-DD
+#+begin_docmeta
+Author: @author
+Status: Draft
+Last updated: YYYY-MM-DD
+#+end_docmeta
 
 #+begin_quote
 Goal: Agree on a high-level direction for [project or area] and unblock the
@@ -42,8 +44,8 @@ Summarize what is broken, slow, or missing today, why it matters, and the
 required outcome in a short paragraph, then link to the Problem statement.
 #+end_comment
 
-For full background and problem details, see the
-[[link-to-problem-statement][Problem statement]].
+For full background and problem details, see [[link-to-background][Background]]
+and [[link-to-problem-statement][Problem statement]].
 
 ** Solution requirements and updates
 

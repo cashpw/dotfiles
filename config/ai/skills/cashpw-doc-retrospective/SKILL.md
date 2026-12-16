@@ -27,8 +27,8 @@ questions or drafting.
     section structure, issue-mining guardrails (including milestone window
     reconstruction and actual-effort accounting), and open-issue cleanup rules.
 -   Keep and tailor the template's `#+begin_quote` scope banner below the
-    metadata list in the drafted output, and omit all `#+begin_comment` ...
-    `#+end_comment` instruction blocks.
+    `#+begin_docmeta` block in the drafted output, and omit all
+    `#+begin_comment` ... `#+end_comment` instruction blocks.
 
 ## Research and collaboration
 
@@ -50,7 +50,7 @@ questions or drafting.
     scope cuts with `[NEEDS HUMAN INPUT: ...]` instead of guessing.
 -   Write to the target Org file or update tracker issues only after explicit
     Human Lead approval, and remind the Human Lead to link the Retrospective
-    from the project hub (`README.org` or rich-text `Overview` tab) and root
+    from the project hub (`overview.org` or rich-text `Overview` tab) and root
     tracking issue.
 
 ## Execution steps
@@ -61,8 +61,8 @@ questions or drafting.
     modifying target files.
 2.  Ask only for missing initial inputs (skip items already provided inline):
     -   Root project issue and any optional tracking list.
-    -   Paths or links to the project hub (`README.org` or `Overview` tab) and
-        prior project documents.
+    -   Paths or links to the project hub (`overview.org` or rich-text
+        `Overview` tab) and prior project documents.
     -   Target output file path and headline production outcomes or lessons to
         highlight.
 3.  Dispatch parallel `Reader` subagents (`TypeName: "self"`,

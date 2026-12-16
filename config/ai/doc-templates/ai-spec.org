@@ -1,11 +1,12 @@
-#+title: [Project name]: AI working spec
+#+title: AI working spec
+#+subtitle: [Project name]
 
 #+begin_quote
 Audience: internal AI working spec for =cashpw-lead=, task breakdown, and
 autonomous implementers. Never link this file from human design docs, change
 descriptions, status updates, team chat, or issue-tracker text above
 =<details>= (the sole allowed inbound reference is a bottom =* For agents=
-link in the project hub =README.org=).
+link in the project hub =overview.org=).
 #+end_quote
 
 #+begin_comment
@@ -18,7 +19,7 @@ Audience quote banner above and the Scope quote banner below the metadata list
 in the finished file, and delete these comment blocks as you write.
 #+end_comment
 
-- Project hub: [[file:README.org][README.org]] /(omit if standalone)/
+- Project hub: [[file:overview.org][overview.org]] /(omit if standalone)/
 - Tracking issue: =<issue-id>=
 - Human design doc: [[url][Design doc title]] /(one-way link: this spec may cite human docs; human docs never link here)/
 - Status: =draft= | =review= | =current= | =needs update= | =obsolete=
@@ -49,7 +50,7 @@ so autonomous waves do not gold-plate.
 
 #+begin_comment
 Lock upstream architectural choices inherited from the Design document or
-Solution alternatives so downstream task runners do not reopen settled
+Solution options so downstream task runners do not reopen settled
 questions or re-introduce rejected approaches.
 #+end_comment
 

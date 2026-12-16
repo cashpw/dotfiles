@@ -129,7 +129,7 @@ End with a triage routing table classifying each top finding into one bucket:
 -   `Quick Kill`: low blast radius, clear 1-commit fix (issue tracker or direct
     patch).
 -   `Redesign`: a boundary shift, a collapsed layer, or a data-model change
-    (`cashpw-doc-problem` or `cashpw-doc-alternatives`).
+    (`cashpw-doc-problem` or `cashpw-doc-options`).
 -   `Quarantine`: high blast radius, low churn (document the invariant and skip
     refactoring).
 

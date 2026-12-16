@@ -27,10 +27,10 @@ or drafting.
     section structure, milestone sizing, P50-P90 estimation rules, closeout
     scope, and de-scoping levers.
 -   Keep and tailor the template's `#+begin_quote` scope banner below the
-    metadata list in the drafted output, apply the estimation rules in the
-    template's `#+begin_comment` ... `#+end_comment` blocks (including waiting
-    until plan approval before creating child milestone issues), and omit all
-    comment blocks.
+    `#+begin_docmeta` block in the drafted output, apply the estimation rules in
+    the template's `#+begin_comment` ... `#+end_comment` blocks (including
+    waiting until plan approval before creating child milestone issues), and
+    omit all comment blocks.
 
 ## Research and collaboration
 
@@ -51,7 +51,7 @@ or drafting.
     PTO or freeze windows, and partner dates instead of guessing.
 -   Write to the target Org file or create milestone or task tickets only after
     explicit Human Lead approval, and remind the Human Lead to link the plan
-    from the project hub (`README.org` or rich-text `Overview` tab) and root
+    from the project hub (`overview.org` or rich-text `Overview` tab) and root
     tracking issue.
 
 ## Execution steps
@@ -61,8 +61,9 @@ or drafting.
     `~/.config/ai/prompts/writing/docs.md` via `read_file` without modifying
     target files.
 2.  Ask only for missing initial context (skip items already provided inline):
-    -   Paths or links to the project hub (`README.org` or `Overview` tab),
-        Design document, and Problem statement.
+    -   Paths or links to the project hub (`overview.org` or rich-text
+        `Overview` tab), Background (if present), Problem statement, and Design
+        document.
     -   Target output path and root tracking issue.
     -   Assigned SWE headcount, effective allocation, and known calendar
         blackouts or freezes.

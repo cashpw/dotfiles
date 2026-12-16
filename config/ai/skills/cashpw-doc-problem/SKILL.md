@@ -6,7 +6,7 @@ description: >-
   ~/.config/ai/doc-templates/problem-statement.org with a clean-session source
   check. Use when framing a problem and measurable success criteria before
   proposing solutions. Don't use for architectural options
-  (cashpw-doc-alternatives), doc reviews (cashpw-doc-review), or prose editing
+  (cashpw-doc-options), doc reviews (cashpw-doc-review), or prose editing
   (cashpw-edit).
 ---
 
@@ -27,8 +27,8 @@ or drafting.
     section structure, and content rules (including baseline measurement checks
     and keeping technical solutions out).
 -   Keep and tailor the template's `#+begin_quote` scope banner below the
-    metadata list in the drafted output, follow the `#+begin_comment` ...
-    `#+end_comment` blocks as starting prompts, and omit all comment blocks.
+    `#+begin_docmeta` block in the drafted output, follow the `#+begin_comment`
+    ... `#+end_comment` blocks as starting prompts, and omit all comment blocks.
 
 ## Research and collaboration
 
@@ -47,7 +47,7 @@ or drafting.
     quota, or SLO target instead of guessing.
 -   Write to or modify the target Org file only after explicit Human Lead
     approval, and remind the Human Lead to link the document from the project
-    hub (`README.org` or rich-text `Overview` tab) and root tracking issue.
+    hub (`overview.org` or rich-text `Overview` tab) and root tracking issue.
 
 ## Execution steps
 
@@ -56,8 +56,9 @@ or drafting.
     target files.
 2.  Ask only for missing initial context (skip items already provided inline):
     -   The problem area.
-    -   Project hub path (`README.org` or `Overview` tab), target output path,
-        and root tracking issue.
+    -   Project hub path (`overview.org` or rich-text `Overview` tab), sibling
+        `background.org` if present, target output path, and root tracking
+        issue.
     -   Specific questions to guide research.
 3.  Dispatch parallel `Reader` subagents (`TypeName: "self"`,
     `Model: "inherit"`) to gather raw-source evidence across the codebase, issue
