@@ -210,7 +210,8 @@
     },
     "review": {
       "backtick_density": {
-        "enabled": false
+        "enabled": false,
+        "error_fix_hint": "Describe roles in plain English and drop extra names instead of moving them to a table, footnote, or <details> block."
       },
       "bold_colon_wall": {
         "enabled": true,
@@ -468,10 +469,10 @@
       ]
     },
     {
-      "rule": "prefer-nit-prefix",
-      "pattern": "^[ \\t]*minor:",
-      "message": "Prefer 'nit:' over 'minor:' for optional review feedback.",
-      "fix": "Replace 'minor:' with 'nit:' or state the suggestion directly.",
+      "rule": "banned-severity-prefix",
+      "pattern": "^[ \\t]*(?:\\*\\*(?:nit|minor):\\*\\*|\\*\\*(?:nit|minor)\\*\\*:|\\*(?:nit|minor):\\*|\\*(?:nit|minor)\\*:|__(?:nit|minor):__|__(?:nit|minor)__:|(?:nit|minor):)",
+      "message": "Drop 'nit:' and 'minor:' severity prefixes in review comments.",
+      "fix": "State optional feedback directly as a question or plain advisory suggestion.",
       "severity": "warning",
       "non_overridable": false,
       "scope": "prose",

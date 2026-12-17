@@ -1,6 +1,6 @@
 Done.
 
-Nit: rename `retry_cap` to `max_retries` so the flag name matches the struct field.
+Consider renaming `retry_cap` to `max_retries` so the flag name matches the struct field.
 
 Wait until the queue drains before closing the socket, otherwise the final batch
 drops silently.

@@ -410,6 +410,7 @@ class BacktickDensityConfig:
   warn_per_100w: float = 1.0
   error_per_100w: float = 2.0
   max_per_sentence: int = 3
+  error_fix_hint: str | None = None
 
 
 @dataclasses.dataclass(frozen=True, slots=True)

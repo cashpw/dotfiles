@@ -27,6 +27,7 @@ class MarkdownMaskingTest(unittest.TestCase):
     cases = (
         ('empty', ''),
         ('frontmatter_and_bom', '\ufeff---\ntitle: x\n---\n\nBody.\n'),
+        ('toml_frontmatter_and_bom', '\ufeff+++\npath = "a"\n+++\n\nBody.\n'),
         (
             'nested_fences_and_comments',
             '````md\n<!-- keep -->\n````\n<!-- note --> hi\n',
@@ -55,6 +56,30 @@ class MarkdownMaskingTest(unittest.TestCase):
         self.assertEqual(
             [len(line) for line in doc.prose_lines],
             [len(line) for line in doc.source_lines],
+        )
+
+  def test_toml_frontmatter_masked_and_diff_headers_untouched(self):
+    valid = '+++\npath = "src/a.py"\nstart_line = 10\n+++\n\nBody text.\n'
+    doc = lint_prose.mask_markdown(valid)
+    for idx in range(4):
+      self.assertTrue(doc.zones[idx] & models.LineZone.FRONTMATTER)
+      self.assertEqual(
+          doc.uncommented_lines[idx], ' ' * len(doc.source_lines[idx])
+      )
+    self.assertFalse(doc.zones[5] & models.LineZone.FRONTMATTER)
+    self.assertEqual(doc.uncommented_lines[5], 'Body text.')
+
+    untouched_cases = (
+        ('diff_header', '+++ b/cache.py\n@@ -1 +1 @@\n+++\nBody.\n'),
+        ('unclosed', '+++\npath = "a.py"\nBody.\n'),
+        ('mismatched_yaml_close', '+++\npath = "a.py"\n---\nBody.\n'),
+        ('trailing_tokens_on_close', '+++\npath = "a.py"\n+++ extra\nBody.\n'),
+    )
+    for name, text in untouched_cases:
+      with self.subTest(case=name):
+        untouched = lint_prose.mask_markdown(text)
+        self.assertFalse(
+            any(zone & models.LineZone.FRONTMATTER for zone in untouched.zones)
         )
 
   def test_five_backtick_fence_wraps_four_backtick_block(self):

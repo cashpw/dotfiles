@@ -379,6 +379,16 @@ class ConfigParsingTest(unittest.TestCase):
           },
       )
 
+    with self.assertRaisesRegex(ValueError, 'Invalid string'):
+      config.parse_config(
+          base,
+          {
+              'profiles': {
+                  'review': {'backtick_density': {'error_fix_hint': 123}}
+              }
+          },
+      )
+
   def test_footnote_mode_enum_parsing_and_conflict_rejection(self):
     base = test_support.load_base_data()
     compiled = test_support.base_config()
@@ -603,6 +613,26 @@ class ProfileAndOverlayRegistrationTest(unittest.TestCase):
     self.assertEqual(
         compiled.profiles['notes'].vale_disabled_rules, ('cashpw.Headings',)
     )
+    self.assertIsNone(
+        compiled.profiles['human-doc'].backtick_density.error_fix_hint
+    )
+    self.assertEqual(
+        compiled.profiles['review'].backtick_density.error_fix_hint,
+        'Describe roles in plain English and drop extra names instead of '
+        'moving them to a table, footnote, or <details> block.',
+    )
+
+  def test_blank_error_fix_hint_normalizes_to_none(self):
+    for blank in ('', '   \t\n'):
+      with self.subTest(blank=blank):
+        cfg = test_support.compile_test_config({
+            'profiles': {
+                'review': {'backtick_density': {'error_fix_hint': blank}}
+            }
+        })
+        self.assertIsNone(
+            cfg.profiles['review'].backtick_density.error_fix_hint
+        )
 
   def test_exclude_profiles_applies_to_overlay_profiles_and_honors_overrides(
       self,

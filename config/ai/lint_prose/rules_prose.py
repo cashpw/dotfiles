@@ -340,8 +340,12 @@ def check_backtick_density(
       if is_error:
         limit = f'max {cfg.error_per_100w:.1f}'
         fix = (
-            'Refer to concepts by plain role names and move symbol lists to a '
-            'table, footnote, or appendix.'
+            cfg.error_fix_hint
+            if cfg.error_fix_hint is not None
+            else (
+                'Refer to concepts by plain role names and move symbol lists '
+                'to a table, footnote, or appendix.'
+            )
         )
       else:
         limit = f'warn >{cfg.warn_per_100w:.1f}'

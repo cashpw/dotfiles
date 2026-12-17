@@ -248,7 +248,7 @@ def _mask_frontmatter_and_fences(
     source_lines: Sequence[str],
     initial_zones: Sequence[models.LineZone] | None = None,
 ) -> tuple[list[str], list[models.LineZone]]:
-  """Masks YAML frontmatter and fenced code blocks while preserving lengths."""
+  """Masks YAML/TOML frontmatter and fenced code blocks, keeping lengths."""
   line_count = len(source_lines)
   zones = (
       list(initial_zones)
@@ -261,19 +261,22 @@ def _mask_frontmatter_and_fences(
   ]
   premasked = models.CODE_OR_FRONTMATTER | models.LineZone.QUOTE
 
-  if (
-      line_count
-      and not (zones[0] & premasked)
-      and source_lines[0].lstrip('\ufeff').strip() == '---'
-  ):
-    for end_index in range(1, line_count):
-      if zones[end_index] & premasked:
-        break
-      if source_lines[end_index].strip() in ('---', '...'):
-        for line_index in range(end_index + 1):
-          zones[line_index] |= models.LineZone.FRONTMATTER
-          uncommented[line_index] = ' ' * len(source_lines[line_index])
-        break
+  if line_count and not (zones[0] & premasked):
+    first_line = source_lines[0].lstrip('\ufeff').strip()
+    close_delims: tuple[str, ...] = ()
+    if first_line == '---':
+      close_delims = ('---', '...')
+    elif first_line == '+++':
+      close_delims = ('+++',)
+    if close_delims:
+      for end_index in range(1, line_count):
+        if zones[end_index] & premasked:
+          break
+        if source_lines[end_index].strip() in close_delims:
+          for line_index in range(end_index + 1):
+            zones[line_index] |= models.LineZone.FRONTMATTER
+            uncommented[line_index] = ' ' * len(source_lines[line_index])
+          break
 
   fence_char = ''
   fence_len = 0
@@ -306,7 +309,8 @@ def mask_block_structures(
       `source.source_lines`, or None to start every line at `LineZone.NONE`.
       Lines pre-marked with `CODE_OR_FRONTMATTER` are pre-blanked in
       `uncommented_lines`; lines pre-marked with `CODE_OR_FRONTMATTER` or
-      `LineZone.QUOTE` skip YAML frontmatter, fence, and HTML comment scanning.
+      `LineZone.QUOTE` skip YAML/TOML frontmatter, fence, and HTML comment
+      scanning.
 
   Returns:
     Stage 2 `BlockMaskedDocument` with length-preserving `uncommented_lines`,

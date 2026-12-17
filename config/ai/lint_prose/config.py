@@ -569,6 +569,17 @@ def _get_bool(data: models.JsonObject, key: str, default: bool) -> bool:
   return raw
 
 
+def _get_optional_str(data: models.JsonObject, key: str) -> str | None:
+  raw = data.get(key)
+  if raw is None:
+    return None
+  if not isinstance(raw, str):
+    raise ValueError(
+        f'Invalid string value for {key!r}: {raw!r}; expected a string or null.'
+    )
+  return raw.strip() or None
+
+
 def _parse_scope(
     data: models.JsonObject, default: models.PatternScope
 ) -> models.PatternScope:
@@ -789,6 +800,7 @@ def _parse_profile_config(
           warn_per_100w=_get_float(density, 'warn_per_100w', 1.0),
           error_per_100w=_get_float(density, 'error_per_100w', 2.0),
           max_per_sentence=_get_int(density, 'max_per_sentence', 3),
+          error_fix_hint=_get_optional_str(density, 'error_fix_hint'),
       ),
       bold_colon_wall=models.BoldColonWallConfig(
           enabled=_get_bool(wall, 'enabled', False),

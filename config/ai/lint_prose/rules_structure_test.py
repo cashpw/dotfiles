@@ -40,6 +40,33 @@ class BacktickDensityTest(unittest.TestCase):
     ]
     self.assertEqual(len(errors), 1)
     self.assertFalse(result.ok)
+    self.assertIn('table, footnote, or appendix', errors[0].fix)
+
+  def test_density_error_uses_custom_error_fix_hint(self):
+    words = ' '.join(['word'] * 120)
+    hint = 'Drop extra names instead of listing them.'
+    cfg = test_support.compile_test_config({
+        'profiles': {
+            'review': {
+                'backtick_density': {
+                    'enabled': True,
+                    'error_fix_hint': hint,
+                }
+            }
+        }
+    })
+    result = test_support.lint_structural(
+        f'{words} `one`, `two`, and `three`.\n',
+        profile='review',
+        config=cfg,
+    )
+    errors = [
+        finding
+        for finding in _by_rule(result, 'backtick-density')
+        if finding.severity == 'error'
+    ]
+    self.assertEqual(len(errors), 1)
+    self.assertEqual(errors[0].fix, hint)
 
   def test_short_snippet_flags_crowded_sentence(self):
     result = test_support.lint_structural(

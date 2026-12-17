@@ -363,7 +363,7 @@ class SurfaceProfileRulesTest(unittest.TestCase):
     )
     self.assertNotIn('banned-heading', _rules(res_fenced))
 
-  def test_review_prefix_prefer_nit_over_minor_and_bare_done_clean(self):
+  def test_review_prefix_bans_nit_and_minor_and_bare_done_clean(self):
     res_done = test_support.lint_structural(
         'Done.\n', filename='sample.md', profile='review', strict=True
     )
@@ -372,36 +372,37 @@ class SurfaceProfileRulesTest(unittest.TestCase):
     )
     self.assertEqual(res_done.findings, ())
 
-    res_nit = test_support.lint_structural(
-        'nit: rename `foo` to `bar` for clarity.\n',
+    for prefix in ('nit:', 'minor:', 'NIT:', '**nit:**', '*minor:*'):
+      text = f'{prefix} rename `foo` to `bar` for clarity.\n'
+      with self.subTest(prefix=prefix, strict=False):
+        res = test_support.lint_structural(
+            text, filename='sample.md', profile='review'
+        )
+        self.assertTrue(res.ok)
+        self.assertEqual(_rules(res), ['banned-severity-prefix'])
+        self.assertEqual(res.findings[0].severity, 'warning')
+      with self.subTest(prefix=prefix, strict=True):
+        res_strict = test_support.lint_structural(
+            text, filename='sample.md', profile='review', strict=True
+        )
+        self.assertFalse(res_strict.ok)
+        self.assertEqual(_rules(res_strict), ['banned-severity-prefix'])
+        self.assertEqual(res_strict.findings[0].severity, 'warning')
+
+    for prefix in ('nit:', 'minor:'):
+      with self.subTest(prefix=prefix, profile='notes'):
+        res_other = test_support.lint_structural(
+            f'{prefix} note to self.\n', filename='sample.md', profile='notes'
+        )
+        self.assertNotIn('banned-severity-prefix', _rules(res_other))
+
+    res_boundary = test_support.lint_structural(
+        'init: sets the default state.\n',
         filename='sample.md',
         profile='review',
         strict=True,
     )
-    self.assertTrue(
-        res_nit.ok, msg=test_support.format_findings(res_nit.findings)
-    )
-    self.assertEqual(res_nit.findings, ())
-
-    minor_text = 'minor: rename `foo` to `bar` for clarity.\n'
-    res_minor_non_strict = test_support.lint_structural(
-        minor_text, filename='sample.md', profile='review'
-    )
-    self.assertTrue(res_minor_non_strict.ok)
-    self.assertEqual(_rules(res_minor_non_strict), ['prefer-nit-prefix'])
-    self.assertEqual(res_minor_non_strict.findings[0].severity, 'warning')
-
-    res_minor = test_support.lint_structural(
-        minor_text, filename='sample.md', profile='review', strict=True
-    )
-    self.assertFalse(res_minor.ok)
-    self.assertEqual(_rules(res_minor), ['prefer-nit-prefix'])
-    self.assertEqual(res_minor.findings[0].severity, 'warning')
-
-    res_other = test_support.lint_structural(
-        'minor: note to self.\n', filename='sample.md', profile='notes'
-    )
-    self.assertNotIn('prefer-nit-prefix', _rules(res_other))
+    self.assertNotIn('banned-severity-prefix', _rules(res_boundary))
 
   def test_backticked_prose_profile_scoping(self):
     snippet = 'Returned `HTTP 503` at `P99` for `12%` of traffic.\n'
