@@ -25,7 +25,7 @@
   (asana-schedule-pattern 'schedule-due)
   :config
   (setq
-   asana-token (secret-get "asana" nil (cashpw/machine-p 'personal-phone)))
+   asana-token (secret-get "asana" nil (cashpw/allow-missing-secret-p)))
    (when (cashpw/machine-p 'personal)
      (add-hook 'cashpw/run-once-a-day-hooks #'asana-org-sync-tasks))
 

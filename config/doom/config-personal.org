@@ -76,6 +76,13 @@ Allow search and replace actions to affect hidden text.
       (declare (indent 1) (debug t))
       (if (eval condition) `(progn ,@body) nil))))
 
+;; Avoid Flyspell startup errors when `hunspell' is unavailable (e.g. blocked or not installed on macOS).
+(unless (executable-find "hunspell")
+  (advice-add 'flyspell-mode :before-while
+              (lambda (&rest _) (executable-find (or ispell-program-name "hunspell"))))
+  (advice-add 'flyspell-prog-mode :before-while
+              (lambda (&rest _) (executable-find (or ispell-program-name "hunspell")))))
+
 ;; Prevent Emacs from trying to natively-compile transient in the background,
 ;; which is often the source of the recurring breakage.
 (after! comp
@@ -89,6 +96,8 @@ Activate some packages early to prevent errors.
 (use-package! s
   :demand t)
 (use-package! dash
+  :demand t)
+(use-package! f
   :demand t)
 ;; Fix error: "File mode specification error: (error Problem in magic-mode-alist with element ess-SAS-listing-mode-p)".
 ;; (use-package! ess-site)
@@ -251,6 +260,11 @@ A custom package used to securely fetch secrets from the local filesystem.
  secret
  :custom
  (secret-dir (format "%s/.config/secrets" cashpw/path--home-dir)))
+
+(defun cashpw/allow-missing-secret-p ()
+  "Return non-nil when optional personal secrets may be absent on this host."
+  (or (cashpw/machine-p 'personal-phone)
+      (eq system-type 'darwin)))
 #+end_src
 
 ** Helper functions
@@ -531,6 +545,7 @@ Built-in =midnight-mode= only fires while Emacs is running across midnight and d
 #+begin_src emacs-lisp :tangle config-personal.el :results none
 (after!
   persist
+  (make-directory (expand-file-name "cashpw" persist--directory-location) t)
   (defvar cashpw/run-once-a-day-hooks '()
     "Functions to be run once a day.")
   (defvar cashpw/run-once-a-day-timer nil
@@ -1023,7 +1038,11 @@ Doom Emacs provides =alert=.
 #+begin_src emacs-lisp :tangle config-personal.el :results none
 (setq
  alert-fade-time 60
- alert-default-style 'libnotify)
+ alert-default-style (if (eq system-type 'darwin)
+                         (if (fboundp 'do-applescript)
+                             'osx-notifier
+                           'message)
+                       'libnotify))
 #+end_src
 
 **** =org-wild-notifier=
@@ -1394,7 +1413,7 @@ Automates passive home climate management via =lisp/cashpw-weather.el=: each mor
   :load-path (lambda () (expand-file-name "lisp" doom-user-dir))
   :demand t
   :custom
-  (cashpw-weather-google-api-key (secret-get "google-weather" nil (cashpw/machine-p 'personal-phone)))
+  (cashpw-weather-google-api-key (secret-get "google-weather" nil (cashpw/allow-missing-secret-p)))
   (cashpw-weather-todos-file cashpw/path--personal-todos)
   (cashpw-weather-latitude cashpw/location-latitude)
   (cashpw-weather-longitude cashpw/location-longitude)
@@ -1598,7 +1617,9 @@ If you or Emacs can't find your font, use 'M-x describe-font' to look them up, `
 #+begin_src emacs-lisp :tangle config-personal.el :results none
 (setq
  doom-font (font-spec
-            :family "Fira Code"
+            :family (if (eq system-type 'darwin)
+                        "FiraCode Nerd Font"
+                      "Fira Code")
             :size 14))
 #+end_src
 

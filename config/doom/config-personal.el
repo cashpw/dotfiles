@@ -18,6 +18,13 @@
       (declare (indent 1) (debug t))
       (if (eval condition) `(progn ,@body) nil))))
 
+;; Avoid Flyspell startup errors when `hunspell' is unavailable (e.g. blocked or not installed on macOS).
+(unless (executable-find "hunspell")
+  (advice-add 'flyspell-mode :before-while
+              (lambda (&rest _) (executable-find (or ispell-program-name "hunspell"))))
+  (advice-add 'flyspell-prog-mode :before-while
+              (lambda (&rest _) (executable-find (or ispell-program-name "hunspell")))))
+
 ;; Prevent Emacs from trying to natively-compile transient in the background,
 ;; which is often the source of the recurring breakage.
 (after! comp
@@ -27,6 +34,8 @@
 (use-package! s
   :demand t)
 (use-package! dash
+  :demand t)
+(use-package! f
   :demand t)
 ;; Fix error: "File mode specification error: (error Problem in magic-mode-alist with element ess-SAS-listing-mode-p)".
 ;; (use-package! ess-site)
@@ -118,6 +127,11 @@
  secret
  :custom
  (secret-dir (format "%s/.config/secrets" cashpw/path--home-dir)))
+
+(defun cashpw/allow-missing-secret-p ()
+  "Return non-nil when optional personal secrets may be absent on this host."
+  (or (cashpw/machine-p 'personal-phone)
+      (eq system-type 'darwin)))
 
 (defun cashpw/async-shell-command-to-string (command callback)
   "Execute COMMAND asynchronously and call CALLBACK with the output string.
@@ -326,6 +340,7 @@ Reference: https://emacs.stackexchange.com/a/24658/37010"
 
 (after!
   persist
+  (make-directory (expand-file-name "cashpw" persist--directory-location) t)
   (defvar cashpw/run-once-a-day-hooks '()
     "Functions to be run once a day.")
   (defvar cashpw/run-once-a-day-timer nil
@@ -475,7 +490,11 @@ For example, if N is 4, return \"four\"."
 
 (setq
  alert-fade-time 60
- alert-default-style 'libnotify)
+ alert-default-style (if (eq system-type 'darwin)
+                         (if (fboundp 'do-applescript)
+                             'osx-notifier
+                           'message)
+                       'libnotify))
 
 (unless (cashpw/machine-p 'personal-phone)
   (use-package! org-wild-notifier
@@ -793,7 +812,7 @@ For example, if N is 4, return \"four\"."
   :load-path (lambda () (expand-file-name "lisp" doom-user-dir))
   :demand t
   :custom
-  (cashpw-weather-google-api-key (secret-get "google-weather" nil (cashpw/machine-p 'personal-phone)))
+  (cashpw-weather-google-api-key (secret-get "google-weather" nil (cashpw/allow-missing-secret-p)))
   (cashpw-weather-todos-file cashpw/path--personal-todos)
   (cashpw-weather-latitude cashpw/location-latitude)
   (cashpw-weather-longitude cashpw/location-longitude)
@@ -983,8 +1002,14 @@ The next occurrance may be in the current year. Use FORCE-NEXT-YEAR to get next 
  '+popup-close-on-escape-h
  :override #'ignore)
 
+(defun cashpw/ensure-org10-features-before-load-hook ()
+  "Load Org 10 sub-features needed by Doom `org-load-hook' handlers."
+  (require 'org-latex-preview nil t)
+  (require 'org-open-file nil t))
+
 (with-eval-after-load 'org-compat
-  (require 'org-latex-preview nil t))
+  (cashpw/ensure-org10-features-before-load-hook))
+(add-hook 'org-load-hook #'cashpw/ensure-org10-features-before-load-hook -100)
 
 (defun +workspaces-switch-to-project-h (&optional dir)
   "Create a workspace dedicated to a new project, switching to it if it already exists.
@@ -1041,7 +1066,9 @@ This should be hooked to `projectile-after-switch-project-hook'."
 
 (setq
  doom-font (font-spec
-            :family "Fira Code"
+            :family (if (eq system-type 'darwin)
+                        "FiraCode Nerd Font"
+                      "Fira Code")
             :size 14))
 
 (setq
@@ -1487,7 +1514,7 @@ current buffer.  With prefix argument LOCAL-P, sets both buffer-locally."
    (lambda ()
      (secret-get
       cashpw/gptel-gemini-secret-name
-      nil (cashpw/machine-p 'personal-phone)))
+      nil (cashpw/allow-missing-secret-p)))
    :stream t)
   gptel-model cashpw/llm-model-small
   gptel-tools '())
@@ -1678,7 +1705,7 @@ Executes `gptel-context-remove' on the selection."
   (asana-schedule-pattern 'schedule-due)
   :config
   (setq
-   asana-token (secret-get "asana" nil (cashpw/machine-p 'personal-phone)))
+   asana-token (secret-get "asana" nil (cashpw/allow-missing-secret-p)))
    (when (cashpw/machine-p 'personal)
      (add-hook 'cashpw/run-once-a-day-hooks #'asana-org-sync-tasks))
 
@@ -1947,8 +1974,7 @@ Reference: https://lists.gnu.org/archive/html/emacs-devel/2018-02/msg00439.html"
   (cashpw/feh-gallery (cashpw/org-get-link-image-paths-in-buffer)))
 
 (use-package! nov
-  :config
-  (add-to-list 'auto-mode-alist '("\\.epub\\'" . nov-mode)))
+  :mode ("\\.epub\\'" . nov-mode))
 
 (setq
  calendar-latitude 37.2
@@ -2562,8 +2588,9 @@ TAGS which start with \"-\" are excluded."
   "Convert TEXT from SOURCE-FORMAT to TARGET-FORMAT."
   (cashpw/pandoc-convert text source-format target-format))
 
-(after!
-  elfeed (elfeed-set-timeout 90)
+(after! elfeed
+  ;; Consolidated Fever curl batches share one `-m` timeout across all queued URLs.
+  (elfeed-set-timeout 3600)
   (setq
    elfeed-use-curl t
    elfeed-sort-order 'ascending
@@ -2591,6 +2618,9 @@ TAGS which start with \"-\" are excluded."
             (elfeed-search-tag-all 'star)))
     (kbd "M-RET")
     #'elfeed-search-browse-url
+    ;; `evil-collection-elfeed' binds `o' to `elfeed-search-cycle-order'; clear it so `o *' prefixes work.
+    "o"
+    nil
     (kbd "o A")
     (cmd! (setq elfeed-sort-order 'ascending) (elfeed-search-update--force))
     (kbd "o D")
@@ -2756,9 +2786,9 @@ If UNREAD-ONLY is non-nil, only show unread entries."
   (elfeed-protocol-fever-maxsize 50)
   (elfeed-protocol-fever-fetch-category-as-tag t)
   (elfeed-protocol-enabled-protocols '(fever newsblur owncloud ttrss))
-  (elfeed-protocol-feeds `(("fever+https://fever@rss.cashpw.com"
-                            :api-url "https://rss.cashpw.com/fever/"
-                            :password ,(secret-get "rss.cashpw.com" nil (cashpw/machine-p 'personal-phone)))))
+  (elfeed-feeds `(("fever+https://cashpw@rss.cashpw.com"
+                   :api-url "https://rss.cashpw.com/fever/"
+                   :password ,(secret-get "rss.cashpw.com" nil (cashpw/allow-missing-secret-p)))))
   :config
   (elfeed-protocol-enable))
 
@@ -4797,7 +4827,7 @@ Invokes SUCCESS on success."
   "Select ISBN from Google Books matching QUERY and add citation."
   (interactive "MQuery: ")
   (cashpw/google-books--list
-   query (secret-get "google-books" nil (cashpw/machine-p 'personal-phone))
+   query (secret-get "google-books" nil (cashpw/allow-missing-secret-p))
    (cl-function
     (lambda (&key data &allow-other-keys)
       (let ((options
@@ -8365,7 +8395,7 @@ _CALENDAR-ID and _UPDATE-MODE are ignored."
   (make-org-gcal-profile
    :fetch-file-alist `(("cashbweaver@gmail.com" . ,(cashpw/path-calendar)))
    :client-id "878906466019-lfm5pph17736noimc9n8rth7vne1u566.apps.googleusercontent.com"
-   :client-secret (secret-get "org-gcal--personal" nil (cashpw/machine-p 'personal-phone))
+   :client-secret (secret-get "org-gcal--personal" nil (cashpw/allow-missing-secret-p))
    :after-update-entry-functions
    '(org-gcal-extras--set-scheduled
      org-gcal-extras--set-category
@@ -8449,7 +8479,7 @@ _CALENDAR-ID and _UPDATE-MODE are ignored."
      .
      ,cashpw/path--sleep-calendar))
   :client-id "878906466019-a9891dnr9agpleamia0p46smrbsjghvc.apps.googleusercontent.com"
-  :client-secret (secret-get "org-gcal--personal" nil (cashpw/machine-p 'personal-phone))
+  :client-secret (secret-get "org-gcal--personal" nil (cashpw/allow-missing-secret-p))
   :after-update-entry-functions '(cashpw/org-gcal--remove-gcal-timestamp
                                   cashpw/org-gcal--maybe-handle-sleep)
   :categories
@@ -8543,7 +8573,8 @@ _CALENDAR-ID and _UPDATE-MODE are ignored."
   (add-hook 'cashpw/run-once-a-day-hooks #'cashpw/org-gcal-clear-and-fetch))
 
 (after! org-gcal-extras
-  (add-to-list 'plstore-encrypt-to (secret-get "gpg-key-id" nil (cashpw/machine-p 'personal-phone)))
+  (when-let ((gpg-key-id (secret-get "gpg-key-id" nil (cashpw/allow-missing-secret-p))))
+    (add-to-list 'plstore-encrypt-to gpg-key-id))
   (org-gcal-activate-profile cashpw/org-gcal--profile-personal)
   (use-package! org-gcal
     :custom
@@ -10223,7 +10254,8 @@ Not persisted; resets when reloading Emacs!")
    :n "N" #'org-noter-insert-precise-note
    :desc "Quote (precise)" :n "Q" #'cashpw/org-noter-insert-selected-text-inside-note-content))
 
-(unless (cashpw/machine-p 'personal-phone)
+(unless (or (cashpw/machine-p 'personal-phone)
+            (eq system-type 'darwin))
   (use-package! pdf-tools
     :mode ("\\.pdf\\'" . pdf-view-mode)
     :commands (pdf-view-mode pdf-tools-install)

@@ -527,11 +527,17 @@ Don't close pop-up windows on escape because I end up closing more popup windows
 
 * Overrides
 
-Ensure =org-latex-preview= is loaded when =org-compat= loads so =org-latex-preview-appearance-options= (aliased by =org-format-latex-options= in Org 10.0) is bound before Doom's =+org-init-appearance-h= runs on =org-load-hook=.
+Ensure =org-latex-preview= and =org-open-file= are loaded before Doom's =org-load-hook= handlers run so =org-latex-preview-appearance-options= (aliased by =org-format-latex-options= in Org 10.0) and =org-file-apps= are bound before =+org-init-appearance-h= and =+org-init-hacks-h= run.
 
 #+begin_src emacs-lisp :tangle config-personal.el :results none
+(defun cashpw/ensure-org10-features-before-load-hook ()
+  "Load Org 10 sub-features needed by Doom `org-load-hook' handlers."
+  (require 'org-latex-preview nil t)
+  (require 'org-open-file nil t))
+
 (with-eval-after-load 'org-compat
-  (require 'org-latex-preview nil t))
+  (cashpw/ensure-org10-features-before-load-hook))
+(add-hook 'org-load-hook #'cashpw/ensure-org10-features-before-load-hook -100)
 #+end_src
 
 Override =+workspaces-switch-to-project-h= to work around [[github:doomemacs/doomemacs/issues/8381][Doom #8381]]. Dynamically binding =projectile-project-root= to =nil= inside the =let*= also clears any cached root so it does not interfere with project switching (see [[github:doomemacs/doomemacs/issues/3166][Doom #3166]]).

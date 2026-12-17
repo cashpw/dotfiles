@@ -10,8 +10,9 @@
 * =elfeed=
 
 #+begin_src emacs-lisp :tangle config-personal.el :results none
-(after!
-  elfeed (elfeed-set-timeout 90)
+(after! elfeed
+  ;; Consolidated Fever curl batches share one `-m` timeout across all queued URLs.
+  (elfeed-set-timeout 3600)
   (setq
    elfeed-use-curl t
    elfeed-sort-order 'ascending
@@ -39,6 +40,9 @@
             (elfeed-search-tag-all 'star)))
     (kbd "M-RET")
     #'elfeed-search-browse-url
+    ;; `evil-collection-elfeed' binds `o' to `elfeed-search-cycle-order'; clear it so `o *' prefixes work.
+    "o"
+    nil
     (kbd "o A")
     (cmd! (setq elfeed-sort-order 'ascending) (elfeed-search-update--force))
     (kbd "o D")
@@ -218,9 +222,9 @@ Syncs Elfeed with external feed servers via Fever and related protocols.
   (elfeed-protocol-fever-maxsize 50)
   (elfeed-protocol-fever-fetch-category-as-tag t)
   (elfeed-protocol-enabled-protocols '(fever newsblur owncloud ttrss))
-  (elfeed-protocol-feeds `(("fever+https://fever@rss.cashpw.com"
-                            :api-url "https://rss.cashpw.com/fever/"
-                            :password ,(secret-get "rss.cashpw.com" nil (cashpw/machine-p 'personal-phone)))))
+  (elfeed-feeds `(("fever+https://cashpw@rss.cashpw.com"
+                   :api-url "https://rss.cashpw.com/fever/"
+                   :password ,(secret-get "rss.cashpw.com" nil (cashpw/allow-missing-secret-p)))))
   :config
   (elfeed-protocol-enable))
 #+end_src

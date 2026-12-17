@@ -3108,7 +3108,7 @@ _CALENDAR-ID and _UPDATE-MODE are ignored."
   (make-org-gcal-profile
    :fetch-file-alist `(("cashbweaver@gmail.com" . ,(cashpw/path-calendar)))
    :client-id "878906466019-lfm5pph17736noimc9n8rth7vne1u566.apps.googleusercontent.com"
-   :client-secret (secret-get "org-gcal--personal" nil (cashpw/machine-p 'personal-phone))
+   :client-secret (secret-get "org-gcal--personal" nil (cashpw/allow-missing-secret-p))
    :after-update-entry-functions
    '(org-gcal-extras--set-scheduled
      org-gcal-extras--set-category
@@ -3196,7 +3196,7 @@ _CALENDAR-ID and _UPDATE-MODE are ignored."
      .
      ,cashpw/path--sleep-calendar))
   :client-id "878906466019-a9891dnr9agpleamia0p46smrbsjghvc.apps.googleusercontent.com"
-  :client-secret (secret-get "org-gcal--personal" nil (cashpw/machine-p 'personal-phone))
+  :client-secret (secret-get "org-gcal--personal" nil (cashpw/allow-missing-secret-p))
   :after-update-entry-functions '(cashpw/org-gcal--remove-gcal-timestamp
                                   cashpw/org-gcal--maybe-handle-sleep)
   :categories
@@ -3326,7 +3326,8 @@ _CALENDAR-ID and _UPDATE-MODE are ignored."
 
 #+begin_src emacs-lisp :tangle config-personal.el :results none
 (after! org-gcal-extras
-  (add-to-list 'plstore-encrypt-to (secret-get "gpg-key-id" nil (cashpw/machine-p 'personal-phone)))
+  (when-let ((gpg-key-id (secret-get "gpg-key-id" nil (cashpw/allow-missing-secret-p))))
+    (add-to-list 'plstore-encrypt-to gpg-key-id))
   (org-gcal-activate-profile cashpw/org-gcal--profile-personal)
   (use-package! org-gcal
     :custom

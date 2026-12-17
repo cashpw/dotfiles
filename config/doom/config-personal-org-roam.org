@@ -1384,7 +1384,7 @@ Invokes SUCCESS on success."
   "Select ISBN from Google Books matching QUERY and add citation."
   (interactive "MQuery: ")
   (cashpw/google-books--list
-   query (secret-get "google-books" nil (cashpw/machine-p 'personal-phone))
+   query (secret-get "google-books" nil (cashpw/allow-missing-secret-p))
    (cl-function
     (lambda (&key data &allow-other-keys)
       (let ((options

@@ -398,7 +398,7 @@ current buffer.  With prefix argument LOCAL-P, sets both buffer-locally."
    (lambda ()
      (secret-get
       cashpw/gptel-gemini-secret-name
-      nil (cashpw/machine-p 'personal-phone)))
+      nil (cashpw/allow-missing-secret-p)))
    :stream t)
   gptel-model cashpw/llm-model-small
   gptel-tools '())
