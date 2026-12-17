@@ -1025,6 +1025,12 @@ This should be hooked to `projectile-after-switch-project-hook'."
         (unless current-prefix-arg
           (funcall +workspaces-switch-project-function proot))))))
 
+(use-package! cashpw-display-guards
+  :load-path (lambda () (expand-file-name "lisp" doom-user-dir))
+  :demand t
+  :config
+  (cashpw-display-guards-setup))
+
 (use-package! nerd-icons)
 
 (setq

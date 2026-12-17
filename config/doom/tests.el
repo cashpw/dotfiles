@@ -22,6 +22,74 @@
             (when (buffer-live-p orig-buf)
               (set-window-buffer (selected-window) orig-buf))))))))
 
+(ert-deftest cashpw/display-guards-integration-test ()
+  "Verify `cashpw-display-guards' attaches to real `.eln' packages and prevents hangs."
+  (require 'cashpw-display-guards)
+  (require 'popon)
+  (require 'emojify)
+  (require 'flymake-popon)
+  (should (advice-member-p #'cashpw-display-guards--popon-make-framebuffer
+                           'popon--make-framebuffer))
+  (should (advice-member-p #'cashpw-display-guards--popon-buffer-visible-substring
+                           'popon--buffer-visible-substring))
+  (should (advice-member-p #'cashpw-display-guards--popon-render-lines
+                           'popon--render-lines))
+  (should (advice-member-p #'cashpw-display-guards--popon-make-overlays
+                           'popon--make-overlays))
+  (should (advice-member-p #'cashpw-display-guards--popon-redisplay-1
+                           'popon--redisplay-1))
+  (should (advice-member-p #'cashpw-display-guards--popon-x-y-at-posn
+                           'popon-x-y-at-posn))
+  (should (memq #'cashpw-display-guards--emojify-inhibit-p
+                emojify-inhibit-in-buffer-functions))
+  (should (advice-member-p #'cashpw-display-guards--emojify-images-available-p
+                           'emojify--update-emojis-background-in-region))
+  (should (advice-member-p #'cashpw-display-guards--emojify-display-emojis-in-region
+                           'emojify-display-emojis-in-region))
+  (should (advice-member-p #'cashpw-display-guards--flymake-popon-format-diagnostic
+                           'flymake-popon-format-diagnostic))
+  (should (advice-member-p #'cashpw-display-guards--flymake-popon-post-command
+                           'flymake-popon--post-command))
+  (should (advice-member-p #'cashpw-display-guards--flymake-popon-show
+                           'flymake-popon--show))
+  (should (advice-member-p #'cashpw-display-guards--flymake-popon-update-if-shown
+                           'flymake-popon--update-if-shown))
+  (should (advice-member-p #'cashpw-display-guards--flymake-popon-mode-after
+                           'flymake-popon-mode))
+  ;; Live `.eln' `popon-create' / `popon--redisplay-1' on an invisible-at-end buffer.
+  (save-window-excursion
+    (let ((buf (generate-new-buffer " *display-guards-popon*"))
+          (pop nil))
+      (unwind-protect
+          (with-current-buffer buf
+            (dotimes (i 25)
+              (insert (format "row-%02d visible text\n" i)))
+            (let ((inv-beg (save-excursion (goto-char (point-min)) (forward-line 4) (point)))
+                  (inv-end (save-excursion (goto-char (point-min)) (forward-line 12) (point))))
+              (put-text-property inv-beg inv-end 'invisible 'hidden))
+            (setq-local buffer-invisibility-spec '(hidden))
+            (set-window-buffer (selected-window) buf)
+            (setq pop (popon-create "diag" '(0 . 0) (selected-window) buf))
+            (popon-redisplay)
+            (should (popon-live-p pop)))
+        (when (popon-live-p pop)
+          (popon-kill pop))
+        (when (buffer-live-p buf)
+          (kill-buffer buf)))))
+  ;; Live `.eln' `flymake-popon-format-diagnostic' long-token wrap bound.
+  (with-temp-buffer
+    (let* ((flymake-popon-width 30)
+           (diag (flymake-make-diagnostic
+                  (current-buffer) 1 1 :warning
+                  (concat "https://example.com/" (make-string 120 ?x))))
+           (formatted (flymake-popon-format-diagnostic diag)))
+      (should (<= (length (split-string formatted "\n")) 8))))
+  ;; On non-image displays under `image' style, `emojify-buffer-p' is nil.
+  (with-temp-buffer
+    (let ((emojify-display-style 'image))
+      (unless (display-images-p)
+        (should-not (emojify-buffer-p (current-buffer)))))))
+
 ;;; gptel UX Foundation Tests
 
 (ert-deftest cashpw/gptel-strip-rewrite-fences-prog-mode-test ()
