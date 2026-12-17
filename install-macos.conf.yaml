@@ -1,0 +1,35 @@
+- defaults:
+    link:
+      relink: true
+      create: true
+      force: true
+
+- create:
+  - ~/.scripts
+  - ~/.config
+  - ~/.local/bin
+  - ~/Library/LaunchAgents
+
+- link:
+    ~/.zshrc: zshrc
+    ~/.config/aerospace: config/aerospace
+    ~/.config/dircolors: config/dircolors
+    ~/.config/doom: config/doom
+    ~/.config/jj: config/jj
+    ~/.config/karabiner: config/karabiner
+    ~/.config/kitty: config/kitty
+    ~/.config/swiftbar: config/swiftbar
+    ~/.config/vale: config/vale
+    ~/.config/zsh: config/zsh
+    ~/.scripts/config: scripts/config
+    ~/.scripts/git: scripts/git
+    ~/.scripts/identify_device: scripts/identify_device
+    ~/.scripts/setup: scripts/setup
+    ~/.scripts/sound: scripts/sound
+    ~/.scripts/utility: scripts/utility
+    ~/.local/bin/:
+      glob: true
+      path: macos/bin/*
+    ~/Library/LaunchAgents/com.cashweaver.notify-listener.plist: macos/LaunchAgents/com.cashweaver.notify-listener.plist
+    ~/Library/LaunchAgents/com.cashweaver.notify-tunnel.plist: macos/LaunchAgents/com.cashweaver.notify-tunnel.plist
+    ~/Library/LaunchAgents/com.cashweaver.url-listener.plist: macos/LaunchAgents/com.cashweaver.url-listener.plist

@@ -24,6 +24,53 @@ if [ -z "${1:-}" ]; then
     exit 1
 fi
 
+if [ "$(uname -s)" = "Darwin" ]; then
+    SOUND_CTL="${HOME}/.local/bin/sound-ctl.py"
+    if [ ! -f "$SOUND_CTL" ]; then
+        SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+        SOUND_CTL="$(cd "${SCRIPT_DIR}/../.." && pwd)/macos/bin/sound-ctl.py"
+    fi
+    case "$1" in
+        set)
+            if [[ -n "${2:-}" && "$2" =~ ^[0-9]+$ ]]; then
+                exec /usr/bin/python3 "$SOUND_CTL" volume-set "$2"
+            else
+                echo "Error: 'set' requires a numeric value." >&2
+                exit 1
+            fi
+            ;;
+        up)
+            if [[ -n "${2:-}" && "$2" =~ ^[0-9]+$ ]]; then
+                exec /usr/bin/python3 "$SOUND_CTL" volume-up "$2"
+            else
+                echo "Error: 'up' requires a numeric value." >&2
+                exit 1
+            fi
+            ;;
+        down)
+            if [[ -n "${2:-}" && "$2" =~ ^[0-9]+$ ]]; then
+                exec /usr/bin/python3 "$SOUND_CTL" volume-down "$2"
+            else
+                echo "Error: 'down' requires a numeric value." >&2
+                exit 1
+            fi
+            ;;
+        mute)
+            exec /usr/bin/python3 "$SOUND_CTL" mute
+            ;;
+        unmute)
+            exec /usr/bin/python3 "$SOUND_CTL" unmute
+            ;;
+        toggle)
+            exec /usr/bin/python3 "$SOUND_CTL" mute-toggle
+            ;;
+        *)
+            show_help >&2
+            exit 1
+            ;;
+    esac
+fi
+
 case "$1" in
     set)
         if [[ -n "${2:-}" && "$2" =~ ^[0-9]+$ ]]; then

@@ -1,0 +1,22 @@
+# Set 1 Homebrew bundle for gMac
+# Corp-packaged apps are installed via mule instead:
+#   sudo mule install -noprompt roadwarrior gosso snipit aerospace kitty karabiner-elements
+
+brew "bash"
+brew "coreutils"
+brew "gnu-sed"
+brew "grep"
+brew "findutils"
+brew "gawk"
+brew "starship"
+brew "fzf"
+brew "ripgrep"
+brew "fd"
+brew "neovim"
+brew "btop"
+
+cask "font-fira-code-nerd-font"
+cask "swiftbar"
+cask "handy"
+# Note: felixkratz/formulae/sketchybar and borders compile from source and invoke
+# /usr/bin/codesign, which is Santa-banned on managed macOS unless enrolled in internal codesigning.

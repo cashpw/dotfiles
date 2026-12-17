@@ -3,7 +3,11 @@
 set -e
 
 BASEDIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-CONFIG="install.conf.yaml"
+if [ "$(uname -s)" = "Darwin" ]; then
+  CONFIG="install-macos.conf.yaml"
+else
+  CONFIG="install.conf.yaml"
+fi
 DOTBOT_DIR="dotbot"
 DOTBOT_BIN="bin/dotbot"
 
@@ -26,27 +30,33 @@ echo "================================================================"
 echo " Dotfiles Installation & Setup Bootstrapper"
 echo "================================================================"
 
-# Step 1: System Dependency & Package Resolution
-set +e
-python3 scripts/setup/check_deps.py --exit-code "$@"
-DEPS_STATUS=$?
-set -e
-
-if [ $DEPS_STATUS -eq 2 ]; then
+if [ "$(uname -s)" = "Darwin" ]; then
   echo ""
-  read -p "Proceed with Dotbot configuration symlinking anyway? [y/N] " -n 1 -r REPLY
-  echo ""
-  if [[ ! $REPLY =~ ^[Yy]$ ]]; then
-    echo "Dotbot symlinking skipped. Install missing packages above, then rerun ./install."
-    exit 0
-  fi
+  echo "Detected macOS (Darwin): using ${CONFIG}."
+  echo "Manage CLI tools with 'brew bundle --file=macos/Brewfile'."
 else
-  echo ""
-  read -p "Proceed with Dotbot configuration symlinking? [Y/n] " -n 1 -r REPLY
-  echo ""
-  if [[ $REPLY =~ ^[Nn]$ ]]; then
-    echo "Dotbot symlinking cancelled by user."
-    exit 0
+  # Step 1: System Dependency & Package Resolution
+  set +e
+  python3 scripts/setup/check_deps.py --exit-code "$@"
+  DEPS_STATUS=$?
+  set -e
+
+  if [ $DEPS_STATUS -eq 2 ]; then
+    echo ""
+    read -p "Proceed with Dotbot configuration symlinking anyway? [y/N] " -n 1 -r REPLY
+    echo ""
+    if [[ ! $REPLY =~ ^[Yy]$ ]]; then
+      echo "Dotbot symlinking skipped. Install missing packages above, then rerun ./install."
+      exit 0
+    fi
+  else
+    echo ""
+    read -p "Proceed with Dotbot configuration symlinking? [Y/n] " -n 1 -r REPLY
+    echo ""
+    if [[ $REPLY =~ ^[Nn]$ ]]; then
+      echo "Dotbot symlinking cancelled by user."
+      exit 0
+    fi
   fi
 fi
 

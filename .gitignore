@@ -28,3 +28,7 @@ config/systemd/user/*.wants/
 # Syncthing metadata
 .stfolder/
 .stignore
+
+# Karabiner-Elements auto-generated dirs
+config/karabiner/automatic_backups/
+config/karabiner/assets/

@@ -44,6 +44,10 @@ fi
 
 alias rwc='rw -r --gmosh -S --shpool_session "tty-$(basename "$(tty)")" "${CLOUDTOP_HOST:?Set CLOUDTOP_HOST in ~/.config/zsh-work.zsh}"'
 
+if (( $+commands[fzf] )); then
+  zvm_after_init_commands+=('source <(fzf --zsh) 2>/dev/null || true')
+fi
+
 if (( $+commands[starship] )); then
   zvm_after_init_commands+=('eval "$(starship init zsh)"')
 fi

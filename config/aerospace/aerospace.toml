@@ -1,0 +1,230 @@
+# AeroSpace configuration translated from config/sway/config (AeroSpace 0.21+)
+# Modifier convention: $mod = ctrl-alt-cmd (mapped by Karabiner from MacBook Option
+# and Kinesis [lalt]>[lwin], while MacBook Command / Kinesis [lctrl]>[lalt] stays Alt/Meta).
+# See config/karabiner/karabiner.json.
+#
+# Alt/Meta keys (M-d, M-s, M-f, M-h/j/k/l, etc.) are left unbound here so they pass
+# through cleanly to Cloudtop terminal Emacs.
+
+config-version = 2
+
+after-startup-command = []
+start-at-login = true
+auto-reload-config = true
+
+# Refresh SwiftBar immediately on workspace or binding-mode change
+exec-on-workspace-change = ['/bin/bash', '-c', '/usr/bin/open -g "swiftbar://refreshplugin?name=aerospace" >/dev/null 2>&1 || true']
+
+# Container normalizations (keeps tiling tree clean like Sway/i3)
+enable-normalization-flatten-containers = true
+enable-normalization-opposite-orientation-for-nested-containers = true
+
+accordion-padding = 30
+default-root-container-layout = 'tiles'
+default-root-container-orientation = 'auto'
+
+# Mouse follows focus (on monitor switch and window focus change)
+on-focused-monitor-changed = ['move-mouse monitor-lazy-center']
+on-focus-changed = ['move-mouse window-lazy-center']
+
+# Prevent accidental macOS Cmd+H window hiding
+automatically-unhide-macos-hidden-apps = true
+
+# Keep Sway's 10 numbered workspaces persistent
+persistent-workspaces = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"]
+
+on-mode-changed = ['exec-and-forget /usr/bin/open -g "swiftbar://refreshplugin?name=aerospace"']
+focus-follows-mouse.enabled = true
+key-mapping.preset = 'qwerty'
+
+# Match Sway's zero-gap dense layout
+gaps.inner.horizontal = 0
+gaps.inner.vertical = 0
+gaps.outer.left = 0
+gaps.outer.bottom = 0
+gaps.outer.top = 0
+gaps.outer.right = 0
+
+[exec]
+inherit-env-vars = true
+[exec.env-vars]
+# Keep system paths ahead of Homebrew so Santa blocks never break core OS utilities
+PATH = '/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/opt/homebrew/sbin:${HOME}/.local/bin:/Applications/kitty.app/Contents/MacOS:${PATH}'
+
+[mode.main.binding]
+    # Terminals (matches Sway $mod+Return and $mod+Shift+Return)
+    ctrl-alt-cmd-enter = 'exec-and-forget /Applications/kitty.app/Contents/MacOS/kitty --single-instance -d ~'
+    ctrl-alt-cmd-shift-enter = 'exec-and-forget /Applications/kitty.app/Contents/MacOS/kitty --single-instance -d ~ /Users/cashweaver/.local/bin/shpool-cloudtop.sh'
+
+    # Floating kitty+fzf rofi-like launchers (matches Sway $mod+d, $mod+/, $mod+Shift+/, $mod+Shift+b)
+    # Note: Karabiner remaps $mod+Shift+/ -> ctrl-alt-cmd-f19 because macOS reserves Cmd-Opt-Ctrl-Shift-Slash for sysdiagnosed/tailspin.
+    ctrl-alt-cmd-d = 'exec-and-forget /Users/cashweaver/.local/bin/rofi-popup.sh apps'
+    ctrl-alt-cmd-slash = 'exec-and-forget /Users/cashweaver/.local/bin/rofi-popup.sh workspace'
+    ctrl-alt-cmd-f19 = 'exec-and-forget /Users/cashweaver/.local/bin/rofi-popup.sh move'
+    ctrl-alt-cmd-shift-b = 'exec-and-forget /Users/cashweaver/.local/bin/rofi-popup.sh bug'
+
+    # Window actions (matches Sway; wrapper handles borderless kitty without AXCloseButton)
+    ctrl-alt-cmd-shift-q = 'exec-and-forget /Users/cashweaver/.local/bin/aerospace-close.py'
+    ctrl-alt-cmd-shift-c = 'reload-config'
+    ctrl-alt-cmd-f = 'fullscreen'
+    # Omit macos-native-fullscreen (separate macOS Space conflicts with AeroSpace tiling)
+    ctrl-alt-cmd-shift-space = 'layout floating tiling'
+    # Disable accidental macOS Cmd+M window minimization (keeps Cmd+Option+M free for Google Docs Add comment)
+    cmd-m = []
+
+    # Focus (vim hjkl + arrow keys; crosses monitors seamlessly like Sway)
+    ctrl-alt-cmd-h = 'focus --boundaries all-monitors-outer-frame --boundaries-action stop left'
+    ctrl-alt-cmd-j = 'focus --boundaries all-monitors-outer-frame --boundaries-action stop down'
+    ctrl-alt-cmd-k = 'focus --boundaries all-monitors-outer-frame --boundaries-action stop up'
+    ctrl-alt-cmd-l = 'focus --boundaries all-monitors-outer-frame --boundaries-action stop right'
+    ctrl-alt-cmd-left = 'focus --boundaries all-monitors-outer-frame --boundaries-action stop left'
+    ctrl-alt-cmd-down = 'focus --boundaries all-monitors-outer-frame --boundaries-action stop down'
+    ctrl-alt-cmd-up = 'focus --boundaries all-monitors-outer-frame --boundaries-action stop up'
+    ctrl-alt-cmd-right = 'focus --boundaries all-monitors-outer-frame --boundaries-action stop right'
+
+    # Move focused window (Shift + hjkl / arrow keys)
+    ctrl-alt-cmd-shift-h = 'move left'
+    ctrl-alt-cmd-shift-j = 'move down'
+    ctrl-alt-cmd-shift-k = 'move up'
+    ctrl-alt-cmd-shift-l = 'move right'
+    ctrl-alt-cmd-shift-left = 'move left'
+    ctrl-alt-cmd-shift-down = 'move down'
+    ctrl-alt-cmd-shift-up = 'move up'
+    ctrl-alt-cmd-shift-right = 'move right'
+
+    # Workspaces 1-10 (0 maps to workspace 10, matching Sway)
+    ctrl-alt-cmd-1 = 'workspace 1'
+    ctrl-alt-cmd-2 = 'workspace 2'
+    ctrl-alt-cmd-3 = 'workspace 3'
+    ctrl-alt-cmd-4 = 'workspace 4'
+    ctrl-alt-cmd-5 = 'workspace 5'
+    ctrl-alt-cmd-6 = 'workspace 6'
+    ctrl-alt-cmd-7 = 'workspace 7'
+    ctrl-alt-cmd-8 = 'workspace 8'
+    ctrl-alt-cmd-9 = 'workspace 9'
+    ctrl-alt-cmd-0 = 'workspace 10'
+
+    # Move focused window to workspace 1-10
+    ctrl-alt-cmd-shift-1 = 'move-node-to-workspace 1'
+    ctrl-alt-cmd-shift-2 = 'move-node-to-workspace 2'
+    ctrl-alt-cmd-shift-3 = 'move-node-to-workspace 3'
+    ctrl-alt-cmd-shift-4 = 'move-node-to-workspace 4'
+    ctrl-alt-cmd-shift-5 = 'move-node-to-workspace 5'
+    ctrl-alt-cmd-shift-6 = 'move-node-to-workspace 6'
+    ctrl-alt-cmd-shift-7 = 'move-node-to-workspace 7'
+    ctrl-alt-cmd-shift-8 = 'move-node-to-workspace 8'
+    ctrl-alt-cmd-shift-9 = 'move-node-to-workspace 9'
+    ctrl-alt-cmd-shift-0 = 'move-node-to-workspace 10'
+
+    # Workspace & monitor navigation
+    ctrl-alt-cmd-tab = 'workspace-back-and-forth'
+    ctrl-alt-cmd-shift-tab = 'move-workspace-to-monitor --wrap-around next'
+
+    # Submodes (matching Sway $mod+r, $mod+y, $mod+s, $mod+Shift+s, $mod+Delete)
+    ctrl-alt-cmd-r = 'mode resize'
+    ctrl-alt-cmd-y = 'mode layout'
+    ctrl-alt-cmd-s = 'mode sound'
+    ctrl-alt-cmd-shift-s = 'mode screenshot'
+    ctrl-alt-cmd-forwardDelete = 'mode system'
+    ctrl-alt-cmd-shift-semicolon = 'mode service'
+
+# Resize mode (matches Sway $mod+r)
+[mode.resize.binding]
+    h = 'resize width -50'
+    j = 'resize height +50'
+    k = 'resize height -50'
+    l = 'resize width +50'
+    left = 'resize width -50'
+    down = 'resize height +50'
+    up = 'resize height -50'
+    right = 'resize width +50'
+    minus = 'resize smart -50'
+    equal = 'resize smart +50'
+    b = ['balance-sizes', 'mode main']
+    enter = 'mode main'
+    esc = 'mode main'
+
+# Layout mode (matches Sway $mod+y; uses AeroSpace's normalized layout + join-with)
+[mode.layout.binding]
+    h = ['layout horizontal', 'mode main']
+    v = ['layout vertical', 'mode main']
+    t = ['layout tiles horizontal vertical', 'mode main']
+    a = ['layout accordion horizontal vertical', 'mode main']
+    f = ['flatten-workspace-tree', 'mode main']
+    shift-h = ['join-with left', 'mode main']
+    shift-j = ['join-with down', 'mode main']
+    shift-k = ['join-with up', 'mode main']
+    shift-l = ['join-with right', 'mode main']
+    enter = 'mode main'
+    esc = 'mode main'
+
+# Screenshot mode (matches Sway $mod+Shift+s: s=SnipIt, c=area->clipboard)
+[mode.screenshot.binding]
+    s = ['exec-and-forget open -a SnipIt', 'mode main']
+    c = ['exec-and-forget screencapture -i -c', 'mode main']
+    enter = 'mode main'
+    esc = 'mode main'
+
+# Sound mode (matches Sway $mod+s)
+[mode.sound.binding]
+    h = 'exec-and-forget /Users/cashweaver/.local/bin/sound-ctl.py position 15-'
+    j = 'exec-and-forget /Users/cashweaver/.local/bin/sound-ctl.py previous'
+    k = 'exec-and-forget /Users/cashweaver/.local/bin/sound-ctl.py play-pause'
+    l = 'exec-and-forget /Users/cashweaver/.local/bin/sound-ctl.py next'
+    semicolon = 'exec-and-forget /Users/cashweaver/.local/bin/sound-ctl.py position 15+'
+    s = 'exec-and-forget /Users/cashweaver/.local/bin/sound-ctl.py stop'
+    shift-s = 'exec-and-forget /Users/cashweaver/.local/bin/sound-ctl.py shuffle-toggle'
+
+    down = 'exec-and-forget /Users/cashweaver/.local/bin/sound-ctl.py volume-down 2'
+    up = 'exec-and-forget /Users/cashweaver/.local/bin/sound-ctl.py volume-up 2'
+    1 = 'exec-and-forget /Users/cashweaver/.local/bin/sound-ctl.py volume-set 10'
+    2 = 'exec-and-forget /Users/cashweaver/.local/bin/sound-ctl.py volume-set 20'
+    3 = 'exec-and-forget /Users/cashweaver/.local/bin/sound-ctl.py volume-set 30'
+    4 = 'exec-and-forget /Users/cashweaver/.local/bin/sound-ctl.py volume-set 40'
+    5 = 'exec-and-forget /Users/cashweaver/.local/bin/sound-ctl.py volume-set 50'
+    6 = 'exec-and-forget /Users/cashweaver/.local/bin/sound-ctl.py volume-set 60'
+    7 = 'exec-and-forget /Users/cashweaver/.local/bin/sound-ctl.py volume-set 70'
+    8 = 'exec-and-forget /Users/cashweaver/.local/bin/sound-ctl.py volume-set 80'
+    9 = 'exec-and-forget /Users/cashweaver/.local/bin/sound-ctl.py volume-set 90'
+    0 = 'exec-and-forget /Users/cashweaver/.local/bin/sound-ctl.py volume-set 100'
+    m = 'exec-and-forget /Users/cashweaver/.local/bin/sound-ctl.py mute'
+    shift-m = 'exec-and-forget /Users/cashweaver/.local/bin/sound-ctl.py unmute'
+
+    enter = 'mode main'
+    esc = 'mode main'
+
+# System mode (matches Sway $mod+Delete: l=display sleep/lock, s=sleep)
+[mode.system.binding]
+    l = ['exec-and-forget pmset displaysleepnow', 'mode main']
+    s = ['exec-and-forget pmset sleepnow', 'mode main']
+    enter = 'mode main'
+    esc = 'mode main'
+
+# AeroSpace service mode (layout reset, close others, join containers, display rescue)
+[mode.service.binding]
+    esc = ['reload-config', 'mode main']
+    r = ['flatten-workspace-tree', 'mode main']
+    f = ['layout floating tiling', 'mode main']
+    d = ['exec-and-forget /Users/cashweaver/.local/bin/display-ctl.py safe --hz 60', 'mode main']
+    backspace = ['close-all-windows-but-current', 'mode main']
+    ctrl-alt-cmd-shift-h = ['join-with left', 'mode main']
+    ctrl-alt-cmd-shift-j = ['join-with down', 'mode main']
+    ctrl-alt-cmd-shift-k = ['join-with up', 'mode main']
+    ctrl-alt-cmd-shift-l = ['join-with right', 'mode main']
+
+# Pin Google Chrome to Workspace 10 (matches Sway assign [app_id="google-chrome"]: workspace 10)
+[[on-window-detected]]
+    if.app-id = 'com.google.Chrome'
+    check-further-callbacks = true
+    run = ['move-node-to-workspace 10']
+
+# Float kitty+fzf rofi-like popups (app launcher, workspace picker, bug workspace prompt)
+[[on-window-detected]]
+    if.app-id = 'net.kovidgoyal.kitty'
+    if.window-title-regex-substring = '^rofi-popup'
+    run = ['layout floating']
+
+# Auto-split new tiled windows (alternating H/V like Linux autotiling-rs)
+[[on-window-detected]]
+    if.during-aerospace-startup = false
+    run = ['exec-and-forget /Users/cashweaver/.local/bin/aerospace-autotile.py']

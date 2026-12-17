@@ -21,6 +21,21 @@ fi
 mkdir -p "$HOME/.config/ai"
 mkdir -p "$HOME/.gemini/config"
 
+profile="personal"
+if [ -f "$HOME/.scripts/identify_device/identify_device.sh" ]; then
+  # shellcheck disable=SC1091
+  source "$HOME/.scripts/identify_device/identify_device.sh"
+  if is_work_machine; then
+    profile="work"
+  fi
+elif [ -f "${SCRIPT_DIR}/../identify_device/identify_device.sh" ]; then
+  # shellcheck disable=SC1091
+  source "${SCRIPT_DIR}/../identify_device/identify_device.sh"
+  if is_work_machine; then
+    profile="work"
+  fi
+fi
+
 # Linux desktop profiles (Sway, Kanshi, Voxtype, i3status-rs)
 if [ "$(uname -s)" = "Linux" ]; then
   mkdir -p "$HOME/.config/sway/config.d"
@@ -30,21 +45,6 @@ if [ "$(uname -s)" = "Linux" ]; then
 
   # Clean up old autostart symlink if it exists
   rm -f "$HOME/.config/sway/config.d/autostart-env.conf"
-
-  profile="personal"
-  if [ -f "$HOME/.scripts/identify_device/identify_device.sh" ]; then
-    # shellcheck disable=SC1091
-    source "$HOME/.scripts/identify_device/identify_device.sh"
-    if is_work_machine; then
-      profile="work"
-    fi
-  elif [ -f "${SCRIPT_DIR}/../identify_device/identify_device.sh" ]; then
-    # shellcheck disable=SC1091
-    source "${SCRIPT_DIR}/../identify_device/identify_device.sh"
-    if is_work_machine; then
-      profile="work"
-    fi
-  fi
 
   if [ "$profile" = "work" ]; then
     echo "Setting up configuration for WORK environment..."
