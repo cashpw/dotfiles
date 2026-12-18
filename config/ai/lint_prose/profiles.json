@@ -210,8 +210,22 @@
     },
     "review": {
       "backtick_density": {
-        "enabled": false,
-        "error_fix_hint": "Describe roles in plain English and drop extra names instead of moving them to a table, footnote, or <details> block."
+        "enabled": false
+      },
+      "short_prose_limits": {
+        "enabled": true,
+        "warn_words_per_sentence": 32,
+        "error_words_per_sentence": 50,
+        "warn_line_refs": 1,
+        "error_line_refs": 2,
+        "warn_semicolons": 0,
+        "error_semicolons": 1,
+        "warn_parentheticals": 1,
+        "error_parentheticals": 2,
+        "warn_unique_backticks": 3,
+        "error_unique_backticks": 6,
+        "warn_backtick_lead": true,
+        "warn_bare_urls": true
       },
       "bold_colon_wall": {
         "enabled": true,

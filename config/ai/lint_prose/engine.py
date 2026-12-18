@@ -184,6 +184,12 @@ def _run_structural(
     findings.extend(
         rules_prose.check_backtick_density(doc, profile_config.backtick_density)
     )
+  if profile_config.short_prose_limits.enabled:
+    findings.extend(
+        rules_prose.check_short_prose_limits(
+            doc, profile_config.short_prose_limits
+        )
+    )
   if profile_config.bold_colon_wall.enabled:
     findings.extend(
         rules_structure.check_bold_colon_wall(

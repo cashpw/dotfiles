@@ -569,15 +569,16 @@ def _get_bool(data: models.JsonObject, key: str, default: bool) -> bool:
   return raw
 
 
-def _get_optional_str(data: models.JsonObject, key: str) -> str | None:
+def _get_optional_nonneg_int(data: models.JsonObject, key: str) -> int | None:
   raw = data.get(key)
   if raw is None:
     return None
-  if not isinstance(raw, str):
+  if isinstance(raw, bool) or not isinstance(raw, int) or raw < 0:
     raise ValueError(
-        f'Invalid string value for {key!r}: {raw!r}; expected a string or null.'
+        f'Invalid integer value for {key!r}: {raw!r}; '
+        'expected a non-negative integer or null.'
     )
-  return raw.strip() or None
+  return raw
 
 
 def _parse_scope(
@@ -768,6 +769,115 @@ def _collect_cl_strings(
   return _dedupe_strings(items)
 
 
+def _parse_pattern_count_limits(
+    raw_entries: object,
+) -> tuple[models.PatternCountLimit, ...]:
+  """Compiles `short_prose_limits.pattern_counts` JSON entries."""
+  if raw_entries is None:
+    return ()
+  if not isinstance(raw_entries, Sequence) or isinstance(
+      raw_entries, (str, bytes)
+  ):
+    raise ValueError(
+        f'Invalid pattern_counts {raw_entries!r}; expected a list of objects.'
+    )
+  limits: list[models.PatternCountLimit] = []
+  for raw_entry in raw_entries:
+    if not isinstance(raw_entry, Mapping):
+      raise ValueError(
+          f'Invalid pattern_counts entry {raw_entry!r}; expected an object.'
+      )
+    pattern = raw_entry.get('pattern')
+    if not isinstance(pattern, str) or not pattern:
+      raise ValueError(
+          f'pattern_counts entry {raw_entry!r} requires a non-empty string '
+          '"pattern".'
+      )
+    re_flags = re.IGNORECASE if _get_bool(raw_entry, 'ignorecase', False) else 0
+    warn = _get_optional_nonneg_int(raw_entry, 'warn')
+    error = _get_optional_nonneg_int(raw_entry, 'error')
+    if warn is not None and error is not None and warn > error:
+      raise ValueError(
+          f'pattern_counts entry {pattern!r} has warn ({warn}) > error '
+          f'({error}).'
+      )
+    message = str(
+        raw_entry.get('message', 'Too many matches ({count}; {limit}).')
+    )
+    try:
+      message.format(count=0, limit='max 0')
+    except (KeyError, ValueError, IndexError, AttributeError, TypeError) as err:
+      raise ValueError(
+          f'pattern_counts entry {pattern!r} has invalid message template '
+          f'{message!r}: {err}'
+      ) from err
+    limits.append(
+        models.PatternCountLimit(
+            rule=str(raw_entry.get('rule', 'short-prose-limits')),
+            regex=_compile_regex(pattern, re_flags),
+            warn=warn,
+            error=error,
+            message=message,
+            fix=str(raw_entry.get('fix', '')),
+        )
+    )
+  return tuple(limits)
+
+
+def _parse_short_prose_limits(
+    raw_data: object,
+) -> models.ShortProseLimitsConfig:
+  """Parses a profile's `short_prose_limits` mapping."""
+  data = _as_mapping(raw_data)
+  if not data:
+    return models.ShortProseLimitsConfig()
+
+  def _pair(warn_key: str, error_key: str) -> tuple[int | None, int | None]:
+    warn = _get_optional_nonneg_int(data, warn_key)
+    error = _get_optional_nonneg_int(data, error_key)
+    if warn is not None and error is not None and warn > error:
+      raise ValueError(
+          f'short_prose_limits has {warn_key} ({warn}) > {error_key} ({error}).'
+      )
+    return (warn, error)
+
+  warn_words, error_words = _pair('warn_words', 'error_words')
+  warn_wps, error_wps = _pair(
+      'warn_words_per_sentence', 'error_words_per_sentence'
+  )
+  warn_sentences, error_sentences = _pair('warn_sentences', 'error_sentences')
+  warn_line_refs, error_line_refs = _pair('warn_line_refs', 'error_line_refs')
+  warn_semicolons, error_semicolons = _pair(
+      'warn_semicolons', 'error_semicolons'
+  )
+  warn_parens, error_parens = _pair(
+      'warn_parentheticals', 'error_parentheticals'
+  )
+  warn_backticks, error_backticks = _pair(
+      'warn_unique_backticks', 'error_unique_backticks'
+  )
+  return models.ShortProseLimitsConfig(
+      enabled=_get_bool(data, 'enabled', False),
+      warn_words=warn_words,
+      error_words=error_words,
+      warn_words_per_sentence=warn_wps,
+      error_words_per_sentence=error_wps,
+      warn_sentences=warn_sentences,
+      error_sentences=error_sentences,
+      warn_line_refs=warn_line_refs,
+      error_line_refs=error_line_refs,
+      warn_semicolons=warn_semicolons,
+      error_semicolons=error_semicolons,
+      warn_parentheticals=warn_parens,
+      error_parentheticals=error_parens,
+      warn_unique_backticks=warn_backticks,
+      error_unique_backticks=error_backticks,
+      warn_backtick_lead=_get_bool(data, 'warn_backtick_lead', False),
+      warn_bare_urls=_get_bool(data, 'warn_bare_urls', False),
+      pattern_counts=_parse_pattern_count_limits(data.get('pattern_counts')),
+  )
+
+
 def _parse_profile_config(
     merged: models.JsonObject,
     profile_data: models.JsonObject,
@@ -800,7 +910,9 @@ def _parse_profile_config(
           warn_per_100w=_get_float(density, 'warn_per_100w', 1.0),
           error_per_100w=_get_float(density, 'error_per_100w', 2.0),
           max_per_sentence=_get_int(density, 'max_per_sentence', 3),
-          error_fix_hint=_get_optional_str(density, 'error_fix_hint'),
+      ),
+      short_prose_limits=_parse_short_prose_limits(
+          profile_data.get('short_prose_limits')
       ),
       bold_colon_wall=models.BoldColonWallConfig(
           enabled=_get_bool(wall, 'enabled', False),

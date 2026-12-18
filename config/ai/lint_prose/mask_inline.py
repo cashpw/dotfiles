@@ -385,7 +385,9 @@ def mask_angle_and_bare_urls(
       continue
     start_idx = url_match.start()
     end_idx = start_idx + len(url)
-    dests.append(models.LinkDestination(url, line_number, start_idx + 1))
+    dests.append(
+        models.LinkDestination(url, line_number, start_idx + 1, is_bare=True)
+    )
     prose_chars[start_idx:end_idx] = [' '] * (end_idx - start_idx)
   return dests
 

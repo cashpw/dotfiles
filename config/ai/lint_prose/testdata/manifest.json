@@ -220,6 +220,7 @@
       "file": "review_and_chat.md",
       "profile": "review",
       "syntax": "auto",
+      "disabled_rules": ["short-prose-limits"],
       "expect_ok_structural": true,
       "expect_ok_vale": true,
       "expect_ok_harper": true,

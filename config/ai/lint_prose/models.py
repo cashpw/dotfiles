@@ -122,6 +122,7 @@ class LinkDestination:
   line: int
   col: int
   is_markdown_link: bool = False
+  is_bare: bool = False
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -410,7 +411,79 @@ class BacktickDensityConfig:
   warn_per_100w: float = 1.0
   error_per_100w: float = 2.0
   max_per_sentence: int = 3
-  error_fix_hint: str | None = None
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class PatternCountLimit:
+  """Compiled threshold capping prose matches of one regex pattern.
+
+  Attributes:
+    rule: Stable rule identifier emitted when the count exceeds a threshold.
+    regex: Precompiled regular expression scanned against eligible prose.
+    warn: Maximum allowed count before emitting a warning, or None.
+    error: Maximum allowed count before emitting an error, or None.
+    message: Human-readable explanation template accepting `{count}` and
+      `{limit}`.
+    fix: Optional suggested remediation text.
+  """
+
+  rule: str
+  regex: re.Pattern[str]
+  warn: int | None = None
+  error: int | None = None
+  message: str = 'Too many matches ({count}; {limit}).'
+  fix: str = ''
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class ShortProseLimitsConfig:
+  """Thresholds for concise short-prose surfaces such as review comments.
+
+  Attributes:
+    enabled: Whether short-prose limit checks run on this profile.
+    warn_words: Maximum eligible body words before warning, or None.
+    error_words: Maximum eligible body words before erroring, or None.
+    warn_words_per_sentence: Maximum words in one sentence before warning, or
+      None.
+    error_words_per_sentence: Maximum words in one sentence before erroring, or
+      None.
+    warn_sentences: Maximum prose sentences before warning, or None.
+    error_sentences: Maximum prose sentences before erroring, or None.
+    warn_line_refs: Maximum inline line references before warning, or None.
+    error_line_refs: Maximum inline line references before erroring, or None.
+    warn_semicolons: Maximum prose semicolons before warning, or None.
+    error_semicolons: Maximum prose semicolons before erroring, or None.
+    warn_parentheticals: Maximum prose parentheticals before warning, or None.
+    error_parentheticals: Maximum prose parentheticals before erroring, or None.
+    warn_unique_backticks: Maximum unique inline code spans before warning, or
+      None.
+    error_unique_backticks: Maximum unique inline code spans before erroring, or
+      None.
+    warn_backtick_lead: When True, warns if sentence 1 starts with an inline
+      code span.
+    warn_bare_urls: When True, warns on bare `http://` or `https://` URLs.
+    pattern_counts: Optional extra regex match-count limits (for example,
+      overlay-configured link caps).
+  """
+
+  enabled: bool = False
+  warn_words: int | None = None
+  error_words: int | None = None
+  warn_words_per_sentence: int | None = None
+  error_words_per_sentence: int | None = None
+  warn_sentences: int | None = None
+  error_sentences: int | None = None
+  warn_line_refs: int | None = None
+  error_line_refs: int | None = None
+  warn_semicolons: int | None = None
+  error_semicolons: int | None = None
+  warn_parentheticals: int | None = None
+  error_parentheticals: int | None = None
+  warn_unique_backticks: int | None = None
+  error_unique_backticks: int | None = None
+  warn_backtick_lead: bool = False
+  warn_bare_urls: bool = False
+  pattern_counts: tuple[PatternCountLimit, ...] = ()
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -522,6 +595,7 @@ class ProfileConfig:
 
   Attributes:
     backtick_density: Body-prose inline code density thresholds.
+    short_prose_limits: Concise short-prose count and length thresholds.
     bold_colon_wall: Bold-lead bullet wall and bold paragraph thresholds.
     bold_label_echo: Bold-colon list label subject-echo settings.
     list_lead_count: Count-before-list lead-in settings.
@@ -542,6 +616,7 @@ class ProfileConfig:
   """
 
   backtick_density: BacktickDensityConfig = BacktickDensityConfig()
+  short_prose_limits: ShortProseLimitsConfig = ShortProseLimitsConfig()
   bold_colon_wall: BoldColonWallConfig = BoldColonWallConfig()
   bold_label_echo: BoldLabelEchoConfig = BoldLabelEchoConfig()
   list_lead_count: ListLeadCountConfig = ListLeadCountConfig()

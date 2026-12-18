@@ -42,32 +42,6 @@ class BacktickDensityTest(unittest.TestCase):
     self.assertFalse(result.ok)
     self.assertIn('table, footnote, or appendix', errors[0].fix)
 
-  def test_density_error_uses_custom_error_fix_hint(self):
-    words = ' '.join(['word'] * 120)
-    hint = 'Drop extra names instead of listing them.'
-    cfg = test_support.compile_test_config({
-        'profiles': {
-            'review': {
-                'backtick_density': {
-                    'enabled': True,
-                    'error_fix_hint': hint,
-                }
-            }
-        }
-    })
-    result = test_support.lint_structural(
-        f'{words} `one`, `two`, and `three`.\n',
-        profile='review',
-        config=cfg,
-    )
-    errors = [
-        finding
-        for finding in _by_rule(result, 'backtick-density')
-        if finding.severity == 'error'
-    ]
-    self.assertEqual(len(errors), 1)
-    self.assertEqual(errors[0].fix, hint)
-
   def test_short_snippet_flags_crowded_sentence(self):
     result = test_support.lint_structural(
         'Use `alpha`, `beta`, and `gamma` right here.\n'
@@ -1364,6 +1338,369 @@ class ProseIrTest(unittest.TestCase):
         ],
         [(11, 'bold-colon-wall', 'warning')],
         msg=test_support.format_findings(findings),
+    )
+
+
+class ShortProseLimitsTest(unittest.TestCase):
+
+  def _limit_findings(
+      self,
+      text: str,
+      *,
+      profile: str = 'review',
+      strict: bool = False,
+      config: models.CompiledConfig | None = None,
+  ) -> tuple[models.LintResult, list[models.Finding]]:
+    result = test_support.lint_structural(
+        text, profile=profile, strict=strict, config=config
+    )
+    return result, _by_rule(result, 'short-prose-limits')
+
+  def test_word_count_boundaries(self):
+    cfg = test_support.compile_test_config({
+        'profiles': {
+            'review': {
+                'short_prose_limits': {
+                    'warn_words': 60,
+                    'error_words': 85,
+                }
+            }
+        }
+    })
+    # Two sentences of 30 words each (60 total) stays clean.
+    clean = (' '.join(['word'] * 30) + '. ') * 2 + '\n'
+    warn = ' '.join(['word'] * 31) + '. ' + ' '.join(['word'] * 30) + '.\n'
+    still_warn = (
+        ' '.join(['word'] * 30)
+        + '. '
+        + ' '.join(['word'] * 28)
+        + '. '
+        + ' '.join(['word'] * 27)
+        + '.\n'
+    )
+    err = (
+        ' '.join(['word'] * 30)
+        + '. '
+        + ' '.join(['word'] * 28)
+        + '. '
+        + ' '.join(['word'] * 28)
+        + '.\n'
+    )
+    for label, text, want_sev in (
+        ('clean_60', clean, None),
+        ('warn_61', warn, 'warning'),
+        ('warn_85', still_warn, 'warning'),
+        ('error_86', err, 'error'),
+    ):
+      with self.subTest(case=label):
+        _, findings = self._limit_findings(text, profile='review', config=cfg)
+        word_hits = [
+            f
+            for f in findings
+            if 'Comment has' in f.message and 'words' in f.message
+        ]
+        got_sev = word_hits[0].severity if word_hits else None
+        self.assertEqual(
+            got_sev, want_sev, msg=test_support.format_findings(findings)
+        )
+
+  def test_review_default_allows_multi_sentence_comment_within_sentence_cap(
+      self,
+  ):
+    # 5 sentences of 24 words each (120 total, every sentence <= 32 words).
+    text = ' '.join([' '.join(['word'] * 24) + '.'] * 5) + '\n'
+    res, findings = self._limit_findings(text, profile='review', strict=True)
+    self.assertTrue(res.ok, msg=test_support.format_findings(res.findings))
+    self.assertEqual(res.findings, ())
+    self.assertEqual(findings, [])
+
+  def test_words_per_sentence_boundaries(self):
+    for count, want_sev in (
+        (32, None),
+        (33, 'warning'),
+        (50, 'warning'),
+        (51, 'error'),
+    ):
+      with self.subTest(count=count):
+        text = ' '.join(['word'] * count) + '.\n'
+        _, findings = self._limit_findings(text, profile='review')
+        sent_hits = [
+            f for f in findings if f.message.startswith('Sentence has')
+        ]
+        got_sev = sent_hits[0].severity if sent_hits else None
+        self.assertEqual(
+            got_sev, want_sev, msg=test_support.format_findings(findings)
+        )
+        if want_sev is not None:
+          self.assertIn('Split this into shorter sentences', sent_hits[0].fix)
+
+  def test_sentence_count_boundaries(self):
+    cfg = test_support.compile_test_config({
+        'profiles': {
+            'review': {
+                'short_prose_limits': {
+                    'warn_sentences': 2,
+                    'error_sentences': 3,
+                }
+            }
+        }
+    })
+    for count, want_sev in ((2, None), (3, 'warning'), (4, 'error')):
+      with self.subTest(count=count):
+        text = ' '.join(['Short sentence.'] * count) + '\n'
+        _, findings = self._limit_findings(text, profile='review', config=cfg)
+        hits = [f for f in findings if 'sentences' in f.message]
+        got_sev = hits[0].severity if hits else None
+        self.assertEqual(
+            got_sev, want_sev, msg=test_support.format_findings(findings)
+        )
+
+  def test_line_ref_boundaries(self):
+    cases = (
+        ('one_ref', 'See line 10 here.\n', None),
+        ('en_dash_range_is_one', 'See L10\u2013L20 here.\n', None),
+        (
+            'cache_levels_ignored',
+            'Keep L1/L2/L3 caches and L5/L6 clean.\n',
+            None,
+        ),
+        ('slash_prefixed_ignored', 'Check foo/L42 and bar/L99.\n', None),
+        ('two_refs_warn', 'See line 10 and L20-L24.\n', 'warning'),
+        ('two_ranges_warn', 'See lines 10-12, 20-22.\n', 'warning'),
+        ('hash_prefix_counts', 'See #L5 and #L9 here.\n', 'warning'),
+        ('three_refs_error', 'See line 10, lines 12-14, and L20.\n', 'error'),
+        (
+            'comma_and_list_counts_four',
+            'Repeats on lines 186, 200, 217, and 247.\n',
+            'error',
+        ),
+    )
+    for label, text, want_sev in cases:
+      with self.subTest(case=label):
+        _, findings = self._limit_findings(text, profile='review')
+        hits = [f for f in findings if 'line references' in f.message]
+        got_sev = hits[0].severity if hits else None
+        self.assertEqual(
+            got_sev, want_sev, msg=test_support.format_findings(findings)
+        )
+    _, list_findings = self._limit_findings(
+        'Repeats on lines 186, 200, 217, and 247.\n', profile='review'
+    )
+    self.assertIn('4 inline line references', list_findings[0].message)
+
+  def test_semicolon_boundaries_and_code_exclusion(self):
+    cases = (
+        ('zero_ok', 'First clause and second clause.\n', None),
+        ('one_warn', 'First clause; second clause.\n', 'warning'),
+        ('two_error', 'One; two; three.\n', 'error'),
+        ('in_code_ignored', 'Keep `a; b; c; d` inside code.\n', None),
+    )
+    for label, text, want_sev in cases:
+      with self.subTest(case=label):
+        _, findings = self._limit_findings(text, profile='review')
+        hits = [f for f in findings if 'semicolons' in f.message]
+        got_sev = hits[0].severity if hits else None
+        self.assertEqual(
+            got_sev, want_sev, msg=test_support.format_findings(findings)
+        )
+
+  def test_parenthetical_boundaries_and_markdown_link_exclusion(self):
+    cases = (
+        ('one_ok', 'Check this (one).\n', None),
+        ('two_warn', 'Check (one) and (two).\n', 'warning'),
+        ('three_error', 'Check (one), (two), and (three).\n', 'error'),
+        (
+            'markdown_links_ignored',
+            (
+                'See [a](https://example.com/1), [b](https://example.com/2), '
+                'and [c](https://example.com/3) (note).\n'
+            ),
+            None,
+        ),
+        (
+            'function_calls_ignored',
+            'Call foo(x), bar(y), and baz(z) here.\n',
+            None,
+        ),
+        (
+            'empty_parens_ignored',
+            'Call helper() and other() and third() and () and (   ).\n',
+            None,
+        ),
+        (
+            'code_only_parentheticals_count',
+            'Check (`foo`) and (`bar`).\n',
+            'warning',
+        ),
+        (
+            'unclosed_resets_after_blank_line',
+            'See (unclosed here.\n\nCheck (one) and (two).\n',
+            'warning',
+        ),
+        (
+            'unclosed_resets_after_non_contiguous_line',
+            'See (unclosed here.\n```\ncode\n```\nCheck (one) and (two).\n',
+            'warning',
+        ),
+    )
+    for label, text, want_sev in cases:
+      with self.subTest(case=label):
+        _, findings = self._limit_findings(text, profile='review')
+        hits = [f for f in findings if 'parentheticals' in f.message]
+        got_sev = hits[0].severity if hits else None
+        self.assertEqual(
+            got_sev, want_sev, msg=test_support.format_findings(findings)
+        )
+
+  def test_unique_backtick_boundaries_and_fix_hint(self):
+    cases = (
+        ('three_unique_repeated', 'Use `a`, `b`, `c`, and `a` again.\n', None),
+        ('four_warn', 'Use `a`, `b`, `c`, and `d`.\n', 'warning'),
+        ('six_warn', 'Use `a`, `b`, `c`, `d`, `e`, and `f`.\n', 'warning'),
+        (
+            'seven_error',
+            'Use `a`, `b`, `c`, `d`, `e`, `f`, and `g`.\n',
+            'error',
+        ),
+    )
+    for label, text, want_sev in cases:
+      with self.subTest(case=label):
+        _, findings = self._limit_findings(text, profile='review')
+        hits = [f for f in findings if 'unique inline code spans' in f.message]
+        got_sev = hits[0].severity if hits else None
+        self.assertEqual(
+            got_sev, want_sev, msg=test_support.format_findings(findings)
+        )
+        if want_sev == 'error':
+          self.assertIn('drop extra names', hits[0].fix)
+
+  def test_backtick_lead_warning_only(self):
+    res, findings = self._limit_findings(
+        '`foo` skips validation here.\n', profile='review'
+    )
+    self.assertTrue(res.ok)
+    hits = [
+        f
+        for f in findings
+        if 'starts with a backticked identifier' in f.message
+    ]
+    self.assertEqual(len(hits), 1)
+    self.assertEqual(hits[0].severity, 'warning')
+
+    _, clean_findings = self._limit_findings(
+        'Skipping `foo` drops validation.\n', profile='review'
+    )
+    self.assertEqual(clean_findings, [])
+
+  def test_toml_frontmatter_and_fenced_code_are_masked(self):
+    doc = textwrap.dedent("""\
+        +++
+        path = "//repo/foo.py"
+        start_line = 42
+        note = "one; two; three; four; line 1; line 2; line 3; line 4"
+        +++
+
+        Keep the cache check before returning.
+
+        ```python
+        # line 1, line 2, line 3, line 4; a; b; c; d (1) (2) (3) (4)
+        # `s1` `s2` `s3` `s4` `s5` `s6` `s7` `s8`
+        ```
+        """)
+    res, findings = self._limit_findings(doc, profile='review', strict=True)
+    self.assertTrue(res.ok, msg=test_support.format_findings(res.findings))
+    self.assertEqual(findings, [])
+
+  def test_pattern_counts_and_disabled_default_on_other_profiles(self):
+    cfg = test_support.compile_test_config({
+        'profiles': {
+            'review': {
+                'short_prose_limits': {
+                    'pattern_counts': [{
+                        'pattern': r'\bref/\w+',
+                        'warn': 1,
+                        'message': 'Too many refs ({count}; {limit}).',
+                        'fix': 'Cite at most one ref.',
+                    }]
+                }
+            }
+        }
+    })
+    _, one_ref = self._limit_findings(
+        'See ref/one here.\n', profile='review', config=cfg
+    )
+    self.assertEqual(one_ref, [])
+    res_two, two_refs = self._limit_findings(
+        'See ref/one and ref/two here.\n', profile='review', config=cfg
+    )
+    self.assertTrue(res_two.ok)
+    self.assertEqual(len(two_refs), 1)
+    self.assertEqual(two_refs[0].severity, 'warning')
+    self.assertIn('Too many refs (2; warn >1).', two_refs[0].message)
+
+    long_text = (' '.join(['word'] * 45) + '. ') * 3 + '\n'
+    for profile in ('human-doc', 'chat', 'bug', 'notes'):
+      with self.subTest(profile=profile):
+        _, findings = self._limit_findings(long_text, profile=profile)
+        self.assertEqual(findings, [])
+
+  def test_bare_url_warning_on_review_only(self):
+    doc = (
+        'See https://example.com/foo and http://example.org/bar for details.\n'
+    )
+    res = test_support.lint_structural(doc, profile='review')
+    self.assertTrue(res.ok, msg=test_support.format_findings(res.findings))
+    hits = _by_rule(res, 'bare-url')
+    self.assertEqual(
+        len(hits), 2, msg=test_support.format_findings(res.findings)
+    )
+    self.assertEqual(
+        [h.match for h in hits],
+        [
+            'https://example.com/foo',
+            'http://example.org/bar',
+        ],
+    )
+    for hit in hits:
+      self.assertEqual(hit.severity, 'warning')
+      self.assertEqual(
+          hit.fix,
+          'Wrap the URL in descriptive Markdown link text '
+          '(for example, [the style guide](url)).',
+      )
+
+    safety_res = test_support.lint_structural(
+        doc, profile='review', safety_only=True
+    )
+    self.assertEqual(_by_rule(safety_res, 'bare-url'), [])
+
+    for profile in ('human-doc', 'chat', 'bug', 'notes'):
+      with self.subTest(profile=profile):
+        other_res = test_support.lint_structural(doc, profile=profile)
+        self.assertEqual(_by_rule(other_res, 'bare-url'), [])
+
+    clean_doc = textwrap.dedent("""\
+        +++
+        path = "https://example.com/frontmatter"
+        start_line = 1
+        +++
+
+        See [the guide](https://example.com/md), <https://example.com/angle>,
+        and `https://example.com/code`, plus issue/123 and ref/456.
+
+        ```text
+        https://example.com/fenced
+        ```
+
+        [ref]: https://example.com/ref
+        """)
+    clean_res = test_support.lint_structural(
+        clean_doc, profile='review', strict=True
+    )
+    self.assertEqual(
+        _by_rule(clean_res, 'bare-url'),
+        [],
+        msg=test_support.format_findings(clean_res.findings),
     )
 
 

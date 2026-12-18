@@ -30,6 +30,23 @@ _ORG_LIST_LEAD_EMOJI_RE = re.compile(
     r'^(?:[ \t]*(?:[-+]|\d+[.)])|[ \t]+\*)[ \t]+(?:\[[ xX-]\][ \t]+)?'
     rf'({_DECORATIVE_EMOJI_CLASS})'
 )
+_LINE_NUM_ITEM_RE = re.compile(r'\d+(?:\s*[-\u2013]\s*\d+)?')
+_LINE_REF_RE = re.compile(
+    r'(?:'
+    r'\b(?i:lines?)\s+(\d+(?:\s*[-\u2013]\s*\d+)?'
+    r'(?:\s*,\s*(?:and\s+)?\d+(?:\s*[-\u2013]\s*\d+)?|'
+    r'\s+and\s+\d+(?:\s*[-\u2013]\s*\d+)?)*)\b'
+    r'|#L\d+(?:[-\u2013]L?\d+)?\b'
+    r'|(?<![/\w])L\d+[-\u2013]L?\d+\b'
+    r'|(?<![/\w])L\d{2,}\b'
+    r')'
+)
+_SEMICOLON_RE = re.compile(r';')
+_SHORT_PROSE_RULE = 'short-prose-limits'
+_UNIQUE_BACKTICKS_FIX = (
+    'Describe roles in plain English and drop extra names instead of moving '
+    'them to a table, footnote, or <details> block.'
+)
 
 
 def _scan_prose_regex(
@@ -340,12 +357,8 @@ def check_backtick_density(
       if is_error:
         limit = f'max {cfg.error_per_100w:.1f}'
         fix = (
-            cfg.error_fix_hint
-            if cfg.error_fix_hint is not None
-            else (
-                'Refer to concepts by plain role names and move symbol lists '
-                'to a table, footnote, or appendix.'
-            )
+            'Refer to concepts by plain role names and move symbol lists '
+            'to a table, footnote, or appendix.'
         )
       else:
         limit = f'warn >{cfg.warn_per_100w:.1f}'
@@ -370,4 +383,347 @@ def check_backtick_density(
     findings.extend(
         _check_block_sentence_crowding(doc, block, cfg.max_per_sentence)
     )
+  return tuple(findings)
+
+
+def _threshold_severity(
+    count: int, warn: int | None, error: int | None
+) -> tuple[models.Severity, str] | None:
+  """Returns `(severity, limit_label)` when `count` exceeds a threshold."""
+  if error is not None and count > error:
+    return ('error', f'max {error}')
+  if warn is not None and count > warn:
+    return ('warning', f'warn >{warn}')
+  return None
+
+
+def _find_pattern_matches(
+    lines: Sequence[tuple[int, str]], pattern: re.Pattern[str]
+) -> list[tuple[int, int, str]]:
+  """Returns 1-based `(line, col, text)` matches for `pattern` across lines."""
+  matches: list[tuple[int, int, str]] = []
+  for line_index, text in lines:
+    for match in pattern.finditer(text):
+      matches.append((line_index + 1, match.start() + 1, match.group(0)))
+  return matches
+
+
+def _count_line_refs(
+    lines: Sequence[tuple[int, str]],
+) -> tuple[int, tuple[int, int] | None]:
+  """Returns `(count, first_line_col)` for inline line references."""
+  count = 0
+  first_pos: tuple[int, int] | None = None
+  for line_index, text in lines:
+    for match in _LINE_REF_RE.finditer(text):
+      if first_pos is None:
+        first_pos = (line_index + 1, match.start() + 1)
+      if match.group(1) is not None:
+        count += len(_LINE_NUM_ITEM_RE.findall(match.group(1)))
+      else:
+        count += 1
+  return (count, first_pos)
+
+
+def _count_parentheticals(
+    lines: Sequence[tuple[int, str]],
+    uncommented_lines: Sequence[str],
+) -> list[tuple[int, int]]:
+  """Returns 1-based `(line, col)` starts of non-empty top-level `(...)`."""
+  starts: list[tuple[int, int]] = []
+  depth = 0
+  open_pos: tuple[int, int] | None = None
+  has_content = False
+  prev_line_index: int | None = None
+  for line_index, text in lines:
+    raw_line = uncommented_lines[line_index]
+    if (prev_line_index is not None and line_index != prev_line_index + 1) or (
+        not text.strip() and not raw_line.strip()
+    ):
+      depth = 0
+      open_pos = None
+      has_content = False
+    prev_line_index = line_index
+    for col_index, char in enumerate(text):
+      if char == '(':
+        if depth == 0:
+          if col_index > 0 and not (
+              text[col_index - 1].isspace() or text[col_index - 1] in '([{"\''
+          ):
+            continue
+          open_pos = (line_index + 1, col_index + 1)
+          has_content = False
+        depth += 1
+      elif char == ')' and depth > 0:
+        depth -= 1
+        if depth == 0:
+          if has_content and open_pos is not None:
+            starts.append(open_pos)
+          open_pos = None
+          has_content = False
+      elif depth > 0 and (
+          not char.isspace() or not raw_line[col_index].isspace()
+      ):
+        has_content = True
+  return starts
+
+
+def check_short_prose_limits(
+    doc: models.MaskedDocument, cfg: models.ShortProseLimitsConfig
+) -> tuple[models.Finding, ...]:
+  """Checks concise short-prose bounds (words, sentences, clauses, spans)."""
+  eligible_indices: set[int] = set()
+  eligible_lines: list[tuple[int, str]] = []
+  total_words = 0
+  unique_spans: dict[str, models.CodeSpan] = {}
+  first_anchor: tuple[int, int] | None = None
+
+  for line_index, zone in enumerate(doc.zones):
+    disabled = doc.suppressions[line_index].disabled_rules
+    if (
+        (zone & prose_ir.DENSITY_SKIP_ZONES)
+        or '*' in disabled
+        or _SHORT_PROSE_RULE in disabled
+    ):
+      continue
+    eligible_indices.add(line_index)
+    prose_line = doc.prose_lines[line_index]
+    eligible_lines.append((line_index, prose_line))
+    line_spans = doc.spans_by_line.get(line_index, ())
+    if first_anchor is None and (prose_line.strip() or line_spans):
+      stripped = prose_line.lstrip()
+      prose_col = (len(prose_line) - len(stripped) + 1) if stripped else 0
+      span_col = line_spans[0].col if line_spans else 0
+      if prose_col and span_col:
+        first_anchor = (line_index + 1, min(prose_col, span_col))
+      else:
+        first_anchor = (line_index + 1, prose_col or span_col or 1)
+    total_words += len(mask_blocks.WORD_RE.findall(prose_line)) + len(
+        line_spans
+    )
+    for span in line_spans:
+      if token := span.content.strip():
+        unique_spans.setdefault(token, span)
+
+  if not eligible_lines:
+    return ()
+
+  anchor_line, anchor_col = first_anchor or (eligible_lines[0][0] + 1, 1)
+  findings: list[models.Finding] = []
+
+  if hit := _threshold_severity(total_words, cfg.warn_words, cfg.error_words):
+    severity, limit = hit
+    findings.append(
+        models.structural_finding(
+            doc,
+            anchor_line,
+            anchor_col,
+            _SHORT_PROSE_RULE,
+            f'{total_words} words',
+            f'Comment has {total_words} words ({limit}).',
+            'Trim extra clauses and keep the comment to 1-2 short sentences.',
+            severity=severity,
+        )
+    )
+
+  sentences: list[prose_ir.ProseSentence] = []
+  for block in prose_ir.iter_prose_blocks(
+      doc,
+      skip_zones=prose_ir.DENSITY_SKIP_ZONES,
+      eligible_lines=eligible_indices,
+  ):
+    sentences.extend(prose_ir.iter_sentences(doc, block))
+
+  if hit := _threshold_severity(
+      len(sentences), cfg.warn_sentences, cfg.error_sentences
+  ):
+    severity, limit = hit
+    threshold = (
+        cfg.error_sentences
+        if severity == 'error' and cfg.error_sentences is not None
+        else (cfg.warn_sentences or 0)
+    )
+    target = sentences[min(threshold, len(sentences) - 1)]
+    findings.append(
+        models.structural_finding(
+            doc,
+            target.line,
+            target.col,
+            _SHORT_PROSE_RULE,
+            f'{len(sentences)} sentences',
+            f'Comment has {len(sentences)} sentences ({limit}).',
+            'Keep the comment to 1-2 short, plain-English sentences.',
+            severity=severity,
+        )
+    )
+
+  for sentence in sentences:
+    if hit := _threshold_severity(
+        sentence.word_count,
+        cfg.warn_words_per_sentence,
+        cfg.error_words_per_sentence,
+    ):
+      severity, limit = hit
+      findings.append(
+          models.structural_finding(
+              doc,
+              sentence.line,
+              sentence.col,
+              _SHORT_PROSE_RULE,
+              f'{sentence.word_count} words',
+              f'Sentence has {sentence.word_count} words ({limit}).',
+              'Split this into shorter sentences or cut extra clauses so it '
+              'stays easy to skim.',
+              severity=severity,
+          )
+      )
+
+  if cfg.warn_backtick_lead and sentences:
+    first_sentence = sentences[0]
+    if first_sentence.code_spans:
+      lead_span = first_sentence.code_spans[0]
+      if (
+          lead_span.line == first_sentence.line
+          and lead_span.col == first_sentence.col
+      ):
+        findings.append(
+            models.structural_finding(
+                doc,
+                lead_span.line,
+                lead_span.col,
+                _SHORT_PROSE_RULE,
+                lead_span.content,
+                'First sentence starts with a backticked identifier.',
+                'Start with a plain-English subject describing the behavior.',
+                severity='warning',
+            )
+        )
+
+  if hit := _threshold_severity(
+      len(unique_spans),
+      cfg.warn_unique_backticks,
+      cfg.error_unique_backticks,
+  ):
+    severity, limit = hit
+    first_span = next(iter(unique_spans.values()))
+    findings.append(
+        models.structural_finding(
+            doc,
+            first_span.line,
+            first_span.col,
+            _SHORT_PROSE_RULE,
+            f'{len(unique_spans)} spans',
+            f'Comment has {len(unique_spans)} unique inline code spans '
+            f'({limit}).',
+            _UNIQUE_BACKTICKS_FIX,
+            severity=severity,
+        )
+    )
+
+  if cfg.warn_line_refs is not None or cfg.error_line_refs is not None:
+    line_ref_count, first_ref = _count_line_refs(eligible_lines)
+    if (
+        hit := _threshold_severity(
+            line_ref_count, cfg.warn_line_refs, cfg.error_line_refs
+        )
+    ) and first_ref is not None:
+      severity, limit = hit
+      ref_line, ref_col = first_ref
+      findings.append(
+          models.structural_finding(
+              doc,
+              ref_line,
+              ref_col,
+              _SHORT_PROSE_RULE,
+              f'{line_ref_count} line refs',
+              f'Comment has {line_ref_count} inline line references ({limit}).',
+              'Anchor on the first occurrence and note that it repeats '
+              'instead of listing line numbers.',
+              severity=severity,
+          )
+      )
+
+  if cfg.warn_semicolons is not None or cfg.error_semicolons is not None:
+    semicolon_matches = _find_pattern_matches(eligible_lines, _SEMICOLON_RE)
+    if hit := _threshold_severity(
+        len(semicolon_matches), cfg.warn_semicolons, cfg.error_semicolons
+    ):
+      severity, limit = hit
+      semi_line, semi_col, _ = semicolon_matches[0]
+      findings.append(
+          models.structural_finding(
+              doc,
+              semi_line,
+              semi_col,
+              _SHORT_PROSE_RULE,
+              ';',
+              f'Comment has {len(semicolon_matches)} semicolons ({limit}).',
+              'Cut semicolon-chained clauses instead of stuffing one sentence.',
+              severity=severity,
+          )
+      )
+
+  if (
+      cfg.warn_parentheticals is not None
+      or cfg.error_parentheticals is not None
+  ):
+    paren_positions = _count_parentheticals(
+        eligible_lines, doc.uncommented_lines
+    )
+    if hit := _threshold_severity(
+        len(paren_positions), cfg.warn_parentheticals, cfg.error_parentheticals
+    ):
+      severity, limit = hit
+      paren_line, paren_col = paren_positions[0]
+      findings.append(
+          models.structural_finding(
+              doc,
+              paren_line,
+              paren_col,
+              _SHORT_PROSE_RULE,
+              f'{len(paren_positions)} parentheticals',
+              f'Comment has {len(paren_positions)} parentheticals ({limit}).',
+              'Cut stacked parenthetical caveats rather than nesting asides.',
+              severity=severity,
+          )
+      )
+
+  if cfg.warn_bare_urls:
+    for dest in doc.link_dests:
+      if not dest.is_bare or (dest.line - 1) not in eligible_indices:
+        continue
+      findings.append(
+          models.structural_finding(
+              doc,
+              dest.line,
+              dest.col,
+              'bare-url',
+              dest.url,
+              'Avoid bare URLs in prose.',
+              'Wrap the URL in descriptive Markdown link text '
+              '(for example, [the style guide](url)).',
+              severity='warning',
+          )
+      )
+
+  for pattern_limit in cfg.pattern_counts:
+    matches = _find_pattern_matches(eligible_lines, pattern_limit.regex)
+    if hit := _threshold_severity(
+        len(matches), pattern_limit.warn, pattern_limit.error
+    ):
+      severity, limit = hit
+      match_line, match_col, first_token = matches[0]
+      findings.append(
+          models.structural_finding(
+              doc,
+              match_line,
+              match_col,
+              pattern_limit.rule,
+              first_token,
+              pattern_limit.message.format(count=len(matches), limit=limit),
+              pattern_limit.fix,
+              severity=severity,
+          )
+      )
+
   return tuple(findings)
