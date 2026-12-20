@@ -17,18 +17,22 @@ case "$MODE" in
   apps)
     LABEL="Apps"
     SCRIPT="${BIN_DIR}/rofi-apps.sh"
+    COLS="92"
     ;;
   workspace)
     LABEL="Workspace"
     SCRIPT="${BIN_DIR}/rofi-workspace.sh"
+    COLS="130"
     ;;
   move)
     LABEL="Move to Workspace"
     SCRIPT="${BIN_DIR}/rofi-move-to-workspace.sh"
+    COLS="130"
     ;;
   bug)
     LABEL="Bug Workspace"
     SCRIPT="${BIN_DIR}/rofi-bug-workspace.sh"
+    COLS="130"
     ;;
   *)
     echo "Usage: $(basename "$0") <apps|workspace|move|bug>" >&2
@@ -36,28 +40,26 @@ case "$MODE" in
     ;;
 esac
 
-# Capture currently focused window ID before the popup takes focus (needed for `move`)
+# Capture currently focused window ID before the popup takes focus (needed for `move` and monitor lookup)
 ORIG_WIN=$(/usr/local/bin/aerospace list-windows --focused --format '%{window-id}' 2>/dev/null | /usr/bin/head -n 1 || true)
 
 RESULT_FILE=$(/usr/bin/mktemp /tmp/rofi-popup.XXXXXX)
 trap '/bin/rm -f "$RESULT_FILE"' EXIT
 
-# Run a dedicated foreground kitty window (no --single-instance) so -o geometry
-# options always apply and we block cleanly until the popup closes.
-/Applications/kitty.app/Contents/MacOS/kitty \
+SCRIPT_PATH="${BASH_SOURCE[0]}"
+SCRIPT_DIR="$(cd "$(dirname "$SCRIPT_PATH")" && pwd)"
+POPUP_LAUNCHER="${SCRIPT_DIR}/rofi-popup-window.py"
+if [ ! -x "$POPUP_LAUNCHER" ]; then
+  POPUP_LAUNCHER="$(/usr/bin/python3 -c 'import os, sys; print(os.path.join(os.path.dirname(os.path.realpath(sys.argv[1])), "rofi-popup-window.py"))' "$SCRIPT_PATH")"
+fi
+
+# Run a dedicated foreground kitty window (no --single-instance) centered on the active display.
+"$POPUP_LAUNCHER" \
   --title "rofi-popup: ${LABEL}" \
-  -o remember_window_size=no \
-  -o initial_window_width=92c \
-  -o initial_window_height=22c \
-  -o window_padding_width=10 \
-  -o macos_titlebar_color=#1d1f21 \
-  -o macos_show_window_title_in=none \
-  -o hide_window_decorations=titlebar-and-corners \
-  -o macos_quit_when_last_window_closed=yes \
-  -o background=#1d1f21 \
-  -o foreground=#c5c8c6 \
-  -o confirm_os_window_close=0 \
-  "$SCRIPT" "$RESULT_FILE" 2>>"$LOG_FILE" || true
+  --cols "$COLS" \
+  --rows 22 \
+  --orig-win "$ORIG_WIN" \
+  -- "$SCRIPT" "$RESULT_FILE" 2>>"$LOG_FILE" || true
 
 [ -s "$RESULT_FILE" ] || exit 0
 RESULT=$(/bin/cat "$RESULT_FILE")

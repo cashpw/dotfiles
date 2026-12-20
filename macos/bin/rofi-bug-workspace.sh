@@ -70,34 +70,14 @@ fi
 [ -f "$CACHE_FILE" ] || /usr/bin/touch "$CACHE_FILE"
 
 # Format candidates with any cached bug titles so users can search by ID or title words
-LIST=$(/usr/bin/python3 - "$CACHE_FILE" "$TITLE_CACHE" <<'PY'
-import os, re, sys
+SCRIPT_PATH="${BASH_SOURCE[0]}"
+SCRIPT_DIR="$(cd "$(dirname "$SCRIPT_PATH")" && pwd)"
+LIST_HELPER="${SCRIPT_DIR}/rofi-workspace-list.py"
+if [ ! -x "$LIST_HELPER" ]; then
+  LIST_HELPER="$(/usr/bin/python3 -c 'import os, sys; print(os.path.join(os.path.dirname(os.path.realpath(sys.argv[1])), "rofi-workspace-list.py"))' "$SCRIPT_PATH")"
+fi
 
-ws_path, title_path = sys.argv[1], sys.argv[2]
-titles = {}
-if os.path.exists(title_path):
-    with open(title_path, "r", encoding="utf-8", errors="replace") as f:
-        for line in f:
-            parts = line.rstrip("\n").split("\t", 1)
-            if len(parts) == 2 and parts[0] and parts[1]:
-                titles[parts[0]] = parts[1]
-
-seen = set()
-if os.path.exists(ws_path):
-    with open(ws_path, "r", encoding="utf-8", errors="replace") as f:
-        for line in f:
-            ws = line.strip()
-            if not ws or ws in seen:
-                continue
-            seen.add(ws)
-            m = re.match(r"^(?:b|bug-)([0-9]{5,})(?:[-_].*)?$", ws, re.IGNORECASE)
-            title = titles.get(m.group(1), "") if m else ""
-            if title:
-                print(f"{ws}\t{ws:<26} {title}")
-            else:
-                print(f"{ws}\t{ws}")
-PY
-)
+LIST=$("$LIST_HELPER" bug "$CACHE_FILE" "$TITLE_CACHE")
 
 FZF_OUT=$(printf '%s\n' "$LIST" | fzf --with-nth=2 --delimiter=$'\t' \
   --print-query --expect=alt-enter \

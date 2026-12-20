@@ -30,6 +30,8 @@
     ~/.local/bin/:
       glob: true
       path: macos/bin/*
+    ~/Library/LaunchAgents/com.cashweaver.aerospace-focus-follows-mouse.plist: macos/LaunchAgents/com.cashweaver.aerospace-focus-follows-mouse.plist
+    ~/Library/LaunchAgents/com.cashweaver.jetski-status-poller.plist: macos/LaunchAgents/com.cashweaver.jetski-status-poller.plist
     ~/Library/LaunchAgents/com.cashweaver.notify-listener.plist: macos/LaunchAgents/com.cashweaver.notify-listener.plist
     ~/Library/LaunchAgents/com.cashweaver.notify-tunnel.plist: macos/LaunchAgents/com.cashweaver.notify-tunnel.plist
     ~/Library/LaunchAgents/com.cashweaver.url-listener.plist: macos/LaunchAgents/com.cashweaver.url-listener.plist

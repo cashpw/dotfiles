@@ -16,6 +16,10 @@ brew "neovim"
 brew "btop"
 
 cask "font-fira-code-nerd-font"
+cask "font-symbols-only-nerd-font"
+cask "font-dejavu"
+cask "font-noto-sans-symbols"
+cask "font-noto-sans-symbols-2"
 cask "swiftbar"
 cask "handy"
 # Note: felixkratz/formulae/sketchybar and borders compile from source and invoke

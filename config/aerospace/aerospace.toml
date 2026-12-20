@@ -23,7 +23,9 @@ accordion-padding = 30
 default-root-container-layout = 'tiles'
 default-root-container-orientation = 'auto'
 
-# Mouse follows focus (on monitor switch and window focus change)
+# Mouse follows focus (on monitor switch and window focus change).
+# Focus-follows-mouse is handled by the aerospace-focus-follows-mouse LaunchAgent
+# (which restricts hover focus to visible workspaces and suppresses during transitions).
 on-focused-monitor-changed = ['move-mouse monitor-lazy-center']
 on-focus-changed = ['move-mouse window-lazy-center']
 
@@ -34,7 +36,7 @@ automatically-unhide-macos-hidden-apps = true
 persistent-workspaces = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"]
 
 on-mode-changed = ['exec-and-forget /usr/bin/open -g "swiftbar://refreshplugin?name=aerospace"']
-focus-follows-mouse.enabled = true
+focus-follows-mouse.enabled = false
 key-mapping.preset = 'qwerty'
 
 # Match Sway's zero-gap dense layout
