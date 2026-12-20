@@ -61,16 +61,25 @@ if [ "$(uname -s)" = "Linux" ]; then
   fi
 fi
 
-# On non-work machines, link personal AI prompts, rules, skills, doc templates,
-# and Gemini defaults without touching work-managed symlinks on work hosts.
-if [ "${profile:-personal}" != "work" ]; then
+# Link personal AI prompts, rules, skills, doc templates, and Gemini/Jetski
+# defaults whenever no machine-local work overlay manages them (covers both
+# personal hosts and work laptops without a local Piper overlay).
+if [ ! -x "$HOME/.config/dotfiles-local/setup_env.sh" ]; then
   safe_link "${DOTFILES_DIR}/config/ai/prompts" "$HOME/.config/ai/prompts"
   safe_link "${DOTFILES_DIR}/config/ai/rules" "$HOME/.config/ai/rules"
   safe_link "${DOTFILES_DIR}/config/ai/skills" "$HOME/.config/ai/skills"
   safe_link "${DOTFILES_DIR}/config/ai/doc-templates" "$HOME/.config/ai/doc-templates"
   safe_link "${DOTFILES_DIR}/config/ai/prompts" "$HOME/.gemini/config/prompts"
-  safe_link "${DOTFILES_DIR}/config/ai/rules" "$HOME/.gemini/config/rules"
+  if [ -L "$HOME/.gemini/config/rules" ]; then
+    rm "$HOME/.gemini/config/rules"
+  fi
+  safe_link "${DOTFILES_DIR}/gemini/rules.json" "$HOME/.gemini/config/rules.json"
+  safe_link "${DOTFILES_DIR}/gemini/skills.json" "$HOME/.gemini/config/skills.json"
+  safe_link "${DOTFILES_DIR}/gemini/GEMINI.md" "$HOME/.gemini/config/GEMINI.md"
   safe_link "${DOTFILES_DIR}/gemini/GEMINI.md" "$HOME/.gemini/GEMINI.md"
+
+  mkdir -p "$HOME/.gemini/jetski"
+  safe_link "${DOTFILES_DIR}/config/ai/skills" "$HOME/.gemini/jetski/skills"
 
   mkdir -p "$HOME/.local/bin"
   safe_link "${DOTFILES_DIR}/config/ai/lint_prose/lint_prose.py" "$HOME/.local/bin/lint_prose"

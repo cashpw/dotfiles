@@ -44,7 +44,7 @@
     ~/.gemini/:
       glob: true
       path: gemini/*
-      exclude: [gemini/GEMINI.md]
+      exclude: [gemini/GEMINI.md, gemini/rules.json, gemini/skills.json]
     ~/.var/app/io.github.hrkfdn.ncspot/config/ncspot/config.toml:
       path: config/ncspot/config.toml
       create: true
