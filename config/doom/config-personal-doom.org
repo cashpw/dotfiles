@@ -583,6 +583,50 @@ This should be hooked to `projectile-after-switch-project-hook'."
           (funcall +workspaces-switch-project-function proot))))))
 #+end_src
 
+Skip =persp-delete-frame= on dead frames. In Emacs 31, =server-delete-client= calls =delete-terminal=, which can re-enter =delete-frame-functions= with an already-dead client frame and log =[persp-mode] Error: Can not deactivate frame=.
+
+#+begin_src emacs-lisp :tangle config-personal.el :results none
+(advice-add 'persp-delete-frame :before-while #'frame-live-p)
+#+end_src
+
+Guard =liberime-load= so missing =librime= headers or binaries (for example on macOS hosts without =librime=) do not trigger failing =make liberime-build= popups (="*liberime build help*"= or ="*liberime load*"=) on first keypress or file open. Explicit interactive =M-x liberime-load= and =M-x liberime-build= remain available; =pyim-liberime= already falls back to =quanpin= dynamically when =liberime-core= is unloaded.
+
+#+begin_src emacs-lisp :tangle config-personal.el :results none
+(defun cashpw/liberime-available-p ()
+  "Return non-nil when `liberime-core' is available or buildable on this host."
+  (or (featurep 'liberime-core)
+      (when-let* ((mod (bound-and-true-p liberime-module-file)))
+        (file-exists-p mod))
+      (when-let* ((lib (locate-library "liberime"))
+                  (libdir (file-name-directory lib)))
+        (locate-library "liberime-core" nil
+                        (list libdir
+                              (expand-file-name "src" libdir)
+                              (expand-file-name "build" libdir))))
+      (and (bound-and-true-p liberime-auto-build)
+           module-file-suffix
+           (executable-find "gcc")
+           (executable-find "make")
+           (let ((rime-path (getenv "RIME_PATH")))
+             (cl-some (lambda (dir)
+                        (file-exists-p (expand-file-name "rime_api.h" dir)))
+                      (append
+                       (when (and rime-path (not (string-empty-p rime-path)))
+                         (list (expand-file-name "src" rime-path)))
+                       (mapcan (lambda (var)
+                                 (when-let* ((val (getenv var)))
+                                   (split-string val path-separator t)))
+                               '("CPATH" "C_INCLUDE_PATH"))
+                       '("/usr/include" "/usr/local/include")))))))
+
+(defun cashpw/liberime-load-guard-p (&rest _)
+  "Allow `liberime-load' when `liberime' is available or invoked interactively."
+  (or (eq this-command 'liberime-load)
+      (cashpw/liberime-available-p)))
+
+(advice-add 'liberime-load :before-while #'cashpw/liberime-load-guard-p)
+#+end_src
+
 Harden =popon=, =emojify=, and =flymake-popon= against terminal/daemon freezes and timer re-entrancy via =lisp/cashpw-display-guards.el=. Prevents =popon--make-framebuffer= from looping forever when =(window-end)= sits on an ='invisible= property or overlay, disables =emojify='s =sit-for= re-entrancy inside =jit-lock= (and inhibits =emojify-mode= under ='image= style on non-image displays), and moves =flymake-popon= onto a context-guarded idle timer.
 
 #+begin_src emacs-lisp :tangle config-personal.el :results none
@@ -594,6 +638,123 @@ Harden =popon=, =emojify=, and =flymake-popon= against terminal/daemon freezes a
 #+end_src
 
 #+begin_src emacs-lisp :tangle tests.el :results none
+(ert-deftest cashpw/persp-delete-frame-skips-dead-frame-test ()
+  "Verify `persp-delete-frame' is guarded by `frame-live-p' and skips dead frames."
+  (require 'persp-mode)
+  (should (advice-member-p #'frame-live-p 'persp-delete-frame))
+  (let* ((dead-frame (let ((after-make-frame-functions nil)
+                           (delete-frame-functions nil))
+                       (ignore-errors
+                         (let ((f (make-frame)))
+                           (delete-frame f)
+                           f))))
+         (deactivated-frames nil)
+         (saved-frames nil)
+         (logged-messages nil)
+         (persp-before-deactivate-functions
+          (list (lambda (type)
+                  (when (eq type 'frame)
+                    (push (selected-frame) deactivated-frames))))))
+    (when dead-frame
+      (should (framep dead-frame))
+      (should-not (frame-live-p dead-frame)))
+    (cl-letf (((symbol-function 'persp-frame-save-state)
+               (lambda (frame &rest _)
+                 (push frame saved-frames)))
+              ((symbol-function 'persp--do-auto-action-if-needed)
+               #'ignore)
+              ((symbol-function 'message)
+               (lambda (fmt &rest args)
+                 (push (apply #'format fmt args) logged-messages))))
+      ;; Dead/non-live frames skip deactivation without logging an error.
+      (when dead-frame
+        (should-not (persp-delete-frame dead-frame)))
+      (should-not (persp-delete-frame nil))
+      (should-not (persp-delete-frame 'dead-frame-sentinel))
+      (should (null deactivated-frames))
+      (should (null saved-frames))
+      (should-not (cl-some (lambda (msg)
+                             (string-match-p "\\[persp-mode\\] Error" msg))
+                           logged-messages))
+      ;; Live frame still runs deactivation cleanly.
+      (persp-delete-frame (selected-frame))
+      (should (equal deactivated-frames (list (selected-frame))))
+      (should (equal saved-frames (list (selected-frame)))))))
+
+(ert-deftest cashpw/liberime-guard-test ()
+  "Verify `liberime-load' `:before-while' guard and `cashpw/liberime-available-p'."
+  (should (advice-member-p #'cashpw/liberime-load-guard-p 'liberime-load))
+  (let* ((tmp-dir (make-temp-file "liberime-guard-test-" t))
+         (fake-module (expand-file-name "liberime-core.so" tmp-dir))
+         (fake-rime-src (expand-file-name "rime/src" tmp-dir))
+         (fake-rime-header (expand-file-name "rime_api.h" fake-rime-src))
+         (orig-locate (symbol-function 'locate-library))
+         (orig-exists (symbol-function 'file-exists-p))
+         (orig-exec (symbol-function 'executable-find)))
+    (unwind-protect
+        (progn
+          (with-temp-file fake-module (insert ""))
+          (make-directory fake-rime-src t)
+          (with-temp-file fake-rime-header (insert ""))
+          (unless (featurep 'liberime-core)
+            (let ((process-environment (copy-sequence process-environment))
+                  (liberime-module-file nil)
+                  (liberime-auto-build t)
+                  (module-file-suffix ".so"))
+              (setenv "RIME_PATH" nil)
+              (setenv "CPATH" nil)
+              (setenv "C_INCLUDE_PATH" nil)
+              (cl-letf (((symbol-function 'locate-library)
+                         (lambda (library &rest args)
+                           (unless (equal library "liberime-core")
+                             (apply orig-locate library args))))
+                        ((symbol-function 'file-exists-p)
+                         (lambda (path)
+                           (and (not (member path '("/usr/include/rime_api.h"
+                                                    "/usr/local/include/rime_api.h")))
+                                (funcall orig-exists path))))
+                        ((symbol-function 'executable-find)
+                         (lambda (cmd &rest args)
+                           (if (member cmd '("gcc" "make"))
+                               (concat "/usr/bin/" cmd)
+                             (apply orig-exec cmd args)))))
+                ;; Absent module and headers -> nil.
+                (should-not (cashpw/liberime-available-p))
+                ;; Explicit `liberime-module-file' -> non-nil even without auto-build.
+                (let ((liberime-module-file fake-module)
+                      (liberime-auto-build nil))
+                  (should (cashpw/liberime-available-p)))
+                ;; `$RIME_PATH/src/rime_api.h' -> non-nil iff auto-build is enabled.
+                (setenv "RIME_PATH" (expand-file-name "rime" tmp-dir))
+                (should (cashpw/liberime-available-p))
+                (let ((liberime-auto-build nil))
+                  (should-not (cashpw/liberime-available-p))))))
+          ;; Advice skips automatic `liberime-load' when unavailable without popups,
+          ;; while allowing explicit interactive `M-x liberime-load'.
+          (require 'liberime)
+          (let ((build-called nil)
+                (popup-called nil)
+                (preexisting-load-buf (get-buffer "*liberime load*"))
+                (preexisting-help-buf (get-buffer "*liberime build help*")))
+            (cl-letf (((symbol-function 'cashpw/liberime-available-p)
+                       (lambda () nil))
+                      ((symbol-function 'liberime-build)
+                       (lambda (&rest _) (setq build-called t)))
+                      ((symbol-function 'pop-to-buffer)
+                       (lambda (&rest _) (setq popup-called t))))
+              (let ((this-command 'evil-next-line))
+                (should-not (liberime-load))
+                (should-not build-called)
+                (should-not popup-called)
+                (unless preexisting-load-buf
+                  (should-not (get-buffer "*liberime load*")))
+                (unless preexisting-help-buf
+                  (should-not (get-buffer "*liberime build help*"))))
+              (let ((this-command 'liberime-load))
+                (should (cashpw/liberime-load-guard-p))))))
+      (when (file-directory-p tmp-dir)
+        (delete-directory tmp-dir t)))))
+
 (ert-deftest cashpw/display-guards-integration-test ()
   "Verify `cashpw-display-guards' attaches to real `.eln' packages and prevents hangs."
   (require 'cashpw-display-guards)

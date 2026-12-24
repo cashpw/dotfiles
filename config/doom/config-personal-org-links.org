@@ -299,7 +299,8 @@ Pass INITIAL-INPUT, FILTER-FN, SORT-FN, REQUIRE-MATCH, and PROMPT to `org-roam-n
    (format ":org-pandoc-%s" o)))
 
 (use-package! ox-pandoc
-  :after (:all org)
+  :when (executable-find "pandoc")
+  :after ox
   :config
   (setq
    org-pandoc-format-extensions '(pipe_tables+raw_html)
@@ -380,6 +381,14 @@ Reference: https://github.com/kawabata/ox-pandoc/issues/18#issuecomment-26297933
 (defun org-pandoc-publish-to-plain (plist filename pub-dir)
   "Publish to plain text using Pandoc with PLIST, FILENAME, and PUB-DIR."
   (org-pandoc-publish-to 'plain plist filename pub-dir))
+#+end_src
+
+#+begin_src emacs-lisp :tangle tests.el :results none
+(ert-deftest cashpw/ox-pandoc-guarded-when-pandoc-absent-test ()
+  "Verify `ox-pandoc' stays unloaded when `pandoc' is absent."
+  (unless (executable-find "pandoc")
+    (require 'ox)
+    (should-not (featurep 'ox-pandoc))))
 #+end_src
 
 ** Hugo

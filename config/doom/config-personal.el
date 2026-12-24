@@ -1050,6 +1050,42 @@ This should be hooked to `projectile-after-switch-project-hook'."
         (unless current-prefix-arg
           (funcall +workspaces-switch-project-function proot))))))
 
+(advice-add 'persp-delete-frame :before-while #'frame-live-p)
+
+(defun cashpw/liberime-available-p ()
+  "Return non-nil when `liberime-core' is available or buildable on this host."
+  (or (featurep 'liberime-core)
+      (when-let* ((mod (bound-and-true-p liberime-module-file)))
+        (file-exists-p mod))
+      (when-let* ((lib (locate-library "liberime"))
+                  (libdir (file-name-directory lib)))
+        (locate-library "liberime-core" nil
+                        (list libdir
+                              (expand-file-name "src" libdir)
+                              (expand-file-name "build" libdir))))
+      (and (bound-and-true-p liberime-auto-build)
+           module-file-suffix
+           (executable-find "gcc")
+           (executable-find "make")
+           (let ((rime-path (getenv "RIME_PATH")))
+             (cl-some (lambda (dir)
+                        (file-exists-p (expand-file-name "rime_api.h" dir)))
+                      (append
+                       (when (and rime-path (not (string-empty-p rime-path)))
+                         (list (expand-file-name "src" rime-path)))
+                       (mapcan (lambda (var)
+                                 (when-let* ((val (getenv var)))
+                                   (split-string val path-separator t)))
+                               '("CPATH" "C_INCLUDE_PATH"))
+                       '("/usr/include" "/usr/local/include")))))))
+
+(defun cashpw/liberime-load-guard-p (&rest _)
+  "Allow `liberime-load' when `liberime' is available or invoked interactively."
+  (or (eq this-command 'liberime-load)
+      (cashpw/liberime-available-p)))
+
+(advice-add 'liberime-load :before-while #'cashpw/liberime-load-guard-p)
+
 (use-package! cashpw-display-guards
   :load-path (lambda () (expand-file-name "lisp" doom-user-dir))
   :demand t
@@ -9411,7 +9447,8 @@ Pass INITIAL-INPUT, FILTER-FN, SORT-FN, REQUIRE-MATCH, and PROMPT to `org-roam-n
    (format ":org-pandoc-%s" o)))
 
 (use-package! ox-pandoc
-  :after (:all org)
+  :when (executable-find "pandoc")
+  :after ox
   :config
   (setq
    org-pandoc-format-extensions '(pipe_tables+raw_html)
