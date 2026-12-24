@@ -85,6 +85,15 @@ if [ ! -x "$HOME/.config/dotfiles-local/setup_env.sh" ]; then
   safe_link "${DOTFILES_DIR}/config/ai/lint_prose/lint_prose.py" "$HOME/.local/bin/lint_prose"
 
   mkdir -p "$HOME/.gemini/skills"
+  for link in "$HOME/.gemini/skills"/*; do
+    [ -L "$link" ] || continue
+    target="$(readlink "$link" 2>/dev/null || true)"
+    case "$target" in
+      "${DOTFILES_DIR}/config/ai/skills/"*)
+        [ -e "$link" ] || rm -- "$link"
+        ;;
+    esac
+  done
   for skill_dir in "${DOTFILES_DIR}/config/ai/skills"/*/; do
     [ -d "$skill_dir" ] || continue
     skill_dir="${skill_dir%/}"

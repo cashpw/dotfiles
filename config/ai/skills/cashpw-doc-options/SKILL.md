@@ -5,8 +5,7 @@ description: >-
   Options document following ~/.config/ai/doc-templates/solution-options.org
   with a fresh critic pass against raw sources. Use when comparing candidate
   technical directions before a detailed design. Don't use for detailed design
-  docs (cashpw-doc-design), doc reviews (cashpw-doc-review), or prose editing
-  (cashpw-edit).
+  docs (cashpw-doc-design) or doc reviews (cashpw-doc-review).
 ---
 
 # Solution options drafting
@@ -84,8 +83,11 @@ or TPMs) via `read_file` before asking questions or drafting.
     schemas and rollout mechanics deferred, full-strength rejected alternatives,
     and P50-P90 ranges), and flag cross-section repetition qualitatively (output
     zero findings if clean).
-7.  Patch real defects in the scratch draft, run `cashpw-edit`
-    (`~/.config/ai/skills/cashpw-edit/SKILL.md`) with the loaded writing
-    guide(s), and present the draft plus open `[NEEDS HUMAN INPUT: ...]` items
-    for Human Lead review.
+7.  Patch real defects in the scratch draft, re-run
+    `lint_prose --profile=human-doc --style-as-info` (per
+    `~/.config/ai/prompts/writing/docs.md`), optionally run a single strictly
+    subtractive cold pass in a fresh subagent with the loaded writing guide(s)
+    (cut dead weight only, add zero claims or restructuring, default
+    `NO_CHANGES`), and present the draft plus open `[NEEDS HUMAN INPUT: ...]`
+    items for Human Lead review.
 8.  Write to the target Org file only on explicit approval.

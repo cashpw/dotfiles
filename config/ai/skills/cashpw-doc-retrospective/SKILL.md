@@ -5,7 +5,7 @@ description: >-
   key outcomes upfront, then batch-drafts a Retrospective following
   ~/.config/ai/doc-templates/retrospective.org with a clean-session source check.
   Use when closing out a project and comparing outcomes against plan. Don't use
-  for doc reviews (cashpw-doc-review) or prose editing (cashpw-edit).
+  for doc reviews (cashpw-doc-review).
 ---
 
 # Project retrospective drafting
@@ -82,10 +82,13 @@ questions or drafting.
     dates, divergences, permanent doc updates, and open issue states against
     primary records and flag cross-section repetition qualitatively (output zero
     findings if clean).
-7.  Patch real defects in the scratch draft, run `cashpw-edit`
-    (`~/.config/ai/skills/cashpw-edit/SKILL.md`) with
+7.  Patch real defects in the scratch draft, re-run
+    `lint_prose --profile=non-technical --style-as-info` (per
+    `~/.config/ai/prompts/writing/docs.md`), optionally run a single strictly
+    subtractive cold pass in a fresh subagent with
     `~/.config/ai/prompts/writing/docs.md` and
-    `~/.config/ai/prompts/writing/non-technical.md`, and present the draft plus
-    open `[NEEDS HUMAN INPUT: ...]` items for Human Lead review.
+    `~/.config/ai/prompts/writing/non-technical.md` (cut dead weight only, add
+    zero claims or restructuring, default `NO_CHANGES`), and present the draft
+    plus open `[NEEDS HUMAN INPUT: ...]` items for Human Lead review.
 8.  Write to the target Org file or update tracker issues only on explicit
     approval.

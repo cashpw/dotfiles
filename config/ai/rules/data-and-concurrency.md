@@ -4,8 +4,7 @@ description: >-
   Use when designing or modifying storage schemas, sharding, replication,
   transactions, queues or streams, RPC retries or overload protection, metrics
   telemetry, or multithreaded, locked, or async worker code. Hand off API/module
-  design to design-and-architecture.md; load api-and-data-exemplars.md for
-  concrete storage/contract prototypes. Skip for single-threaded local logic,
+  design to design-and-architecture.md. Skip for single-threaded local logic,
   read-only lookups, or when cashpw-codebase-critique lenses are loaded.
 ---
 

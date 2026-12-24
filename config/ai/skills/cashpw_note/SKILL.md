@@ -48,7 +48,7 @@ Kind                | When to use
 `central_skill_gap` | Gap or bug in a shared central skill to verify later
 
 -   Name the affected skill, rule, prompt, or CLI in `--target` (`<= 120` chars;
-    for example: `cashpw-edit` for a skill, `writing-style.md` or
+    for example: `cashpw-lead` for a skill, `writing-style.md` or
     `rules/programming.md` for a rule or prompt, or `jj` for a CLI).
 -   Pass the current `Conversation ID` from session context via `--session-id`,
     or omit `--session-id` when unavailable.

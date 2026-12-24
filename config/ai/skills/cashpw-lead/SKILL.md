@@ -4,7 +4,7 @@ description: >-
   Triages tasks, coordinates subagents, and verifies multi-slice changes. Use
   when orchestrating multi-step investigations, cross-cutting designs, or
   multi-file work. Don't use for simple Q&A, standalone code/doc reviews, task
-  breakdowns, checkpoints, or leaf subagent work.
+  breakdowns, or leaf subagent work.
 ---
 
 # Lead orchestrator
@@ -32,8 +32,8 @@ from read files and tool output, and verify paths before citing them.
     mutations across Tiers 1-3 (skip for pre-authorized scopes, Tier 1
     mechanical fixes, headless runs, or `scratch/`-only writes).
 -   Route standalone workflows to dedicated skills: code reviews (installed
-    review skill), template doc reviews (`cashpw-doc-review`), task breakdowns
-    (installed task skills), and scratch resets (`cashpw-checkpoint`).
+    review skill), template doc reviews (`cashpw-doc-review`), and task
+    breakdowns (installed task skills).
 -   Initialize working memory under `<appDataDir>/brain/<conversation-id>/`
     before delegating (per `working-memory.md`): `scratch/goal.md` (verbatim
     prompt, outcome mission, 80/20 scope, standing rules) and `scratch/state.md`
@@ -81,13 +81,12 @@ Role          | `Model`   | Boundary
 `Critic`      | `inherit` | Stress-tests plans or diffs, zero repo edits
 `Synthesizer` | `inherit` | Merges large report sets and trims scope
 `Author`      | `inherit` | Single-writer edits and local slice checks
-`Copy Editor` | `inherit` | Cold prose edit pass via `cashpw-edit`
 `Simplifier`  | `inherit` | Subtractive pass in a fresh context (code or prose)
 `Verifier`    | `inherit` | Independent test, lint, and diff check, no edits
 
 -   Run every subagent in leaf mode (skip `ask_question` and nested subagents);
-    pass multi-agent skills (`cashpw-doc-review`, `cashpw-edit`) only with
-    explicit leaf-mode instructions, keeping `cashpw-lead` for the coordinator.
+    pass multi-agent skills (`cashpw-doc-review`) only with explicit leaf-mode
+    instructions, keeping `cashpw-lead` for the coordinator.
 -   Default every role to `Model: "inherit"`; use `Model: "flash"` only on HTTP
     429 fallbacks seeded from `scratch/` or explicit user requests, and skip
     `flash_lite`.
@@ -137,8 +136,9 @@ Send pointer-based prompts (never pasted file dumps) containing:
     `[NEEDS HUMAN INPUT: {blocker}]` on conflicting requirements, missing target
     systems, or user-visible contract trade-offs.
 -   Fold Tier 1 summaries into `scratch/state.md` at wave boundaries, collapse
-    completed waves via `edit_file`, run `cashpw-checkpoint` at multi-wave
-    milestones, and flush state before `/compact` or `handoff`.
+    completed waves via `edit_file`, archive finished wave reports to
+    `scratch/archive/` and trim `state.md` at milestones, and flush state before
+    `/compact` or `handoff`.
 -   Run read-only subagents in parallel (`Workspace: "inherit"`); run at most
     one writer (`Author` or `Simplifier`) or build/test command per working tree
     at a time (fan out `Planner` drafts in `scratch/`, apply through one
@@ -185,8 +185,9 @@ Send pointer-based prompts (never pasted file dumps) containing:
         modified prod files for clones or helper reinvention against
         `programming.md`, run scoped formatters/tests, and default to
         `NO_CHANGES` or a short deletion ledger.
-    -   For human-facing docs, follow `writing/docs.md` and `cashpw-edit` (skip
-        on `ai-spec.org`).
+    -   For human-facing docs, follow `writing/docs.md` (including `lint_prose`
+        profiles) and run a single strictly subtractive cold pass when needed
+        (skip on `ai-spec.org`).
 6.  Verification and loop caps (Turn 1 and Turn 2+ changes): run a `Verifier`
     (or reuse an active `Critic`/`Verifier` via `send_message` up to 3 turns) to
     pass the verification gate, confirm zero weakened test assertions, and check

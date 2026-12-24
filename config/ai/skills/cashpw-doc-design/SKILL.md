@@ -5,8 +5,7 @@ description: >-
   a self-contained Senior/Staff-grade Design document following
   ~/.config/ai/doc-templates/design.org with a fresh critic pass against raw
   sources. Use when authoring a human design doc. Don't use for AI working specs
-  (ai-spec.org), doc reviews (cashpw-doc-review), or prose editing
-  (cashpw-edit).
+  (ai-spec.org) or doc reviews (cashpw-doc-review).
 ---
 
 # Design document drafting
@@ -101,9 +100,11 @@ or drafting.
     `T1`-`T8` independently for silent omissions or unverified skip adjectives,
     challenge speculative scope or overly granular helper inventories, and flag
     cross-section repetition qualitatively (output zero findings if clean).
-7.  Patch real defects in the scratch draft, run `cashpw-edit`
-    (`~/.config/ai/skills/cashpw-edit/SKILL.md`) with
-    `~/.config/ai/prompts/writing/docs.md`, and present the draft plus open
-    `[NEEDS HUMAN INPUT: ...]` and deferred `[UNVERIFIED: ...]` items for Human
-    Lead review.
+7.  Patch real defects in the scratch draft, re-run
+    `lint_prose --profile=human-doc --style-as-info` (per
+    `~/.config/ai/prompts/writing/docs.md`), optionally run a single strictly
+    subtractive cold pass in a fresh subagent (cut dead weight only, add zero
+    claims or restructuring, default `NO_CHANGES`), and present the draft plus
+    open `[NEEDS HUMAN INPUT: ...]` and deferred `[UNVERIFIED: ...]` items for
+    Human Lead review.
 8.  Write to the target Org file only on explicit approval.

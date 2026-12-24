@@ -6,8 +6,7 @@ description: >-
   ~/.config/ai/doc-templates/problem-statement.org with a clean-session source
   check. Use when framing a problem and measurable success criteria before
   proposing solutions. Don't use for architectural options
-  (cashpw-doc-options), doc reviews (cashpw-doc-review), or prose editing
-  (cashpw-edit).
+  (cashpw-doc-options) or doc reviews (cashpw-doc-review).
 ---
 
 # Problem statement drafting
@@ -77,8 +76,10 @@ or drafting.
     (including retaining the visible scope banner and keeping technical
     solutions out), and flag cross-section repetition qualitatively (output zero
     findings if clean).
-7.  Patch real defects in the scratch draft, run `cashpw-edit`
-    (`~/.config/ai/skills/cashpw-edit/SKILL.md`) with
-    `~/.config/ai/prompts/writing/docs.md`, and present the draft plus open
-    `[NEEDS HUMAN INPUT: ...]` items for Human Lead review.
+7.  Patch real defects in the scratch draft, re-run
+    `lint_prose --profile=human-doc --style-as-info` (per
+    `~/.config/ai/prompts/writing/docs.md`), optionally run a single strictly
+    subtractive cold pass in a fresh subagent (cut dead weight only, add zero
+    claims or restructuring, default `NO_CHANGES`), and present the draft plus
+    open `[NEEDS HUMAN INPUT: ...]` items for Human Lead review.
 8.  Write to the target Org file only on explicit approval.

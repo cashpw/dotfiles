@@ -3,9 +3,8 @@ name: handoff
 description: >-
   Compacts session state, decisions, and next steps into a self-contained
   handoff outside the repo. Use when ending or pausing a session, hitting
-  context limits, or transferring work. Don't use for same-session /compact prep
-  (cashpw-checkpoint), long-running orchestrator prompts, or pull requests and
-  issues.
+  context limits, or transferring work. Don't use for same-session /compact
+  prep, long-running orchestrator prompts, or pull requests and issues.
 ---
 
 # Session handoff

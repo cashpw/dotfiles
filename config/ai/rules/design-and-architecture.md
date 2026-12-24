@@ -4,9 +4,8 @@ description: >-
   Use when designing systems, drafting design or alternatives docs, refactoring
   module boundaries, evolving shared APIs or schemas, or shaping error
   contracts. Hand off storage, distributed state, concurrency, overload, and
-  telemetry to data-and-concurrency.md; load api-and-data-exemplars.md for
-  concrete API/data prototypes. Skip when cashpw-codebase-critique lenses are
-  loaded.
+  telemetry to data-and-concurrency.md. Skip when cashpw-codebase-critique
+  lenses are loaded.
 ---
 
 <design_and_architecture>

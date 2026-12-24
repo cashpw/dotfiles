@@ -151,10 +151,8 @@ After the user approves a scope of changes:
 
 -   Edit the target `SKILL.md`, `references/`, and `scripts/`, pairing any new
     or updated helper script with unit tests.
--   Read `~/.config/ai/prompts/prompts.md` and apply `cashpw-prompt` (the
-    installed skill or
-    `~/proj/dotfiles/config/ai/skills/cashpw-prompt/SKILL.md`) to tighten skill
-    prose:
+-   Read `~/.config/ai/prompts/prompts.md` (and
+    `~/.config/ai/prompts/writing/for-agents.md`) to tighten skill prose:
     -   Keep wording terse and plain, framing rules positively with causal
         rationales.
     -   Generalize incidents with short examples and keep one idea per bullet.

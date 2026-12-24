@@ -15,9 +15,8 @@ rewrites, severity triage, or waiting and log recovery.
 -   AI spec template: `~/.config/ai/doc-templates/ai-spec.org` when authoring AI
     working specs.
 -   Human-facing docs: follow `~/.config/ai/prompts/writing/docs.md` for scope
-    checks before drafting and reviews by a cold reader, and run `cashpw-edit`
-    (`~/.config/ai/skills/cashpw-edit/SKILL.md`) for bounded cold editing passes
-    (skip on `ai-spec.org`).
+    checks, `lint_prose` profiles, and cold-reader review, followed by a single
+    strictly subtractive cold pass when needed (skip on `ai-spec.org`).
 
 ## Flag files, two-strike recovery, and state hygiene
 
@@ -37,12 +36,10 @@ rewrites, severity triage, or waiting and log recovery.
 -   Collapse completed waves or milestones via `edit_file` into a single summary
     line (for example: `"- [x] M2 (#123): done"`) while keeping notes and IDs
     for upcoming waves.
--   Run `cashpw-checkpoint` (fast hygiene reset) at multi-change or multi-wave
-    milestones, escalating to deep course-correction when recurring review
-    misses, contradictions, or upstream shifts appear.
--   Flush `scratch/state.md` and `scratch/goal.md` near context limits (or run a
-    fast `cashpw-checkpoint` hygiene pass if `scratch/` is bloated and headroom
-    permits), then suggest `/compact` or load `handoff` for a fresh session.
+-   Move finished wave reports to `scratch/archive/`, trim `scratch/state.md`,
+    and flush `scratch/goal.md` at multi-change or multi-wave milestones or near
+    context limits, then suggest `/compact` or load `handoff` for a fresh
+    session.
 
 ## Scaling and cleanup
 

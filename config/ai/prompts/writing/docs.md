@@ -426,3 +426,42 @@ Use a 2D Org table when rules vary across two dimensions:
     >     edits or policy-fetch failures. Send two probes: without an auth token
     >     (expect HTTP 403) and with a token (expect HTTP 200 routed to the
     >     backend).
+
+## Mechanical linting and factual boundaries
+
+Run `lint_prose` alongside available formatters (for example: Vale on Org docs,
+or `mdformat` and Markdown linters on Markdown files), and fix deterministic
+findings before sharing or running a cold editing pass:
+
+Surface                                       | Profile
+:-------------------------------------------- | :--------------
+Design, problem, or alternatives doc          | `human-doc`
+Plan, retrospective, 1:1 update, or exec memo | `non-technical`
+Chat message                                  | `chat`
+Code review comment or reply                  | `review`
+Bug description or comment                    | `bug`
+Commit or PR description                      | `cl-desc`
+Informal notes                                | `notes`
+
+```bash
+# File on disk (use --style-as-info on human-authored drafts so voice/style
+# findings stay at info level while safety and syntax findings stay errors):
+lint_prose --profile=human-doc --style-as-info path/to/draft.md
+
+# Inline prose extracted from non-prose files (such as code comments):
+lint_prose --profile=human-doc --style-as-info --stdin-filename=snippet.md - <<'EOF'
+<extracted prose>
+EOF
+```
+
+-   If `lint_prose` is not on `PATH`, replace `lint_prose` with
+    `python3 -S -B ~/.config/ai/lint_prose/lint_prose.py`.
+-   Keep verified metrics and facts intact, and never guess an undefined acronym
+    or invent a missing baseline.
+-   Stop and mark `[STRUCTURAL GAP: <what is missing>]` instead of fabricating
+    prose whenever fixing a sentence would require inventing a missing design
+    choice, baseline, or boundary:
+    -   Bad: "Requests fall back cleanly with standard backoff." (invents an
+        unstated fallback and retry policy)
+    -   Good: `[STRUCTURAL GAP: specify whether cache timeouts fall back to the
+        primary store or fail closed, and state the retry cap.]`

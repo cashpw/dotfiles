@@ -55,6 +55,7 @@ of inventing filler nits.
     `Model: "inherit"`) for each of the three review perspectives below,
     skipping third-party personas (`architect`, `reviewer`, `planner`) because
     they lack `write_file` access to `scratch/`:
+
     -   Run all three perspectives inline without spawning subagents when
         running in leaf mode (or when `<subagent_reminder>` is present).
     -   Pass each subagent the path to the document under review and the full
@@ -73,9 +74,11 @@ of inventing filler nits.
     subagent.
 5.  Present the consolidated review to the Human Lead following active style
     guidelines:
-    -   Recommend `cashpw-edit` (`~/.config/ai/skills/cashpw-edit/SKILL.md`)
-        after content gaps close only for complete human docs with recurring
-        prose issues (skip on `ai-spec.org`).
+
+    -   Recommend a single strictly subtractive cold prose pass (against
+        `~/.config/ai/prompts/writing/docs.md`) after content gaps close only
+        for complete human docs with recurring prose issues (skip on
+        `ai-spec.org`).
 
 ## Review perspectives
 

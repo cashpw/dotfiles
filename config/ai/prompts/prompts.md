@@ -19,8 +19,11 @@ embody the style it asks for.
 -   Keep top-level prompts and skill bodies lean:
     -   Put triggering conditions ("Use when...", "Don't use for...") in skill
         frontmatter without leaking CLI commands or flags.
-    -   Move deep schemas and reference tables into separate files loaded only
-        when needed.
+    -   Keep `SKILL.md` bodies under 24,000 bytes; move bulky examples, deep
+        schemas, or reference tables into separate files loaded only when needed
+        (such as the skill's own `references/` directory).
+    -   Never use `@[label](path)` includes inside `SKILL.md`, because the
+        loader leaves them as literal text.
 
 ## What and why over how
 
@@ -52,6 +55,8 @@ embody the style it asks for.
 -   Keep only real gotchas, failure modes, and non-obvious constraints, because
     every line competes for attention in the context window.
 -   Cut boilerplate, obvious advice, and redundant restatements.
+-   Account for every removed or renamed flag, path, or link so live contracts
+    stay intact.
 -   Base rules on real observed failures rather than speculation about what
     might go wrong.
 -   State the general principle with short, open-ended examples (for example:
