@@ -19,9 +19,29 @@ echo "[2/4] Setting up Environment-Specific Configurations..."
 bash scripts/config/setup_env.sh
 
 echo ""
-echo "[3/4] Setting up Voxtype & Dictation Models..."
+echo "[3/4] Setting up Platform Services..."
 if [ "$(uname -s)" = "Darwin" ]; then
-  echo "Detected macOS (Darwin): skipping Linux-only Voxtype/systemd steps."
+  echo "Detected macOS (Darwin): configuring template-rendered LaunchAgents..."
+  uid="$(id -u)"
+  if launchctl print "gui/${uid}" >/dev/null 2>&1; then
+    shopt -s nullglob
+    plist_templates=("${BASEDIR}/macos/LaunchAgents"/*.plist.template)
+    shopt -u nullglob
+    if [ "${#plist_templates[@]}" -gt 0 ]; then
+      for tpl in "${plist_templates[@]}"; do
+        base="${tpl##*/}"
+        label="${base%.plist.template}"
+        dst="$HOME/Library/LaunchAgents/${label}.plist"
+        if [ -f "$dst" ]; then
+          if ! launchctl print "gui/${uid}/${label}" >/dev/null 2>&1; then
+            launchctl bootstrap "gui/${uid}" "$dst" || true
+          fi
+        fi
+      done
+    fi
+  else
+    echo "macOS GUI launchd domain gui/${uid} not available; skipping LaunchAgent bootstrap."
+  fi
   echo "Run 'bash macos/macos-defaults.sh' to apply macOS defaults if needed."
 else
   if command -v voxtype >/dev/null 2>&1; then

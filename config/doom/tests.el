@@ -207,6 +207,12 @@
       (unless (display-images-p)
         (should-not (emojify-buffer-p (current-buffer)))))))
 
+(ert-deftest cashpw/hang-debug-wired-test ()
+  "Verify `cashpw-hang-debug' is loaded and installed on `debug'."
+  (should (featurep 'cashpw-hang-debug))
+  (should (eq debug-on-event 'sigusr2))
+  (should (advice-member-p #'cashpw-hang-debug--around-debug 'debug)))
+
 ;;; gptel UX Foundation Tests
 
 (ert-deftest cashpw/gptel-strip-rewrite-fences-prog-mode-test ()

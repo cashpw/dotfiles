@@ -21,7 +21,7 @@ alias v='nvim'
 alias rgrep="rg"
 
 # Emacs recovery
-alias emacs-unstuck="pkill -USR2 '^emacs(-nox)?$'"
+alias emacs-unstuck='"$HOME/.scripts/utility/emacs-hang-dump.py" --recover'
 
 # Systemd user TUI
 alias sysu='"$HOME/.scripts/utility/systemd_user_tui.sh"'

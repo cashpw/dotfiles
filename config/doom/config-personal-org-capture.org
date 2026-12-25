@@ -231,8 +231,10 @@
    cashpw/org-capture-templates--flashcards
    `(:group
      "Flashcards"
-     :file (lambda () (buffer-name))
-     :olp ("Flashcards")
+     :file (lambda () (buffer-file-name))
+     :function (lambda ()
+                 (require 'cashpw-fc)
+                 (cashpw-fc-capture-goto-flashcards-heading))
      :children
      (("Flashcards"
        :keys "f"
@@ -247,7 +249,7 @@
           ""
           "%?"
           ""
-          "* TODO Source")
+          "** Extra")
          :prepare-finalize
          (lambda ()
            (goto-char (point-min))
@@ -262,9 +264,11 @@
           ""
           "%?"
           ""
-          "* TODO Back"
+          "** Back"
           ""
-          "TODO")
+          "TODO"
+          ""
+          "** Extra")
          :prepare-finalize
          (lambda ()
            (goto-char (point-min))
@@ -279,11 +283,11 @@
           ""
           "%?"
           ""
-          "* TODO Back"
+          "** Back"
           ""
           "TODO"
           ""
-          "* TODO Source")
+          "** Extra")
          :prepare-finalize
          (lambda ()
            (goto-char (point-min))
@@ -298,11 +302,11 @@
           ""
           "%?"
           ""
-          "* TODO Back"
+          "** Back"
           ""
           "TODO"
           ""
-          "* TODO Source")
+          "** Extra")
          :prepare-finalize
          (lambda ()
            (goto-char (point-min))
@@ -317,7 +321,7 @@
           ""
           "%?"
           ""
-          "* TODO Source")
+          "** Extra")
          :prepare-finalize
          (lambda ()
            (goto-char (point-min))
@@ -332,11 +336,10 @@
           ""
           "%?"
           ""
-          "* TODO Back"
-          ""
+          "** Back"
           "TODO"
           ""
-          "* TODO Source")
+          "** Extra")
          :prepare-finalize
          (lambda ()
            (goto-char (point-min))

@@ -61,6 +61,36 @@ if [ "$(uname -s)" = "Linux" ]; then
   fi
 fi
 
+# macOS LaunchAgent templates (rendered outside dotfiles-local guard so both
+# personal and work Macs get portable @HOME@-substituted plists).
+if [ "$(uname -s)" = "Darwin" ]; then
+  mkdir -p "$HOME/Library/LaunchAgents" "$HOME/Library/Logs"
+  shopt -s nullglob
+  plist_templates=("${DOTFILES_DIR}/macos/LaunchAgents"/*.plist.template)
+  shopt -u nullglob
+  if [ "${#plist_templates[@]}" -gt 0 ]; then
+    for tpl in "${plist_templates[@]}"; do
+      base="${tpl##*/}"
+      dst="$HOME/Library/LaunchAgents/${base%.template}"
+      tmp="$(mktemp "$HOME/Library/LaunchAgents/.${base%.template}.XXXXXX")"
+      while IFS= read -r line || [ -n "$line" ]; do
+        printf '%s\n' "${line//@HOME@/$HOME}"
+      done < "$tpl" > "$tmp"
+      if ! /usr/bin/plutil -lint "$tmp" >/dev/null; then
+        rm -f "$tmp"
+        echo "Rendered LaunchAgent plist failed plutil -lint: $tpl" >&2
+        exit 1
+      fi
+      chmod 0644 "$tmp"
+      if [ -f "$dst" ] && cmp -s "$tmp" "$dst"; then
+        rm -f "$tmp"
+      else
+        mv -f "$tmp" "$dst"
+      fi
+    done
+  fi
+fi
+
 # Link personal AI prompts, rules, skills, doc templates, and Gemini/Jetski
 # defaults whenever no machine-local work overlay manages them (covers both
 # personal hosts and work laptops without a local Piper overlay).

@@ -25,6 +25,7 @@ alias sysu='"$HOME/.scripts/utility/systemd_user_tui.sh"'
 # Editor
 alias e='emacsclient -t -a ""'
 alias doom="~/.config/emacs/bin/doom"
+alias emacs-unstuck='"$HOME/.scripts/utility/emacs-hang-dump.py" --recover'
 
 # Applications
 ## Fabric

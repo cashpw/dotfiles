@@ -9,6 +9,7 @@ Personal `systemd --user` configuration symlinked by dotbot from `~/.config/syst
 | Timer | Service | Schedule | Command |
 | :--- | :--- | :--- | :--- |
 | `disk-usage-alert.timer` | `disk-usage-alert.service` | `OnBootSec=2min`, `OnUnitActiveSec=5min` | `%h/.scripts/disk/disk-usage-alert.sh` |
+| `emacs-hang-watchdog.timer` | `emacs-hang-watchdog.service` | `OnBootSec=2min`, `OnUnitActiveSec=60s` | `/usr/bin/python3 -B %h/.scripts/utility/emacs-hang-dump.py --watchdog` |
 | `low-battery-notifier.timer` | `low-battery-notifier.service` | `OnBootSec=1min`, `OnUnitActiveSec=1min` | `%h/.scripts/battery/low-battery-alert.sh` |
 
 ### Persistent and Session Services

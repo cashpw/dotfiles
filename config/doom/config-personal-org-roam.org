@@ -159,15 +159,15 @@ An [[id:2a6113b3-86e9-4e70-8b81-174c26bfeb01][On X]].
 ATTACH_${title}_END_ATTACH in [[id:1056a7fd-6e6c-4c83-9910-a3528277ab0b][American sign language]].
 
 ,* Flashcards :noexport:
-,* ASL :asl:
+,** ASL :asl:
 
 ATTACH_ASL_END_ATTACH
 
-,** Back
+,*** Back
 
 ${title}
 
-,** Source
+,*** Source
 [cite:@asluniversityASLAmericanSignLanguage]
 
 ,* Bibliography
@@ -1655,8 +1655,8 @@ I use =org-node= as a speed-up layer on top of =org-roam= because only complaint
      (and (not (assoc "ROAM_EXCLUDE" (org-mem-properties node)))
           ;; Exclude archives
           (not (s-ends-with-p "archive" (org-mem-file node)))
-          ;; Exclude flashcards
-          (not (member "fc" (org-mem-tags-local node))))))
+          ;; Exclude flashcards (including subheadings inheriting :fc:)
+          (not (member "fc" (org-mem-tags node))))))
   (org-node-alter-candidates t)
 
   :config
@@ -2332,7 +2332,8 @@ because it's slow."
 
 (defun cashpw/notes-set-background-color--on-save ()
   "Helper to apply background color only if the saved buffer is in Org mode."
-  (when (derived-mode-p 'org-mode)
+  (when (and (not (bound-and-true-p org-fc-review--session))
+             (derived-mode-p 'org-mode))
     (cashpw/notes-set-background-color)))
 
 (defun cashpw/notes-set-background-color-all-buffers (&optional state)

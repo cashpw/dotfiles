@@ -1330,7 +1330,7 @@ Doom Emacs provides =alert=.
    (:prefix
     ("A" . "Flashcards")
     :n "d" #'org-fc-dashboard
-    :n "i" #'org-fc-init
+    :n "i" #'org-fc-hydra-type/body
     :n "u" #'org-fc-update
     :n "r" #'cashpw/org-fc-review-all
     :n "R" #'org-fc-review)

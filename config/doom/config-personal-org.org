@@ -414,7 +414,8 @@ Replaced with [[id:075ad0c5-9390-40c8-8158-e5cf02198adf][=org-node=]].
 (defun cashpw/org-set-last-modified ()
   "Update the LAST_MODIFIED property on the file."
   (interactive)
-  (when (and (not (cashpw/org--archive-buffer-p (current-buffer)))
+  (when (and (not (bound-and-true-p org-fc-review--session))
+             (not (cashpw/org--archive-buffer-p (current-buffer)))
              (derived-mode-p 'org-mode))
     (save-excursion
       (goto-char (point-min))
@@ -551,13 +552,17 @@ This is designed to be used as `:around` advice for `org-babel-tangle`."
    (cons
     (openwith-make-extension-regexp
      '("mpg" "mpeg" "mp3" "mp4" "avi" "wmv" "wav" "mov" "flv" "ogm" "ogg" "mkv"))
-    "vlc --play-and-exit --qt-minimal-view --no-video-title-show --key-quit \"q\" %s"))
+    (if (eq system-type 'darwin)
+        "open %s"
+      "vlc --play-and-exit --qt-minimal-view --no-video-title-show --key-quit \"q\" %s")))
   (add-to-list
    'org-file-apps
    (cons
     (openwith-make-extension-regexp
      '("doc" "xls" "ppt" "odt" "ods" "odg" "odp"))
-    "libreoffice %s")))
+    (if (eq system-type 'darwin)
+        "open %s"
+      "libreoffice %s"))))
 #+end_src
 
 ** Categories

@@ -637,6 +637,16 @@ Harden =popon=, =emojify=, and =flymake-popon= against terminal/daemon freezes a
   (cashpw-display-guards-setup))
 #+end_src
 
+Instrument =debug= via =lisp/cashpw-hang-debug.el= so manual =emacs-hang-dump --lisp= or =emacs-unstuck= (=SIGUSR2=) writes an atomic =0600= Lisp diagnostic dump using hook-free =mapbacktrace= while leaving interactive =toggle-debug-on-error= (=SPC t D=), =debug-on-entry=, and normal =C-g= untouched.
+
+#+begin_src emacs-lisp :tangle config-personal.el :results none
+(use-package! cashpw-hang-debug
+  :load-path (lambda () (expand-file-name "lisp" doom-user-dir))
+  :demand t
+  :config
+  (cashpw-hang-debug-setup))
+#+end_src
+
 #+begin_src emacs-lisp :tangle tests.el :results none
 (ert-deftest cashpw/persp-delete-frame-skips-dead-frame-test ()
   "Verify `persp-delete-frame' is guarded by `frame-live-p' and skips dead frames."
@@ -822,4 +832,10 @@ Harden =popon=, =emojify=, and =flymake-popon= against terminal/daemon freezes a
     (let ((emojify-display-style 'image))
       (unless (display-images-p)
         (should-not (emojify-buffer-p (current-buffer)))))))
+
+(ert-deftest cashpw/hang-debug-wired-test ()
+  "Verify `cashpw-hang-debug' is loaded and installed on `debug'."
+  (should (featurep 'cashpw-hang-debug))
+  (should (eq debug-on-event 'sigusr2))
+  (should (advice-member-p #'cashpw-hang-debug--around-debug 'debug)))
 #+end_src

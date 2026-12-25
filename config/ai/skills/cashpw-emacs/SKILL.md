@@ -1,20 +1,22 @@
 ---
 name: cashpw-emacs
 description: >-
-  Develops, tests, and debugs Doom Emacs configurations and Lisp libraries
-  headlessly. Use when editing Doom Org configs, tangling Emacs Lisp files,
-  running Doom setup or health checks, running ERT test suites, or debugging
-  Emacs daemons and Org Agenda. Don't use for non-Emacs editors, system
-  services, or unrelated dotfiles.
+  Diagnoses Emacs hangs, daemon failures, and Org Agenda bugs, and develops or
+  tests Doom Emacs configs and Lisp libraries headlessly. Use when Emacs hangs,
+  freezes, spins at high CPU, or stops responding to emacsclient, when
+  investigating past Emacs incidents, or when editing Doom Org configs,
+  tangling Elisp, or running Doom checks and ERT suites. Don't use for
+  non-Emacs editors, unrelated system services (use cashpw-systemd), or other
+  dotfiles.
 ---
 
 # Doom Emacs development and debugging
 
-Pair-program with the user to develop, test, and debug Doom Emacs configurations
-headlessly and autonomously.
-
-> [!IMPORTANT] Ask the user for the specific error message, symptom, or target
-> configuration before editing when they have not provided one.
+Diagnose Emacs hangs, daemon failures, and Doom errors autonomously, and develop
+or test Doom Emacs configs and Lisp libraries headlessly. Check local
+diagnostics before asking questions on hangs or freezes; ask for the error
+message, symptom, or target file before editing configs when the target is
+unclear.
 
 ## Authoritative repo hubs (read first)
 
@@ -22,13 +24,13 @@ Defer architecture details, traps, and overlay conventions to the canonical repo
 guides:
 
 -   Personal Doom invariants, tangling, and transclusion anchors:
-    `~/proj/dotfiles/config/doom/AGENTS.md`.
--   Daemon, Org Agenda, and `use-package!` debugging:
-    `~/proj/dotfiles/config/doom/docs/debugging.md`.
+    `~/proj/dotfiles/config/doom/AGENTS.md`
+-   Hang triage, daemon debugging, Org Agenda, and `use-package!`:
+    `~/proj/dotfiles/config/doom/docs/debugging.md`
 -   Blog publishing (`cashpw-blog`, `SPC m m b`):
-    `~/proj/dotfiles/config/doom/docs/publishing.md`.
+    `~/proj/dotfiles/config/doom/docs/publishing.md`
 -   Local overlay (`~/.config/doom-local/`, when present):
-    `~/.config/doom-local/AGENTS.md`.
+    `~/.config/doom-local/AGENTS.md`
 
 Read installed package source locally rather than guessing APIs:
 
@@ -36,6 +38,24 @@ Read installed package source locally rather than guessing APIs:
 -   Installed packages: `~/.config/emacs/.local/straight/repos/`
 -   Personal config symlink: `~/.config/doom`
 -   Optional local overlay: `~/.config/doom-local/`
+
+## Diagnosing Emacs hangs and freezes
+
+Hang bundles stay strictly on the host where the hang happened and never sync
+across machines.
+
+-   Start read-only with `emacs-hang-dump --status` and
+    `emacs-hang-dump --inspect latest`
+-   Run bare passive `emacs-hang-dump` only for a confirmed live hang with no
+    recent bundle for the current PID
+-   Get explicit user confirmation before running `emacs-hang-dump --lisp`,
+    `emacs-hang-dump --recover` (`emacs-unstuck`), `kill`, or restarting Emacs:
+    `SIGUSR2` aborts timers and process filters, and `--recover` unwinds active
+    work via `(top-level)`
+-   Never run bare `emacsclient` without a timeout or with `-a ""` against the
+    main server socket
+-   Read `~/proj/dotfiles/config/doom/docs/debugging.md` for the full triage
+    tree, bundle layout, and watchdog or crash logs
 
 ## Core editing and tangling workflow
 
@@ -71,18 +91,9 @@ libraries under `lisp/*.el` and delete `.elc` outputs afterward. Skip plain
 
 ## Testing Lisp libraries (ERT)
 
-```bash
-# Personal libraries (all 6 lisp/*-test.el suites)
-B="$(ls -d ~/.config/emacs/.local/straight/build-*/ | tail -n 1)" && emacs --batch -Q \
-  -L ~/proj/dotfiles/config/doom/lisp \
-  -L "${B}org" -L "${B}ox-hugo" -L "${B}tomelr" -L "${B}dash" -L "${B}s" -L "${B}f" \
-  -L "${B}compat" -L "${B}citeproc" -L "${B}parsebib" -L "${B}queue" \
-  -L "${B}string-inflection" -L "${B}request" \
-  -L "${B}jsonrpc" -L "${B}eglot" -L "${B}refactor" -L "${B}flymake" \
-  -l cashpw-agent-notes-test -l cashpw-blog-test -l cashpw-projectile-titles-test \
-  -l cashpw-prose-test -l cashpw-time-test -l cashpw-weather-test \
-  -f ert-run-tests-batch-and-exit
-```
+Run `~/proj/dotfiles/scripts/check.sh` to auto-discover and run all personal
+`lisp/*-test.el` suites (or copy the standalone ERT and isolated-daemon commands
+from `~/proj/dotfiles/config/doom/AGENTS.md`).
 
 Use the commands in `~/.config/doom-local/AGENTS.md` (when present) for optional
 local overlay test suites.

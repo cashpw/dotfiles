@@ -1,0 +1,11 @@
+[Unit]
+Description=Periodic passive Emacs hang watchdog
+ConditionFileIsExecutable=/usr/bin/emacs
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=60s
+AccuracySec=15s
+
+[Install]
+WantedBy=timers.target

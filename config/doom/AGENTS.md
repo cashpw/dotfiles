@@ -22,7 +22,7 @@ TERM=dumb ~/.config/emacs/bin/doom -! --pager cat doctor
 ## Testing Lisp libraries (`lisp/*-test.el`) and tangled config (`tests.el`)
 
 ```bash
-B="$(ls -d ~/.config/emacs/.local/straight/build-*/ | tail -n 1)" && emacs --batch -Q -L ~/proj/dotfiles/config/doom/lisp -L "${B}org" -L "${B}ox-hugo" -L "${B}tomelr" -L "${B}dash" -L "${B}s" -L "${B}f" -L "${B}compat" -L "${B}citeproc" -L "${B}parsebib" -L "${B}queue" -L "${B}string-inflection" -L "${B}request" -L "${B}jsonrpc" -L "${B}eglot" -L "${B}refactor" -L "${B}flymake" -l cashpw-agent-notes-test -l cashpw-blog-test -l cashpw-display-guards-test -l cashpw-projectile-titles-test -l cashpw-prose-test -l cashpw-time-test -l cashpw-weather-test -f ert-run-tests-batch-and-exit
+B="$(ls -d ~/.config/emacs/.local/straight/build-*/ | tail -n 1)" && emacs --batch -Q -L ~/proj/dotfiles/config/doom/lisp -L "${B}org" -L "${B}org-fc" -L "${B}persist" -L "${B}hydra" -L "${B}ox-hugo" -L "${B}tomelr" -L "${B}dash" -L "${B}s" -L "${B}f" -L "${B}compat" -L "${B}citeproc" -L "${B}parsebib" -L "${B}queue" -L "${B}string-inflection" -L "${B}request" -L "${B}jsonrpc" -L "${B}eglot" -L "${B}refactor" -L "${B}flymake" -L "${B}visual-fill-column" -l cashpw-agent-notes-test -l cashpw-blog-test -l cashpw-display-guards-test -l cashpw-fc-test -l cashpw-fc-ui-test -l cashpw-hang-debug-test -l cashpw-projectile-titles-test -l cashpw-prose-test -l cashpw-time-test -l cashpw-weather-test -f ert-run-tests-batch-and-exit
 ```
 
 To run the tangled `tests.el` suite against an isolated headless daemon:
@@ -56,4 +56,4 @@ rg -n --glob '*.org' ':ID:[ \t]+(17012046-9e32-465e-aecc-6221d41a4c9b|8ddef015-b
 ## Topic spokes
 
 -   When authoring, exporting, previewing, or publishing `cashpw.com`, read [docs/publishing.md](docs/publishing.md).
--   When debugging startups, isolated daemons, Org Agenda `org-element-at-point`, or `use-package!` deferral, read [docs/debugging.md](docs/debugging.md).
+-   When debugging startups, isolated daemons, Org Agenda `org-element-at-point`, `use-package!` deferral, or Emacs hangs, freezes, and recovery, read [docs/debugging.md](docs/debugging.md).

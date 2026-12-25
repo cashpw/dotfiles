@@ -30,6 +30,7 @@
     ~/.local/bin/:
       glob: true
       path: macos/bin/*
+    ~/.local/bin/emacs-hang-dump: scripts/utility/emacs-hang-dump.py
     ~/Library/LaunchAgents/com.cashweaver.aerospace-focus-follows-mouse.plist: macos/LaunchAgents/com.cashweaver.aerospace-focus-follows-mouse.plist
     ~/Library/LaunchAgents/com.cashweaver.jetski-status-poller.plist: macos/LaunchAgents/com.cashweaver.jetski-status-poller.plist
     ~/Library/LaunchAgents/com.cashweaver.notify-listener.plist: macos/LaunchAgents/com.cashweaver.notify-listener.plist

@@ -1050,5 +1050,87 @@ Returns plist with directory paths and known IDs."
        (cashpw-blog-export-all :notes-dir notes-dir :site-dir site-dir
                                :transclude-allowlist nil :dry-run t :verify-hugo nil)))))
 
+;;; 8. Flashcard Exclusion, `:REVIEW_DATA:' Guard, and Subheading Attachment Inheritance
+
+(ert-deftest cashpw-blog-test-fc-exclusion-review-data-and-subheading-attachment ()
+  "Verify `:fc:' outside `:noexport:' and `:REVIEW_DATA:' never leak, and subheading `attachment:' links resolve."
+  (cashpw-blog-test--with-temp-dir root
+    (let* ((notes-dir (expand-file-name "notes" root))
+           (site-dir (expand-file-name "site" root))
+           (id-note "50000000-0000-0000-0000-000000000001")
+           (id-fc "50000000-0000-0000-0000-000000000002")
+           (src (expand-file-name "fc_guard.org" notes-dir)))
+      (make-directory (expand-file-name "content/posts" site-dir) t)
+      (cashpw-blog-test--write-file
+       (expand-file-name "attachments/50/000000-0000-0000-0000-000000000001/sub.png"
+                         notes-dir)
+       "\211PNG\r\n\032\n")
+      (cashpw-blog-test--write-file
+       src
+       (concat ":PROPERTIES:\n"
+               ":ID:       " id-note "\n"
+               ":END:\n"
+               "#+title: Flashcard Guard Note\n"
+               "#+date: [2026-12-24 Thu 08:00]\n"
+               "#+filetags: :public:\n\n"
+               "Public intro.\n\n"
+               "* Exported Section\n"
+               ":REVIEW_DATA:\n"
+               "| position | state | step | stability | difficulty | due | last-review |\n"
+               "|----------+-------+------+-----------+------------+-----+-------------|\n"
+               "| front | 2 | nil | 12.0 | 5.0 | 2027-01-01T00:00:00Z | 2026-01-01T00:00:00Z |\n"
+               ":END:\n"
+               "Subheading inherited attachment: [[attachment:sub.png]]\n\n"
+               "* Unguarded Flashcards\n"
+               "** Secret Flashcard Prompt :fc:\n"
+               ":PROPERTIES:\n"
+               ":ID:       " id-fc "\n"
+               ":FC_CREATED: 2026-01-01T00:00:00Z\n"
+               ":FC_TYPE: double\n"
+               ":FC_ALGO: fsrs6\n"
+               ":END:\n"
+               ":REVIEW_DATA:\n"
+               "| position | state | step | stability | difficulty | due | last-review |\n"
+               "|----------+-------+------+-----------+------------+-----+-------------|\n"
+               "| front | 2 | nil | 50.0 | 4.5 | 2027-02-01T00:00:00Z | 2026-02-01T00:00:00Z |\n"
+               ":END:\n"
+               "Secret prompt text.\n\n"
+               "*** Back\n"
+               "Secret flashcard answer.\n"))
+      ;; Scanner excludes `:fc:' heading ID from public `id->loc' and marks it private.
+      (let ((idx (cashpw-blog-build-index notes-dir)))
+        (should-not (gethash id-fc (cashpw-blog-index-id->loc idx)))
+        (should (gethash id-fc (cashpw-blog-index-private-ids idx))))
+      ;; Export succeeds with zero leaks and resolves subheading attachment via inheritance.
+      (let ((res (cashpw-blog-export-all :notes-dir notes-dir
+                                         :site-dir site-dir
+                                         :transclude-allowlist nil
+                                         :verify-hugo nil)))
+        (should (= (plist-get res :exported) 1)))
+      (let ((md (cashpw-blog-test--read-file
+                 (expand-file-name "content/posts/fc_guard.md" site-dir))))
+        (should (string-match-p "Public intro\\." md))
+        (should (string-match-p "/ox-hugo/sub\\.png" md))
+        (should (file-exists-p (expand-file-name "static/ox-hugo/sub.png" site-dir)))
+        (should-not (string-match-p "Secret Flashcard Prompt\\|Secret prompt text\\|Secret flashcard answer" md))
+        (should-not (string-match-p "REVIEW_DATA\\|position.*state.*step" md))
+        (should-not (string-match-p id-fc md)))
+      ;; Verifier fails closed on raw `:REVIEW_DATA:' or rendered FSRS-6/SM-2 table,
+      ;; while permitting inline code mentions like `:REVIEW_DATA:`.
+      (let ((known (make-hash-table :test 'equal))
+            (priv (make-hash-table :test 'equal))
+            (bad-drawer (expand-file-name "bad_drawer.md" root))
+            (bad-table (expand-file-name "bad_table.md" root))
+            (bad-sm2 (expand-file-name "bad_sm2.md" root))
+            (ok-code (expand-file-name "ok_code.md" root)))
+        (cashpw-blog-test--write-file bad-drawer "+++\ntitle = \"Bad\"\n+++\n:REVIEW_DATA:\n")
+        (cashpw-blog-test--write-file bad-table "+++\ntitle = \"Bad\"\n+++\n| position | state | step |\n|---|---|---|\n")
+        (cashpw-blog-test--write-file bad-sm2 "+++\ntitle = \"Bad\"\n+++\n| position | ease | box |\n|---|---|---|\n")
+        (cashpw-blog-test--write-file ok-code "+++\ntitle = \"Ok\"\n+++\nDiscussing `:REVIEW_DATA:` in code.\n")
+        (should (cashpw-blog--verify-staged-file bad-drawer site-dir known priv))
+        (should (cashpw-blog--verify-staged-file bad-table site-dir known priv))
+        (should (cashpw-blog--verify-staged-file bad-sm2 site-dir known priv))
+        (should-not (cashpw-blog--verify-staged-file ok-code site-dir known priv))))))
+
 (provide 'cashpw-blog-test)
 ;;; cashpw-blog-test.el ends here

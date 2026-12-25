@@ -52,6 +52,7 @@
     ~/.scripts/:
       glob: true
       path: scripts/*
+    ~/.local/bin/emacs-hang-dump: scripts/utility/emacs-hang-dump.py
     ~/.local/share/icons/google-material/:
       glob: true
       path: local/share/icons/google-material/*

@@ -747,7 +747,7 @@ For example, if N is 4, return \"four\"."
    (:prefix
     ("A" . "Flashcards")
     :n "d" #'org-fc-dashboard
-    :n "i" #'org-fc-init
+    :n "i" #'org-fc-hydra-type/body
     :n "u" #'org-fc-update
     :n "r" #'cashpw/org-fc-review-all
     :n "R" #'org-fc-review)
@@ -1091,6 +1091,12 @@ This should be hooked to `projectile-after-switch-project-hook'."
   :demand t
   :config
   (cashpw-display-guards-setup))
+
+(use-package! cashpw-hang-debug
+  :load-path (lambda () (expand-file-name "lisp" doom-user-dir))
+  :demand t
+  :config
+  (cashpw-hang-debug-setup))
 
 (use-package! nerd-icons)
 
@@ -3294,7 +3300,8 @@ TODO")))))
 (defun cashpw/org-set-last-modified ()
   "Update the LAST_MODIFIED property on the file."
   (interactive)
-  (when (and (not (cashpw/org--archive-buffer-p (current-buffer)))
+  (when (and (not (bound-and-true-p org-fc-review--session))
+             (not (cashpw/org--archive-buffer-p (current-buffer)))
              (derived-mode-p 'org-mode))
     (save-excursion
       (goto-char (point-min))
@@ -3407,13 +3414,17 @@ This is designed to be used as `:around` advice for `org-babel-tangle`."
    (cons
     (openwith-make-extension-regexp
      '("mpg" "mpeg" "mp3" "mp4" "avi" "wmv" "wav" "mov" "flv" "ogm" "ogg" "mkv"))
-    "vlc --play-and-exit --qt-minimal-view --no-video-title-show --key-quit \"q\" %s"))
+    (if (eq system-type 'darwin)
+        "open %s"
+      "vlc --play-and-exit --qt-minimal-view --no-video-title-show --key-quit \"q\" %s")))
   (add-to-list
    'org-file-apps
    (cons
     (openwith-make-extension-regexp
      '("doc" "xls" "ppt" "odt" "ods" "odg" "odp"))
-    "libreoffice %s")))
+    (if (eq system-type 'darwin)
+        "open %s"
+      "libreoffice %s"))))
 
 (defun cashpw/flatten-categories (nested-list)
   "Flatten a NESTED-LIST of categories into a single list of strings.
@@ -3711,15 +3722,15 @@ An [[id:2a6113b3-86e9-4e70-8b81-174c26bfeb01][On X]].
 ATTACH_${title}_END_ATTACH in [[id:1056a7fd-6e6c-4c83-9910-a3528277ab0b][American sign language]].
 
 * Flashcards :noexport:
-* ASL :asl:
+** ASL :asl:
 
 ATTACH_ASL_END_ATTACH
 
-** Back
+*** Back
 
 ${title}
 
-** Source
+*** Source
 [cite:@asluniversityASLAmericanSignLanguage]
 
 * Bibliography
@@ -5024,8 +5035,8 @@ Invokes SUCCESS on success."
      (and (not (assoc "ROAM_EXCLUDE" (org-mem-properties node)))
           ;; Exclude archives
           (not (s-ends-with-p "archive" (org-mem-file node)))
-          ;; Exclude flashcards
-          (not (member "fc" (org-mem-tags-local node))))))
+          ;; Exclude flashcards (including subheadings inheriting :fc:)
+          (not (member "fc" (org-mem-tags node))))))
   (org-node-alter-candidates t)
 
   :config
@@ -5500,7 +5511,8 @@ because it's slow."
 
 (defun cashpw/notes-set-background-color--on-save ()
   "Helper to apply background color only if the saved buffer is in Org mode."
-  (when (derived-mode-p 'org-mode)
+  (when (and (not (bound-and-true-p org-fc-review--session))
+             (derived-mode-p 'org-mode))
     (cashpw/notes-set-background-color)))
 
 (defun cashpw/notes-set-background-color-all-buffers (&optional state)
@@ -5739,7 +5751,8 @@ Optional:
 
 (defun cashpw/org-roam-before-save ()
   "Perform cleanup and update tasks before saving an org-roam buffer."
-  (when (cashpw/notes-buffer-p)
+  (when (and (not (bound-and-true-p org-fc-review--session))
+             (cashpw/notes-buffer-p))
     (org-footnote-normalize)
     (cashpw/org-roam-rewrite-smart-to-ascii)
     (cashpw/org-roam-manage-bibliography)
@@ -5755,7 +5768,8 @@ Optional:
 (defun cashpw/org-hugo-set-custom-front-matter ()
   "Set custom hugo front-matter."
   (interactive)
-  (when (cashpw/notes-buffer-p)
+  (when (and (not (bound-and-true-p org-fc-review--session))
+             (cashpw/notes-buffer-p))
     (when-let* ((fm (cashpw/org-hugo--get-custom-front-matter)))
       (org-roam-set-keyword "hugo_custom_front_matter" fm))))
 (add-hook
@@ -8942,8 +8956,10 @@ Optionally set the TODO's PRIORITY, EFFORT, CATEGORY, START-TIME, and END-TIME. 
    cashpw/org-capture-templates--flashcards
    `(:group
      "Flashcards"
-     :file (lambda () (buffer-name))
-     :olp ("Flashcards")
+     :file (lambda () (buffer-file-name))
+     :function (lambda ()
+                 (require 'cashpw-fc)
+                 (cashpw-fc-capture-goto-flashcards-heading))
      :children
      (("Flashcards"
        :keys "f"
@@ -8958,7 +8974,7 @@ Optionally set the TODO's PRIORITY, EFFORT, CATEGORY, START-TIME, and END-TIME. 
           ""
           "%?"
           ""
-          "* TODO Source")
+          "** Extra")
          :prepare-finalize
          (lambda ()
            (goto-char (point-min))
@@ -8973,9 +8989,11 @@ Optionally set the TODO's PRIORITY, EFFORT, CATEGORY, START-TIME, and END-TIME. 
           ""
           "%?"
           ""
-          "* TODO Back"
+          "** Back"
           ""
-          "TODO")
+          "TODO"
+          ""
+          "** Extra")
          :prepare-finalize
          (lambda ()
            (goto-char (point-min))
@@ -8990,11 +9008,11 @@ Optionally set the TODO's PRIORITY, EFFORT, CATEGORY, START-TIME, and END-TIME. 
           ""
           "%?"
           ""
-          "* TODO Back"
+          "** Back"
           ""
           "TODO"
           ""
-          "* TODO Source")
+          "** Extra")
          :prepare-finalize
          (lambda ()
            (goto-char (point-min))
@@ -9009,11 +9027,11 @@ Optionally set the TODO's PRIORITY, EFFORT, CATEGORY, START-TIME, and END-TIME. 
           ""
           "%?"
           ""
-          "* TODO Back"
+          "** Back"
           ""
           "TODO"
           ""
-          "* TODO Source")
+          "** Extra")
          :prepare-finalize
          (lambda ()
            (goto-char (point-min))
@@ -9028,7 +9046,7 @@ Optionally set the TODO's PRIORITY, EFFORT, CATEGORY, START-TIME, and END-TIME. 
           ""
           "%?"
           ""
-          "* TODO Source")
+          "** Extra")
          :prepare-finalize
          (lambda ()
            (goto-char (point-min))
@@ -9043,11 +9061,10 @@ Optionally set the TODO's PRIORITY, EFFORT, CATEGORY, START-TIME, and END-TIME. 
           ""
           "%?"
           ""
-          "* TODO Back"
-          ""
+          "** Back"
           "TODO"
           ""
-          "* TODO Source")
+          "** Extra")
          :prepare-finalize
          (lambda ()
            (goto-char (point-min))
@@ -9592,389 +9609,47 @@ to a bare link (e.g., [[path]])."
              (goto-char pos)
              (cashpw/org-set-link-description title))))))))
 
-(defvar cashpw/org-fc--card-timer nil
-  "The timer for the current card.")
-
-(defun cashpw/org-fc--handle-card-timer-expired ()
-  "Set the background color to black when a card timer expires."
-  (set-background-color "black"))
-
-(defun cashpw/org-fc--reset-card-timer-expired-effects ()
-  "Reset the visual effects and cancel the timer triggered by a card expiration."
-  (if cashpw/org-fc--card-timer
-      (cancel-timer cashpw/org-fc--card-timer))
-  (set-background-color "#1d1f21"))
-
-(defun cashpw/org-fc-review-pause ()
-  "Pause the current flashcard review session and restore UI elements."
-  (widen)
-  (global-hide-mode-line-mode -1)
-  (ignore-errors
-    (doom/reset-font-size)))
-
-(defun cashpw/org-fc--before-review ()
-  "Perform setup actions before starting an org-fc review session."
-  (setq org-format-latex-options
-        '(:foreground
-          default
-          :background default
-          :scale 5.0
-          :html-foreground "Black"
-          :html-background "Transparent"
-          :html-scale 1.0
-          :matchers ("begin" "$1" "$" "$$" "\\(" "\\[")))
-  (ignore-errors
-    (doom/reset-font-size))
-  (global-hide-mode-line-mode)
-  (doom/increase-font-size 2))
-
-(defun cashpw/org-fc--before-setup ()
-  "Perform setup actions for a flashcard before it is presented."
-  (cashpw/org-fc--reset-card-timer-expired-effects)
-  (setq cashpw/org-fc--card-timer
-        (run-with-timer
-         cashpw/org-fc--seconds-per-card
-         nil
-         #'cashpw/org-fc--handle-card-timer-expired)))
-
-(defun cashpw/org-fc--after-review ()
-  "Restore environment settings after finishing an org-fc review session."
-  (cashpw/org-fc--reset-card-timer-expired-effects)
-  (setq
-   org-format-latex-options
-   '(:foreground
-     default
-     :background default
-     :scale 1.5
-     :html-foreground "Black"
-     :html-background "Transparent"
-     :html-scale 1.0
-     :matchers ("begin" "$1" "$" "$$" "\\(" "\\[")))
-  (global-hide-mode-line-mode -1)
-  (ignore-errors
-    (doom/reset-font-size)))
-
-(defun cashpw/org-fc--maybe-increment-new-seen-today ()
-  "Increment `cashpw/org-fc-review-new-limit--new-seen-today' if flipped card is new."
-  (let ((current-position (oref org-fc-review--session current-item)))
-    (when (org-fc-position--new-p current-position)
-      (cl-incf cashpw/org-fc-review-new-limit--new-seen-today))))
-
-(defun cashpw/org-fc--show-latex-for-tree ()
-  "Show latex under current tree."
-  (org-map-entries
-   (lambda () (org-latex-preview 4))
-   ;; match
-   nil
-   ;; scope
-   'tree))
-
-(defun cashpw/org-fc--open-front-link ()
-  "Open first link/attachment for \"front\" position if that's the one we're reviewing."
-  (unless (null org-fc-review--session)
-    (let* ((pos (oref org-fc-review--session current-item))
-           (card (oref pos card)))
-      (when (and (string= "double" (oref card type))
-                 (and (stringp (oref pos name))
-                      (string= "front" (oref pos name))))
-        (let ((bound (org-element-end (org-element-context))))
-          (dolist (target '("[[file:" "[[attachment:"))
-            (save-excursion
-              (when (search-forward target bound 'noerror)
-                (let ((extension
-                       (s-downcase
-                        (url-file-extension
-                         (org-element-property :path (org-element-context))))))
-                  (cond
-                   ((member extension '(".jpg" ".jpeg" ".gif" ".png"))
-                    ;; This happends automatically.
-                    ;; (org-link-preview)
-                    )
-                   ((member extension '(".mp4" ".mkv"))
-                    (org-open-at-point))))))))))))
-
-(defun cashpw/org-fc--after-flip ()
-  "Perform actions after a flashcard has been flipped."
-  (evil-open-fold-rec)
-  (cancel-timer cashpw/org-fc--card-timer))
-
 (defun cashpw/org-fc-review-all ()
-  "Review everything except reading flashcards."
+  "Start an `org-fc' review across all configured directories."
   (interactive)
-  (org-fc-cache-mode)
-  (org-fc-review '(:paths all :filter (not (tag "reading")))))
+  (require 'org-fc)
+  (require 'cashpw-fc)
+  (require 'cashpw-fc-ui)
+  (org-fc-review '(:paths all)))
 
-(use-package!
-    org-fc
+(use-package! org-fc
   :after org
+  :init
+  (autoload 'org-fc-hydra-type/body "org-fc-hydra"
+    "Initialize flashcard type." t)
   :custom
   (org-fc-directories `(,cashpw/path--notes-dir))
   (org-fc-review-history-file
-   (s-lex-format "${cashpw/path--notes-dir}/org-fc-reviews.tsv"))
+   (expand-file-name "org-fc-reviews.tsv" cashpw/path--notes-dir))
+  (org-fc-default-algo 'fsrs6)
   (org-fc-bury-siblings t)
-  (org-fc-algo-sm2-intervals '(0.0 1.0 2.0 6.0))
+  (org-fc-shuffle-positions nil)
+  (org-fc-append-failed-cards nil)
   (org-fc-review-hide-title-in-header-line t)
-  (org-fc-review-flip-mode-map
-   (let ((map (make-sparse-keymap)))
-     (define-key map (kbd "n") 'org-fc-review-flip)
-     (define-key map (kbd "q") 'org-fc-review-quit)
-     (define-key map (kbd "e") 'org-fc-review-edit)
-     (define-key map (kbd "p") 'cashpw/org-fc-review-pause)
-     (define-key map (kbd "s") 'org-fc-review-skip-card)
-     (define-key map (kbd "S") 'org-fc-review-suspend-card)
-     map))
-  (org-fc-review-rate-mode-map
-   (let ((map (make-sparse-keymap)))
-     (define-key map (kbd "0") 'org-fc-review-rate-again)
-     (define-key map (kbd "1") 'org-fc-review-rate-hard)
-     (define-key map (kbd "2") 'org-fc-review-rate-good)
-     (define-key map (kbd "3") 'org-fc-review-rate-easy)
-     (define-key map (kbd "s") 'org-fc-review-skip-card)
-     (define-key map (kbd "S") 'org-fc-review-suspend-card)
-     (define-key map (kbd "e") 'org-fc-review-edit)
-     (define-key map (kbd "q") 'org-fc-review-quit)
-     map))
-
   :config
   (require 'org-fc-hydra)
-  (require 'org-fc-keymap-hint)
-
-  (setq cashpw/org-fc--seconds-per-card 10)
-
-  (add-to-list
-   'org-fc-custom-contexts '(reading-list . (:filter (tag "reading"))))
-  (add-to-list
-   'org-fc-custom-contexts '(not-reading-list . (:filter (not (tag "reading")))))
-  (add-to-list
-   'org-fc-custom-contexts '(not-image . (:filter (not (or (tag "photo") (tag "asl") (tag "image"))))))
-
-  (evil-define-minor-mode-key
-    '(normal insert emacs)
-    'org-fc-review-flip-mode
-    (kbd "n")
-    'org-fc-review-flip
-    (kbd "s")
-    'org-fc-review-skip-card
-    (kbd "S")
-    'org-fc-review-suspend-card
-    (kbd "e")
-    'org-fc-review-edit
-    (kbd "p")
-    'cashpw/org-fc-review-pause
-    (kbd "q")
-    'org-fc-review-quit)
-  (evil-define-minor-mode-key
-    '(normal insert emacs)
-    'org-fc-review-rate-mode
-    (kbd "0")
-    'org-fc-review-rate-again
-    (kbd "1")
-    'org-fc-review-rate-hard
-    (kbd "2")
-    'org-fc-review-rate-good
-    (kbd "3")
-    'org-fc-review-rate-easy
-    (kbd "s")
-    'org-fc-review-skip-card
-    (kbd "S")
-    'org-fc-review-suspend-card
-    (kbd "e")
-    'org-fc-review-edit
-    (kbd "q")
-    'org-fc-review-quit)
-  (add-hook!
-   'org-fc-review-edit-mode-hook
-   #'cashpw/org-fc--reset-card-timer-expired-effects)
-
-  (add-hook! 'org-fc-before-setup-hook #'cashpw/org-fc--before-setup)
-  (add-hook! 'org-fc-after-setup-hook #'cashpw/org-fc--open-front-link)
-
-  (add-hook!
-   'org-fc-after-flip-hook
-   #'cashpw/org-fc--after-flip
-   #'cashpw/org-fc--maybe-increment-new-seen-today
-   #'cashpw/org-fc--show-latex-for-tree)
-
-  (add-hook! 'org-fc-before-review-hook #'cashpw/org-fc--before-review)
-
-  (add-hook! 'org-fc-after-review-hook #'cashpw/org-fc--after-review)
-
-  (setq org-roam-db-node-include-function
-        (lambda ()
-          ;; Exclude org-fc cards from roam
-          (not (org-fc-entry-p)))))
-
-(use-package! org-fc-type-vocab :after org-fc)
-
-(defcustom cashpw/org-fc--one-per-file-exceptions (list
-                                                   (concat cashpw/path--notes-dir "/vocabulary.org"))
-  "List of filetitles to exclude from the one-position-per-file filter.")
-
-(cl-defmethod cashpw/org-fc--filter-one-per-file ((cards list))
-  "Return nil to remove the CARDS (`org-fc-card's) from the review list."
-  (let ((file-path-hash (make-hash-table :test 'equal)))
-    (--filter
-     (let ((path (oref (oref it file) path)))
-       (if (and
-            (gethash path file-path-hash)
-            (not (member (expand-file-name path) cashpw/org-fc--one-per-file-exceptions)))
-           nil
-         (puthash path t file-path-hash)
-         t))
-     cards)))
-
-(after!
-  org-fc
-  (add-to-list 'org-fc-review-card-filters #'cashpw/org-fc--filter-one-per-file
-               'append))
-
-(defmacro cashpw/org-fc--make-tag-limit-fn (tag max-count)
-  "Return a function suitable for `org-fc-review-card-filters' which limits tagged cards.
-
-- TAG: The tag to limit
-- MAX-COUNT: The maximum count of cards tagged with TAG to include in a review."
-  (let ((function-name (format "cashpw/org-fc--filter-limit-tag-%s" tag)))
-    `(defun ,(intern function-name) (cards)
-       ,(format "Remove all but %d CARDS which are tagged \"%s\"."
-                max-count
-                tag)
-       (let ((limit ,max-count)
-             (included-count 0)
-             (removed-count 0))
-         (prog1
-             (--filter
-              (let ((tags (oref it tags)))
-                (if (member ,tag tags)
-                    (if (= included-count limit)
-                        (progn
-                          (cl-incf removed-count)
-                          nil)
-                      (cl-incf included-count)
-                      t)
-                  t))
-              cards)
-           (message
-            "[%s] %d cards were tagged with %s. We removed %d from the set, leaving %d for review."
-            ,function-name
-            (+ removed-count included-count)
-            ,tag
-            removed-count
-            included-count))))))
-
-
-(after! org-fc
-  (cashpw/org-fc--make-tag-limit-fn "implement" 1)
-  (add-to-list 'org-fc-review-card-filters #'cashpw/org-fc--filter-limit-tag-implement 'append)
-
-  (cashpw/org-fc--make-tag-limit-fn "asl" 10)
-  (add-to-list 'org-fc-review-card-filters #'cashpw/org-fc--filter-limit-tag-asl 'append)
-
-  (cashpw/org-fc--make-tag-limit-fn "photo" 5)
-  (add-to-list 'org-fc-review-card-filters #'cashpw/org-fc--filter-limit-tag-photo 'append))
-
-(defcustom cashpw/org-fc-review-new-limit -1
-  "Limits the number of new positions shown per `org-fc-review-new-limit-schedule'.
--1 for unlimited."
-  :type 'integer
-  :group 'org-fc)
-
-(defcustom cashpw/org-fc-review-new-limit-schedule 'session
-  "The schedule at which to limit the inclusion of new positions.
-- `session': Each review session will include, at most, `org-fc-review-new-limit' new cards.
-- `day': New cards will be limited to `org-fc-review-new-limit' across review sessions; resets at midnight."
-  :type '(choice (const session)
-          (const day))
-  :group 'org-fc)
-
-(defvar cashpw/org-fc-review-new-limit--new-seen-today 0
-  "Remaining new cards for today's reviews.
-Don't access directly! Use `org-fc-review-new-limit--get-remaining'.
-Not persisted; resets when reloading Emacs!")
-
-(defvar cashpw/org-fc-review-new-limit--reset-day nil
-  "The day number on which we should reset `org-fc-review-new-limit--new-seen-today'.
-Not persisted; resets when reloading Emacs!")
-
-(cl-defmethod org-fc-position--new-p ((position org-fc-position))
-  "Return t if the provided CARD is new; nil otherwise."
-  (not (plist-get (oref position data) :last-review)))
-
-(cl-defmethod org-fc-position--new-p ((card org-fc-card))
-  "Return t if the provided CARD is new; nil otherwise."
-  (org-fc-position--new-p (nth 0 (oref card positions))))
-
-(defun cashpw/org-fc-review-new-limit--get-remaining ()
-  "Return the remaining new cards for the `org-fc-review-new-card-schedule'."
-  (cond
-   ((eq 'session cashpw/org-fc-review-new-limit-schedule)
-    cashpw/org-fc-review-new-limit)
-   ((eq 'day cashpw/org-fc-review-new-limit-schedule)
-    (let ((current-day (time-to-days (current-time))))
-      (cashpw/org-fc-review-new-limit--update-reset-day current-day)
-      (- cashpw/org-fc-review-new-limit
-         cashpw/org-fc-review-new-limit--new-seen-today)))))
-
-(defun cashpw/org-fc-review-new-limit--update-reset-day (day)
-  "Update the reset day and reset the count of new cards seen today using DAY."
-  (when (or (not cashpw/org-fc-review-new-limit--reset-day)
-            (= cashpw/org-fc-review-new-limit--reset-day day))
-    (setq cashpw/org-fc-review-new-limit--reset-day (1+ day)
-          cashpw/org-fc-review-new-limit--new-seen-today 0)))
-
-(cl-defmethod cashpw/org-fc--filter-limit-new ((cards list))
-  "Return nil to remove the CARDS (`org-fc-card's) from the review list."
-  (let ((remaining-new (cashpw/org-fc-review-new-limit--get-remaining)))
-    (--filter
-     (if (not (org-fc-position--new-p it))
-         t
-       (cond
-        ((< remaining-new 0)
-         ;; Negative `remaining-new' indicates unlimited new cards. Allow them all.
-         t)
-        ((= remaining-new 0)
-         nil)
-        (t
-         (cl-decf remaining-new)
-         t)))
-     cards)))
-
-(after! org-fc
-  (setq
-   cashpw/org-fc-review-new-limit 10
-   cashpw/org-fc-review-new-limit-schedule 'day)
-  (add-to-list 'org-fc-review-card-filters #'cashpw/org-fc--filter-limit-new 'append))
-
-(after! org-fc
-  ;; Explicitly require FSRS as it's still experimental as of 2025-12-11
   (require 'org-fc-algo-fsrs)
-  
-  (defcustom cashpw/org-fc--review-position-interval 7
-    "Number of days between initial review due dates successive positions in a card.")
+  (add-to-list
+   'org-fc-custom-contexts
+   '(not-image . (:filter (not (or (tag "photo") (tag "asl") (tag "image")))))))
 
-  ;; Override to allow offset days
-  (defun org-fc-algo-fsrs6--cli-get-initial (&optional interval)
-    (org-fc-algo-fsrs6--cli-wrap-json
-     nil
-     (list "initial" "--now" (org-fc-timestamp-in (or interval 0)))))
+(use-package! org-fc-type-vocab
+  :after org-fc)
 
-  (cl-defmethod org-fc-algo-initial-review-data ((_algo org-fc-algo-fsrs6) name)
-    "Initial FSRS_6 review data for position NAME."
-    (cl-list*
-     'position
-     name
-     (cond
-      ((string= name "front")
-       (org-fc-algo-fsrs6--cli-get-initial))
-      ((string= name "back")
-       (org-fc-algo-fsrs6--cli-get-initial cashpw/org-fc--review-position-interval))
-      (
-       ;; Cloze positions
-       (string-match-p "^[0-9]+$" name)
-       (org-fc-algo-fsrs6--cli-get-initial
-        (* (string-to-number name)
-           cashpw/org-fc--review-position-interval)))
-      (t
-       (org-fc-algo-fsrs6--cli-get-initial))))))
+(use-package! cashpw-fc
+  :after org-fc
+  :config
+  (cashpw-fc-setup))
+
+(use-package! cashpw-fc-ui
+  :after cashpw-fc
+  :config
+  (cashpw-fc-ui-review-mode 1))
 
 (after!
   org

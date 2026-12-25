@@ -248,17 +248,16 @@ and ignores URLs containing `@'."
 
 (defun cashpw-blog--update-heading-stack (stack level heading-rest)
   "Return updated heading STACK for headline at LEVEL with HEADING-REST.
-Each entry in STACK is `(LEVEL . EXCLUDED-P)', inheriting parent `:noexport:'."
-  (let ((has-noexport
-         (and (string-match ":[[:alnum:]_@#%:]+:[ \t]*\\'" heading-rest)
-              (member "noexport"
-                      (split-string
-                       (downcase (match-string 0 heading-rest))
-                       ":" t)))))
+Each entry in STACK is `(LEVEL . EXCLUDED-P)', inheriting parent `:noexport:'
+and `:fc:' tags."
+  (let* ((tags (when (string-match ":[[:alnum:]_@#%:]+:[ \t]*\\'" heading-rest)
+                 (split-string (downcase (match-string 0 heading-rest)) ":" t)))
+         (has-excluded (or (member "noexport" tags)
+                           (member "fc" tags))))
     (while (and stack (>= (caar stack) level))
       (pop stack))
     (let ((excluded (or (and stack (cdar stack))
-                        (and has-noexport t))))
+                        (and has-excluded t))))
       (cons (cons level excluded) stack))))
 
 (defun cashpw-blog--parse-public-buffer (truename)
@@ -1056,6 +1055,8 @@ Returns plist `(:file-id :note-dir)'."
              (list #'cashpw-blog--strip-internal-tags
                    #'org-hugo--tag-processing-fn-replace-with-spaces-maybe
                    #'org-hugo--tag-processing-fn-replace-with-hyphens-maybe))
+            (org-export-exclude-tags '("noexport" "fc"))
+            (org-export-with-drawers '(not "LOGBOOK" "REVIEW_DATA"))
             (org-export-with-tags nil)
             (org-export-with-priority nil)
             (org-export-with-todo-keywords nil)
@@ -1067,6 +1068,7 @@ Returns plist `(:file-id :note-dir)'."
             (org-export-before-processing-functions nil)
             (org-export-before-parsing-functions '(org-attach-expand-links))
             (org-attach-id-dir (expand-file-name "attachments/" root))
+            (org-attach-use-inheritance t)
             (org-link-abbrev-alist (append cashpw-blog--link-abbrevs
                                            org-link-abbrev-alist))
             (org-cite-global-bibliography (when (file-exists-p bib-file)
@@ -1223,7 +1225,13 @@ Returns a list of error strings (nil on pass)."
         (push (format "%s: leaked REPLACED artifact" label) errors))
       ;; 7. Empty CSL bibliography block.
       (when (string-match-p "<div[ \t]+class=\"csl-bib-body\">[ \t\r\n]*</div>" body)
-        (push (format "%s: empty <div class=\"csl-bib-body\">" label) errors)))
+        (push (format "%s: empty <div class=\"csl-bib-body\">" label) errors))
+      ;; 7b. Leaked org-fc `:REVIEW_DATA:' drawer or rendered review-data table.
+      (let ((case-fold-search t))
+        (when (string-match-p
+               "\\(?:^[ \t]*:REVIEW_DATA:[ \t]*$\\||[ \t]*position[ \t]*|[ \t]*\\(?:state[ \t]*|[ \t]*step\\|ease[ \t]*|[ \t]*box\\)[ \t]*|\\)"
+               prose)
+          (push (format "%s: leaked org-fc REVIEW_DATA content" label) errors))))
     ;; 8. Bare non-/ox-hugo/ local figure src= or Markdown image paths.
     (let ((pos 0))
       (while (string-match

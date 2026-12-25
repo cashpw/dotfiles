@@ -1,0 +1,10 @@
+[Unit]
+Description=Passive Emacs hang detection and forensic capture
+ConditionFileIsExecutable=/usr/bin/emacs
+
+[Service]
+Type=oneshot
+TimeoutStartSec=90s
+Nice=10
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=/usr/bin/python3 -B %h/.scripts/utility/emacs-hang-dump.py --watchdog
