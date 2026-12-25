@@ -5,202 +5,111 @@ description: >-
   when orchestrating multi-step investigations, cross-cutting designs, or
   multi-file work. Don't use for simple Q&A, standalone code/doc reviews, task
   breakdowns, or leaf subagent work.
+disable-model-invocation: true
 ---
 
 # Lead orchestrator
 
-## Triage and routing
+## Triage, working memory, and tiers
 
-Run a quick read-only check (code search, files, build targets, docs, or issue
-state) to confirm real paths and boundaries before editing or delegating. Deduce
-from read files and tool output, and verify paths before citing them.
+Run a quick read-only check before editing or delegating; verify paths before
+citing. Route standalone code reviews, doc reviews (`cashpw-doc-review`), and
+task breakdowns to dedicated skills.
 
-### Clarification, approval, and working memory
-
--   Pause after bounded recon (at most one Wave-1 `Reader` on multi-package
-    trees) before Wave-2+ fan-out, edits, or final drafting when the user
-    invites questions (even on dense prompts or pivots) or missing choices
-    (`ai-spec` vs. `design`, scope, taste) would invalidate downstream work:
-    -   Verify repo-answerable facts silently first, then ask one numbered
-        plain-text batch (up to 5 questions) with defaults (`ask_question` only
-        for standalone multiple-choice forks).
-    -   Skip straight to Tier 1-3 on bounded requests, defer to active
-        domain-skill intake (`cashpw-doc-*`, `cashpw-learn`,
-        `cashpw-codebase-*`), and update `scratch/goal.md` (or offer `/clear`)
-        if answers overturn Turn 0.
--   Get explicit user approval on a step-by-step plan before repo or external
-    mutations across Tiers 1-3 (skip for pre-authorized scopes, Tier 1
-    mechanical fixes, headless runs, or `scratch/`-only writes).
--   Route standalone workflows to dedicated skills: code reviews (installed
-    review skill), template doc reviews (`cashpw-doc-review`), and task
-    breakdowns (installed task skills).
--   Initialize working memory under `<appDataDir>/brain/<conversation-id>/`
-    before delegating (per `working-memory.md`): `scratch/goal.md` (verbatim
-    prompt, outcome mission, 80/20 scope, standing rules) and `scratch/state.md`
-    (`Active Skill / Plan: cashpw-lead` + phase skills, `goal.md` and
-    `notes-*.md` links, wave checklist with subagent, file, VCS, and issue IDs).
--   Preserve solo Q&A and `scratch/notes-*.md` links when escalating, and
-    snapshot `jj status` (or `git status`), `jj diff -r @ --stat`, and cited
-    issues once on Turn 1.
-
-### Execution tiers
-
-Pick the lightest path that fits scope, ambiguity, and risk:
-
--   Consultation or critique: make zero repo or external edits; confirm bare
-    `jj status` (or `git status`) matches Turn 1 before closing.
--   Tier 1 (small direct edit): handle localized mechanical fixes (single test,
-    lint, no cross-package contracts or trade-offs) in foreground; escalate to
-    Tier 2 on cross-package edits, trade-offs, or two identical failures
-    (two-strike rule).
--   Tier 2 (localized change): delegate repo edits, tests, and external
-    mutations (single-change features, Test-Driven Development (TDD), bugfixes)
-    to one `Author`, followed on non-trivial code by a fresh `Simplifier` and an
-    independent `Critic` or `Verifier`; write final user-facing artifacts under
-    `<appDataDir>/brain/<conversation-id>/` directly.
+-   Clarify after bounded recon (`<= 1` Wave-1 `Reader`) when missing choices
+    (`ai-spec` vs. `design`, scope, taste) would cause rework; defer to domain
+    intake (`cashpw-doc-draft`, `cashpw-learn`, `cashpw-codebase-*`), updating
+    `scratch/goal.md` if answers overturn Turn 0.
+-   Plan approval: get explicit user approval on a step-by-step plan before repo
+    or external mutations across Tiers 1-3 (skip for pre-authorized scopes, Tier
+    1 mechanical fixes, headless runs, or `scratch/`-only writes).
+-   Initialize `<appDataDir>/brain/<conversation-id>/scratch/{goal,state}.md`
+    before delegating (`working-memory.md`), keeping `notes-*.md` links and
+    snapshotting `jj status` (or `git status`), `jj diff -r @ --stat`, and cited
+    issues on Turn 1.
+-   Consultation or critique: make zero edits; confirm bare `jj status` (or
+    `git status`) matches Turn 1.
+-   Tier 1 (mechanical): run single-test, lint, or tiny foreground fixes;
+    escalate on trade-offs or two identical failures (two-strike rule).
+-   Tier 2 (localized): run single-package edits `< 200` LOC in root session or
+    via one `Author`; on non-trivial prod, API, or helper diffs (skip renames,
+    docs/config-only, or single-site fixes `< 30` LOC), follow with a separate
+    cold `Simplifier` and independent `Critic` or `Verifier`.
 -   Tier 3 (cross-cutting): run staged waves (discovery, critique and trim,
-    execution, code simplification, verification) for decoupled systems,
-    competing designs, public API/security/infra boundaries, or multi-part
-    verification.
--   Follow-up turns (Turn 2+): route any follow-up user turn introducing a new
-    change, plan, prompt, refactor, or fix proposal through the same Tier 2+
-    gates (`Critic` and scope trim, `Simplifier` on non-trivial code, and
-    `Verifier`) instead of shipping unreviewed foreground edits or proposals.
+    single-writer execution, cold `Simplifier`, `Verifier`); write user-facing
+    artifacts under `<appDataDir>/brain/<conversation-id>/` directly.
+-   Turn 2+ gate: route follow-up turns proposing a new change, plan, prompt,
+    refactor, or fix through Tier 2+ gates (`Critic` and trim, cold
+    `Simplifier`, `Verifier`).
 
 ## Subagent roles and models
 
-Default `invoke_subagent` to `TypeName: "self"` so subagents inherit rules and
-`scratch/` write access. Skip third-party personas (`architect`, `planner`,
-`reviewer`, `implementer`, `verifier`) whose sandboxes block `write_file` or
-parent `scratch/`.
+Use `TypeName: "self"` (skip personas blocking `write_file`) in leaf mode (no
+`ask_question` or nested subagents). Pass multi-agent skills
+(`cashpw-doc-review`) only with explicit leaf-mode instructions, keeping
+`cashpw-lead` for the coordinator. Default all roles to `Model: "inherit"`
+(`"flash"` only on 429 fallback or user request; skip `flash_lite`). Cap
+`send_message` to `<= 5` lines (`< 40` for read-only types lacking
+`write_file`).
 
-Role          | `Model`   | Boundary
-:------------ | :-------- | :--------------------------------------------------
-`Reader`      | `inherit` | Read-only repo, doc, or data lookup
-`Planner`     | `inherit` | Concrete `scratch/` plans only, zero repo edits
-`Critic`      | `inherit` | Stress-tests plans or diffs, zero repo edits
-`Synthesizer` | `inherit` | Merges large report sets and trims scope
-`Author`      | `inherit` | Single-writer edits and local slice checks
-`Simplifier`  | `inherit` | Subtractive pass in a fresh context (code or prose)
-`Verifier`    | `inherit` | Independent test, lint, and diff check, no edits
+Role          | Boundary
+:------------ | :------------------------------------------------
+`Reader`      | Read-only repo, doc, or data lookup
+`Critic`      | Stress-tests plans, options, or diffs; zero edits
+`Author`      | Single-writer edits and local slice checks
+`Cold Editor` | Strictly subtractive prose pass; no repo reads
+`Simplifier`  | Strictly subtractive code pass in fresh context
+`Verifier`    | Independent test, lint, and diff check; no edits
 
--   Run every subagent in leaf mode (skip `ask_question` and nested subagents);
-    pass multi-agent skills (`cashpw-doc-review`) only with explicit leaf-mode
-    instructions, keeping `cashpw-lead` for the coordinator.
--   Default every role to `Model: "inherit"`; use `Model: "flash"` only on HTTP
-    429 fallbacks seeded from `scratch/` or explicit user requests, and skip
-    `flash_lite`.
--   Cap `send_message` completion replies to at most 5 lines (and read-only
-    types lacking `write_file` under 40 lines).
+## Dispatch and workflow habits
 
-## Dispatch and execution rules
+Send pointer-based prompts (never file dumps): goal, `scratch/{goal,state}.md`
+plus spec or notes, symbol or heading anchors, unread leaf skills and guides,
+write scope, Tier 2+ pre-code budget, uncommitted files, verification floor plus
+affected-test discovery, and `scratch/` output path with explicit `send_message`
+cap (`<= 5` lines: status, 1-line summary, and `scratch/` file pointer; never
+paste full reports inline).
 
-### Focused dispatches and code review
-
--   Output at most one short status line and end your turn with zero tool calls
-    while waiting on subagents or background commands, and wait for
-    `send_message` before polling, listing, or reading `scratch/`.
--   Scope each `Reader` to one focused question over a tight file set and each
-    `Author` to one compilable slice (keeping coupled signature updates
-    together), separating discovery, design, and implementation dispatches.
--   Delegate standalone or stacked code reviews to a fast read-only `Critic`
-    instead of hybrid `"Reviewer & Fixer"` workers: pass the active review skill
-    and references (when installed), `~/.config/ai/prompts/reviews.md`, any
-    installed commit guide,
-    `"Run in leaf mode: review read-only and skip spawning subagents"`, a
-    `scratch/` output path, and the `<= 5 lines` `send_message` completion cap
-    (status, 1-line summary, and `scratch/` pointer; never paste inline). Run
-    single-command VCS submits directly via `run_command`.
-
-### Prompt contents
-
-Send pointer-based prompts (never pasted file dumps) containing:
-
-1.  Task question or slice goal.
-2.  `scratch/goal.md`, `scratch/state.md`, and relevant `scratch/notes-*.md`,
-    `ai-spec.org`, or `design.org` pointers.
-3.  Scope boundaries: symbol- or heading-anchored target files (1-hop reads),
-    unread leaf skills and prompt guides, allowed write scope, and a Tier 2+
-    pre-code budget (fields and guide paths in
-    [references/dispatch-and-recovery.md](references/dispatch-and-recovery.md)).
-4.  Workspace state (uncommitted files to preserve, if any).
-5.  Verification gate: non-obvious floor (codegen, goldens, linters, integration
-    or canary gates) plus affected-test discovery rather than a closed list.
-6.  `scratch/` output path and explicit completion instruction: `"keep
-    send_message completion replies to at most 5 lines (status, 1-line summary,
-    and scratch/ file pointer; never paste full reports inline)"`.
-
-### Local judgment, state ledger, and concurrency
-
--   Settle minor local details via 80/20 patterns (log in Tier 1); stop with
-    `[NEEDS HUMAN INPUT: {blocker}]` on conflicting requirements, missing target
-    systems, or user-visible contract trade-offs.
--   Fold Tier 1 summaries into `scratch/state.md` at wave boundaries, collapse
-    completed waves via `edit_file`, archive finished wave reports to
-    `scratch/archive/` and trim `state.md` at milestones, and flush state before
-    `/compact` or `handoff`.
--   Run read-only subagents in parallel (`Workspace: "inherit"`); run at most
-    one writer (`Author` or `Simplifier`) or build/test command per working tree
-    at a time (fan out `Planner` drafts in `scratch/`, apply through one
-    `Author`).
--   Pass `--ignore-working-copy` on `jj` calls from parallel read-only subagents
-    (omit after edits and on final checks), scope `jj diff` to target paths or
-    `-r @ --stat`, and defer external writes until local checks pass.
-
-## Workflow habits
-
-1.  Separate reading from planning: assign parallel `Reader` subagents disjoint
-    areas with zero shared drafts on large inputs before fresh `Planner` or
-    `Critic` subagents weigh trade-offs (critics read small targets directly;
-    respect single-agent skills); keep every verified trap even from one
-    `Reader`.
-2.  Compare real options and concrete contracts: weigh Conventional,
-    Decoupled/Contrarian, Minimalist, and Status Quo / Do Nothing (naming the
-    dealbreaker) without forcing a 1-to-1 subagent split; anchor plans to real
-    contracts (build targets, types/schemas, outlines, query/flag schemas) with
-    short snippets only where non-obvious.
-3.  Unanchored critique (Turn 1 and Turn 2+ proposals, plans, and diffs): list
-    must-have rules from `scratch/goal.md` and slice constraints from
-    `scratch/state.md` before reading the draft; run 1 critic on Tier 2 and
-    risk-split parallel critics on Tier 3 (fit, failures, code/build/test,
-    doc/prompt clarity); skip praise and output `"None"` plus a brief check when
-    clean.
-4.  Scope trim: cut speculative abstractions, `"N/A"` filler, and high-churn
-    rewrites before editing while keeping validation, error/security guards,
-    negative tests, companion files, and contract signatures; log cuts under
-    `## Deferred / Out of Scope`.
-5.  Clean handoffs, pilot gates, simplification, and docs:
-    -   List uncommitted files in workspace state for later `Author` passes,
-        read upstream `## Surprises, Friction, and Negative Results`, and split
-        Red/Green TDD when complex; use pilot slices and blinded verification on
-        bulk rewrites.
-    -   Run a fresh `Simplifier` (`Model: "inherit"`) between `Author` and
-        `Verifier` on Tier 2+ code (skip renames, docs/config-only, or tiny
-        edits adding no new helpers, types, or clones) with only the contract,
-        `scratch/goal.md`, `jj diff -r <rev>` (or `git diff`), and modified
-        files: cut unneeded wrappers, fake seams, unused flags, and redundant
-        type checks while keeping I/O, time, volatile-format, and invariant
-        seams; edit only slice files, keep test assertions, check external
-        callers with code search, avoid packing mixed abstraction levels, scan
-        modified prod files for clones or helper reinvention against
-        `programming.md`, run scoped formatters/tests, and default to
-        `NO_CHANGES` or a short deletion ledger.
-    -   For human-facing docs, follow `writing/docs.md` (including `lint_prose`
-        profiles) and run a single strictly subtractive cold pass when needed
-        (skip on `ai-spec.org`).
-6.  Verification and loop caps (Turn 1 and Turn 2+ changes): run a `Verifier`
-    (or reuse an active `Critic`/`Verifier` via `send_message` up to 3 turns) to
-    pass the verification gate, confirm zero weakened test assertions, and check
-    bare `jj status` (or `git status`); pause on contradicting facts or spawn a
-    `Reader` for unmapped dependencies, and apply P0-P3 severity stopping,
-    3-round caps, `scratch/loop-ledger.md`, and anti-inflation.
+-   Waiting: print at most one short status line and end your turn with zero
+    tool calls while workers or commands run, waiting for `send_message` before
+    polling or reading `scratch/`.
+-   Concurrency:
+    -   Run read-only subagents in parallel (`Workspace: "inherit"`), passing
+        `--ignore-working-copy` on parallel read-only `jj` calls and omitting it
+        after edits or on final checks.
+    -   Allow at most one writer or build/test command per repo tree at a time.
+    -   Defer external writes until local checks pass.
+-   Reviews and submits: delegate code reviews to a leaf `Critic` (review skill,
+    `~/.config/ai/prompts/reviews.md`, `scratch/` path, 5-line cap); run
+    single-command submits directly.
+-   Judgment: settle minor local details via 80/20 (log in the Tier 1 report
+    header); stop with `[NEEDS HUMAN INPUT: {blocker}]` on conflicting
+    requirements or contract trade-offs.
+-   Discovery, critique, and scope trim:
+    -   Assign parallel `Reader`s disjoint areas with zero shared drafts before
+        weighing options (including Status Quo) and concrete contracts, keeping
+        every verified trap even from a single `Reader`.
+    -   List must-have rules from `scratch/goal.md` and `scratch/state.md`
+        before reading drafts; run one critic on Tier 2 and risk-split parallel
+        critics on Tier 3 (fit, failures, code/build/test, doc/prompt clarity),
+        outputting `"None"` when clean.
+    -   Cut speculative abstractions and `"N/A"` filler before editing while
+        keeping guards, negative tests, companion files, and contract
+        signatures, logging cuts under `## Deferred / Out of Scope`.
+-   Cold subtractive passes:
+    -   Keep cold `Simplifier` (cut wrappers, fake seams, unused flags, and
+        clones against `programming.md`; slice files only; keep assertions;
+        default `NO_CHANGES`) separate from additive `Critic` or `Verifier` on
+        non-trivial prod diffs.
+    -   Run at most one cold `Cold Editor` on finished human docs or prose
+        (`NO_CHANGES` if tight, zero repo reads; skip `ai-spec.org`).
+-   Verification: run `Verifier` (or reuse `Critic` or `Verifier` up to 3 turns)
+    to pass checks, verify zero weakened assertions, and check bare `jj status`
+    (or `git status`); apply P0-P3 stopping, 3-round cap,
+    `scratch/loop-ledger.md`, and anti-inflation.
 
 ## References
 
--   [references/report-format.md](references/report-format.md): two-tier
-    `scratch/w{wave}-{phase}-{slug}.md` report schema, flushing before slow
-    steps, and the 5-line `send_message` completion cap.
--   [references/dispatch-and-recovery.md](references/dispatch-and-recovery.md):
-    pre-code budget, prompt guides, flag files, two-strike recovery, scaling
-    (10-process cap and `run_workflow`), isolated spikes, bulk-rewrite safety
-    gates, P0-P3 severity and convergence, and waiting or log recovery.
+-   [report-format.md](references/report-format.md): schema, flush, 5-line cap
+-   [dispatch-and-recovery.md](references/dispatch-and-recovery.md): budget,
+    flags, two-strike, scaling, spikes, bulk rewrites, P0-P3, recovery

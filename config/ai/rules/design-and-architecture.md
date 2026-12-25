@@ -2,142 +2,94 @@
 trigger: model_decision
 description: >-
   Use when designing systems, drafting design or alternatives docs, refactoring
-  module boundaries, evolving shared APIs or schemas, or shaping error
-  contracts. Hand off storage, distributed state, concurrency, overload, and
-  telemetry to data-and-concurrency.md.
+  module boundaries, evolving APIs or schemas, or shaping transactions, retries,
+  overload, telemetry, or concurrent code. Skip for read-only lookups.
 ---
 
 <design_and_architecture>
 
-## Reframing, tradeoffs, and depth
+## Boundaries and APIs
 
-### Problem framing and early validation
-
--   Ask what disappears by shifting ownership, narrowing the contract, or
-    dropping variants before adding a cache, flag, or layer.
--   State priority order across competing goals, check whether an option is
-    strictly dominated, and record downsides alongside revisit triggers.
--   Draft a couple of short candidate interfaces with realistic callsites
-    centered on a few core concepts before locking a schema, API, or module:
-    -   Simplify the design if a straightforward in-memory implementation feels
-        heavy to build.
-    -   Audit `.proto` definitions and headers cold before reading server code.
-
-### Stability, collaborators, and configuration
-
--   Separate stable, specifiable sub-problems from volatile policy, and keep
-    stable solvers out of framework callbacks.
--   Layer orchestration and one-way derived views above stable primitives
-    ("Build Above, Not Between") instead of building a central bidirectional
-    solver.
--   Keep object lifetimes and domain models focused:
-    -   Inject lifetime collaborators and read runtime flags once at
-        construction so instances do not tear mid-lifetime.
-    -   Pass per-call inputs to methods instead of storing them on the object.
-    -   Model slow-moving core domain nouns instead of narrow task-specific
-        methods or catch-all bags.
-    -   Separate interleaved policy, time, and ordering logic only when today's
-        interface shrinks, skipping speculative hooks.
--   Pull complexity down with self-tuning defaults instead of punting choices to
-    configuration:
-    -   Expose knobs only for caller policy or single-site kill switches with
-        retirement rules.
-    -   Keep parsers strict without dialect knobs or silent coercions, and allow
-        serializer options only for forms every conformant parser accepts.
-
-## Boundaries, contracts, and evolution
-
-### Seams, call tracing, and delegation
-
--   Keep module seams honest and concrete:
-    -   Merge helpers that always change together.
-    -   Pull single-caller branches out of shared code, leaving uniform
-        dispatchers intact.
-    -   Parameterize seams by capability (`enable_mtu_check`) rather than caller
-        identity (`is_product_x`).
-    -   Inject fakes through constructors or package seams rather than test-only
-        hooks.
--   Prefer direct calls, typed dispatch tables, and one composition root over
-    stringly-typed event buses, reflection dispatch, or import-time
-    self-registration to preserve static backwards call tracing.
--   Resolve chained calls (`a.getB().doThing(...)`) by deciding who owns the
-    behavior:
+-   Before adding caches, flags, or layers, ask what disappears by shifting
+    ownership or narrowing contracts.
+-   Draft two interfaces with callsites, and cold-read wire schemas and headers
+    before server code.
+-   Layer orchestration above stable primitives ("Build Above, Not Between").
+-   Inject collaborators and read flags once at construction, with self-tuning
+    defaults and strict parsers.
+-   Parameterize seams by capability over caller identity.
+-   Prefer direct calls and one composition root over event buses or reflection.
+-   Resolve `a.getB().doThing(...)` by deciding who owns the behavior:
     -   Pass `B` directly when `A` only holds data (Remove Middleman).
     -   Move the operation onto `A` when `A` coordinates the workflow (Hide
         Delegate).
+-   Record a 3-part rationale (shortcut, bottleneck, invariant) on hot-path
+    workarounds.
 
-### Wire contracts, encapsulation, and handles
+## Wire contracts, resource APIs, and storage
 
--   Separate wire and storage types from day one, keeping database row IDs and
-    refactorable source or package names off the wire.
--   Isolate V2 cutovers behind a single seam.
--   Extend types with high fan-in through separate targets rather than splicing
-    into core generated files, and refuse untyped string bags as escape hatches.
--   Keep semantics strong for clients yet loose for future implementations:
-    -   Hide struct layout, map iteration order, and raw downstream errors
-        behind opaque interfaces with explicit non-API bounds.
--   Split entity identity (an ID or handle) from mutable capability in stateful
-    graphs so concurrent and read-only views do not rely on unenforced `const`
-    discipline.
-
-### Resources, events, and boundary health
-
--   Design resource schemas with clear ownership and explicit state:
-    -   Keep one owner per mutable field, using `OUTPUT_ONLY` `effective_*`
-        fields for dynamic defaults.
+-   Separate wire and storage types day one, and isolate V2 schemas behind one
+    seam.
+-   Preserve unknown schema fields across intermediaries, and split entity
+    identity from mutable capability in stateful graphs.
+-   Design API Improvement Proposal (AIP) resource APIs with clear ownership and
+    state:
+    -   Keep one owner per mutable field, pairing `requested_*` inputs with
+        `OUTPUT_ONLY` `effective_*` defaults.
     -   Model asynchronous convergence with `reconciling`.
-    -   Expose `OUTPUT_ONLY` lifecycle `state` mutated through transition verbs
-        that fail with `FAILED_PRECONDITION` on invalid transitions.
-    -   Prefer `*_UNSPECIFIED = 0` enums over booleans, and split independent
-        axes into separate enums.
--   Shape updates, pagination, and transport events for safe evolution:
-    -   Keep retries and tokens that must not drift from canonical state in
-        ephemeral transport events rather than in persisted state.
-    -   Ship finite pagination with opaque tokens from day one.
-    -   Prefer `FieldMask`, delta operations, and repeated messages over
-        wholesale replacement.
--   Reshape the shared seam when misplaced boundaries show up as change
-    amplification, hidden load, contracts that are hard to summarize, or small
-    clean changes repeatedly accreting around one mechanism.
--   Use one precise name per concept, and comment only non-obvious contracts,
-    units, bounds, invariants, and rationale:
-    -   Document the three-part rationale on hot-path tricks or workarounds (the
-        tempting shortcut, the runtime or physical bottleneck it hits, and the
-        invariant the guard protects) so future maintainers keep the guard
-        intact.
+    -   Keep lifecycle `state` `OUTPUT_ONLY`, mutated via transition verbs
+        returning `FAILED_PRECONDITION` on invalid transitions.
+    -   Split enums by axis with `*_UNSPECIFIED = 0`.
+    -   Use `FieldMask` or deltas for updates, opaque pagination day one, and
+        ephemeral transport events for retries or tokens.
+-   Migrate data at rest over DAO read-path `if` shims, which break batch,
+    deletion, data-export, and analytics readers.
+-   Enforce `CHECK` and foreign-key constraints, payload limits, and Read ACLs
+    day one.
+-   Leave missing event timestamps `NULL` instead of `time.Now()`.
+-   Gate unrelated migrations with separate booleans over one `protocol_version`
+    enum.
 
-## State space, errors, and performance
+## Transactions, leases, and sweeps
 
-### State space and error boundaries
+-   Salt or compound hot partition keys, and check secondary index fan-out
+    before adding indexes.
+-   Derive secondary updates via transactions, an outbox, or reconciliation over
+    uncoordinated dual writes.
+-   Match replica reads to required freshness instead of assuming async replicas
+    reflect recent writes.
+-   Serialize multi-writer conflicts through a single owner or merge them
+    deterministically instead of wall-clock Last-Write-Wins (LWW).
+-   Never rely on Read Committed defaults or `SELECT FOR UPDATE` on empty sets
+    for uniqueness, booking, or quota (allows write skew and phantoms):
+    -   Use unique constraints, compare-and-swap (CAS) versions, or
+        snapshot/serializable transactions.
+-   Give crash-prone workflows durable transitions, bounded leases, durable
+    caller idempotency IDs, and storage-enforced monotonic fencing tokens when a
+    lease guards correctness.
+-   Cursor or paginate sweeps over nominal `LIMIT` caps (overflow rows stick
+    forever), and propagate deadlines end-to-end with monotonic clocks.
 
--   Shrink the set of legal states rather than growing test matrices:
-    -   Represent absent or unknown values explicitly instead of overloading
-        zero or empty values, reserving sentinels for values callers cannot
-        supply and logic cannot produce.
-    -   Skip excessive type wrappers or runtime checks that add more complexity
-        than the bugs they prevent.
--   Keep error behavior predictable and branches shallow:
-    -   Make benign edge calls total and idempotent.
-    -   Mask bounded, recoverable transient errors at a single boundary while
-        keeping permanent faults loud.
-    -   Replace empty, first, or last special-case guards and flag matrices with
-        half-open ranges, identity values, or closed variants.
--   Check invariants at both write or encode and read or decode boundaries:
-    -   Return contextual errors paired with bounded anomaly counters on serving
-        paths.
-    -   Reserve fail-fast exits for startup or offline jobs and crash assertions
-        for tests, following language crash-safety rules.
+## Overload, telemetry, and concurrency
 
-### Performance and verification
-
--   Keep public APIs clean while putting low-overhead fast paths inside deep
-    modules so cost does not smear across many small wrappers:
-    -   Estimate peak input scale up front.
-    -   Offer bulk APIs where single-item calls would create N+1 round trips.
-    -   Prefer flat scans over heavy indexes for small collections, and simplify
-        work before adding caches.
--   Pair parsers, codecs, normalizers, state machines, and optimized refactors
-    with round-trip, idempotency, conservation, or oracle fuzz and property
-    checks.
+-   Retry at one layer only, bounded by retry budgets or standard RPC client
+    throttling.
+-   Budget P99 fan-out amplification, shed expired or low-criticality work at
+    admission, and bulkhead slow dependencies.
+-   Use canonical status codes with structured payloads, and propagate trace
+    context.
+-   Export one cumulative counter with a bounded enum `status` label (low
+    cardinality, zero IDs or PII).
+-   Keep locking minimal and predictable:
+    -   Default types to thread-compatible, keep critical sections tiny with an
+        acyclic lock order, and guard `mutable` caches.
+    -   Keep locks off I/O, RPCs, and callbacks.
+-   Snapshot or clear member state into locals and invoke callbacks last
+    (callbacks may re-enter or destroy `this`).
+-   Keep cancellation top-down and unified with deadlines (no self-cancelling
+    handles).
+-   Tie every spawned worker to one owner, an explicit cancel trigger, and a
+    join barrier.
+-   Keep executor hops explicit, and prefer lazy over eager asynchronous tasks.
 
 </design_and_architecture>

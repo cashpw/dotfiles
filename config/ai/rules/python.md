@@ -1,80 +1,46 @@
 ---
 trigger: model_decision
 description: >-
-  Use when writing, editing, refactoring, or reviewing Python (.py) code or
-  tests (adds personal conventions and Bad-to-Good contrasts). Skip for
-  standalone stdlib scratch scripts or read-only lookups.
+  Use when writing, editing, or reviewing Python (.py) code or tests (personal
+  conventions and vacuous-test checks). Skip for stdlib scratch scripts or
+  read-only lookups.
 ---
 
 <python_rules>
 
-## Python conventions
+## Personal Python conventions
 
--   Prefer immutable mappings (such as `MappingProxyType` or `immutabledict`)
-    and `frozenset` for module constants.
--   Use triple-quoted strings with indented continuation lines or
-    `textwrap.dedent` instead of explicit `\n` joins.
--   Prefer `collections.abc` abstract views (`Sequence`, `Mapping`) in
-    parameters and read-only returns.
-
-## Pattern contrasts (Bad and Good)
-
-### Pure core and cap over interleaved I/O and brittle mocks
+-   Use `collections.abc` views (`Sequence`, `Mapping`, `Set`) in signatures and
+    immutable constants (`MappingProxyType`/`immutabledict`, `frozenset`).
+-   Check key presence (`key in d`) and `is None` over
+    `bool(d.get('enabled', False))` (`bool('false')` is `True`) or `or` defaults
+    (conflates `[]` with `None`):
 
 ```python
-# Bad: policy and RPC braided; branch tests need mocks.
-def evict_stale(client: StoreClient, now: float) -> list[str]:
-  ids = [
-      entry.id for entry in client.list()
-      if entry.age(now) > entry.ttl and not entry.pinned
-  ]
-  if ids:
-    client.delete_batch(ids[:100])
-  return ids[:100]
+# Bad: hides missing key; bool('false') is True; 'or' conflates []/None.
+enabled = bool(payload.get('enabled', False))
+profiles = payload.get('profiles') or ('default',)
 
-# Good: pure policy over plain inputs; thin I/O shell calls delete_batch.
-def select_evictions(
-    entries: Sequence[Entry], now: float, cap: int = 100
-) -> Sequence[str]:
-  """Returns up to cap stale, unpinned entry IDs eligible for eviction."""
-  return [
-      entry.id for entry in entries
-      if entry.age(now) > entry.ttl and not entry.pinned
-  ][:cap]
+# Good: explicit key presence, type check, and 'is None'.
+if 'enabled' not in payload or not isinstance(payload['enabled'], bool):
+  raise ValueError('enabled must be bool')
+raw = payload.get('profiles')
+profiles = ('default',) if raw is None else tuple(raw)
 ```
 
-### Split functions over boolean flag creep
+## Vacuous-test check
+
+Wrap dynamic loops in `with self.subTest(...):`; pick inputs that fail if the
+guard is deleted (avoid `all(...)` on empty outputs):
 
 ```python
-# Bad: shared helper grows mode flags for divergent callers.
-def fmt(item: Item, *, compact: bool = False, owner: bool = False) -> str:
-  if compact:
-    return f"{item.id}:{item.name}"
-  out = f"{item.id} {item.name}"
-  return f"{out} ({item.owner})" if owner else out
+# Bad: filter leaves 1 item; all([]) is True.
+got = select_recent(('a', 'b'), keep=frozenset({'a'}), max_items=1)
+self.assertTrue(all(x == 'a' for x in got))
 
-# Good: inline and split into focused concrete functions.
-def fmt_compact(item: Item) -> str:
-  """Formats an item as a compact ID-and-name label."""
-  return f"{item.id}:{item.name}"
-
-def fmt_detail(item: Item) -> str:
-  """Formats an item with its ID, name, and owner."""
-  return f"{item.id} {item.name} ({item.owner})"
-```
-
-### Concrete function over single-implementation `Protocol`
-
-```python
-# Bad: single-implementation Protocol and wrapper for pure math.
-class ScorePolicy(Protocol):
-  def score(self, item: Item) -> float: ...
-class DefaultScorePolicy: ...
-
-# Good: plain function; add a Protocol only at an I/O seam or 2+ implementations.
-def score_item(item: Item) -> float:
-  """Computes the freshness-weighted score for an item."""
-  return item.weight * item.freshness_ratio
+# Good: 2 items pass so deleting max_items=1 fails.
+got = select_recent(('a', 'b', 'c'), keep=frozenset({'a', 'b'}), max_items=1)
+self.assertSequenceEqual(got, ('a',))
 ```
 
 </python_rules>

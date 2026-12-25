@@ -1,116 +1,79 @@
 # Dispatch, spikes, convergence, and recovery
 
-Load this reference when running multi-wave scaling, isolated spikes, bulk
-rewrites, severity triage, or waiting and log recovery.
+Load for scaling, spikes, bulk rewrites, P0-P3 triage, or recovery.
 
-## Pre-code budget and prompt guides
+## Pre-code budget, guides, and flag files
 
--   Pre-code budget for Tier 2+ code: have `Author` log a brief pre-code budget
-    at the top of its `scratch/` report before editing covering core data shape,
-    one-way contracts (or `none`), absorbed or deleted code, justification for
-    any new abstraction, and test double seams.
--   Local prompt guides under `~/.config/ai/prompts/`: `prompts.md`,
-    `reviews.md`, `writing/docs.md`, and `writing/for-agents.md` (pass
-    `programming.md` or `writing_style.md` only where `rules/` are absent).
--   AI spec template: `~/.config/ai/doc-templates/ai-spec.org` when authoring AI
-    working specs.
--   Human-facing docs: follow `~/.config/ai/prompts/writing/docs.md` for scope
-    checks, `lint_prose` profiles, and cold-reader review, followed by a single
-    strictly subtractive cold pass when needed (skip on `ai-spec.org`).
+-   Pre-code budget (Tier 2+): `Author` logs data shape, one-way contracts
+    (`none`), deleted/absorbed code, new-abstraction rationale, and test seams
+    at top of its `scratch/` report before editing.
+-   Guides (`~/.config/ai/prompts/`): `prompts.md`, `reviews.md`,
+    `writing/docs.md`, `writing/for-agents.md`,
+    `~/.config/ai/doc-templates/ai-spec.org`
+    (`programming.md`/`writing_style.md` only when `rules/` are absent).
+-   Flag files: pass multiline or shell-sensitive text (`$...`, backticks,
+    quotes) via `scratch/` or `${TMPDIR:-/tmp}` (`--stdin < {file}`, `--file`,
+    `-F`).
 
-## Flag files, two-strike recovery, and state hygiene
+## Two-strike recovery and state hygiene
 
--   Pass multiline descriptions, comments, or shell-sensitive expressions
-    (`$...`, backticks, quotes) through files outside the repository under
-    `<appDataDir>/brain/<conversation-id>/scratch/` or `${TMPDIR:-/tmp}` (for
-    example: `--stdin < {file}`, `--file`, or `-F`) so shell quoting cannot
-    mangle them and the working tree stays clean.
--   Follow the two-strike rule: after two consecutive failures with the same
-    cause and no new signal, flush state to `scratch/`, stop, and spawn a fresh
-    subagent to isolate the blocker (moving from a build error to a test failure
-    is progress, not thrashing).
--   Read a short leading `StartLine=1` slice covering Tier 1 (above `---`) of
-    completed worker reports at each wave boundary and fold resolved facts into
-    `scratch/state.md` (moving deep notes to `scratch/notes-<topic>.md` and
-    settled scope boundaries to `scratch/goal.md` per `working-memory.md`).
--   Collapse completed waves or milestones via `edit_file` into a single summary
-    line (for example: `"- [x] M2 (#123): done"`) while keeping notes and IDs
-    for upcoming waves.
--   Move finished wave reports to `scratch/archive/`, trim `scratch/state.md`,
-    and flush `scratch/goal.md` at multi-change or multi-wave milestones or near
-    context limits, then suggest `/compact` or load `handoff` for a fresh
-    session.
+-   Two-strike: after two identical failures with no new signal, flush
+    `scratch/`, stop, and spawn a fresh subagent (a build error moving to a test
+    failure counts as progress).
+-   Wave folding:
+    -   Read only `StartLine=1`..`EndLine=35` (Tier 1 above `---`) and fold
+        settled outcomes into `scratch/state.md` (deep notes in
+        `scratch/notes-<topic>.md`, settled scope in `scratch/goal.md`).
+    -   Collapse completed waves to 1 line via `edit_file` and flush state
+        before `/compact` or `handoff`.
+-   Safe `scratch/archive/` moves:
+    -   Check `manage_subagents(Action="list")` before moving `scratch/` files
+        so archiving never races an active writer or retained idle worker.
+    -   Keep active ledgers (`loop-ledger.md`, `*_ledger.json`), hidden hook
+        dotfiles (`.*_state.json`), unconsumed research, and reusable scripts in
+        place.
+    -   Leave a 1-line `retired:` path pointer in `scratch/state.md` and exclude
+        `scratch/archive/` from routine scans.
+-   Conflict precedence: resolve disagreements in order
+    `live tool state > goal.md > state.md > compaction summary`, surfacing
+    irreconcilable scope conflicts before editing plans.
 
-## Scaling and cleanup
+## Scaling, spikes (`branch`/`share`), and bulk rewrites
 
--   Keep `invoke_subagent` wave fan-out small and focused (staying at 10 or
-    fewer background processes total) for mixed discovery, critique, and serial
-    edits.
--   Retain idle workers across waves for reuse or clarification. Call
-    `manage_subagents(Action="kill")` only to delete isolated `branch` or
-    `share` workspaces after patch application, or to prune finished workers
-    when approaching the 10-process ceiling.
--   Reserve `run_workflow` for large uniform read-only fan-outs that would crowd
-    the 10-process cap, writing outputs over 45 KiB to `scratch/` with zero repo
-    edits.
+-   Cap fan-out at `<= 10` background processes; reuse idle workers, calling
+    `manage_subagents(Action="kill")` only to remove `branch` or `share`
+    workspaces after patch apply or prune near cap.
+-   Use `run_workflow` for large uniform read-only fan-outs (write outputs
+    `> 45` KiB to `scratch/`, zero edits).
+-   Spikes (`Workspace: "branch"` or `"share"`, folded via one `Author`):
+    -   For `"share"`, run `jj new {change_id}` first because JJ shares start on
+        `@-`.
+    -   For `"branch"`, save `scratch/{slug}.patch` before exiting or calling
+        `kill`.
+    -   Remember that both modes isolate only the repo tree, not `~/.config/` or
+        external RPCs.
+-   Bulk rewrites: run an end-to-end pilot slice before fan-out, then run a
+    blinded `Verifier` against original sources without rewrite instructions.
 
-## Isolated spikes (`branch` and `share`)
+## P0-P3 convergence and recovery
 
--   Prototype risky spikes in `Workspace: "branch"` or `Workspace: "share"`,
-    then fold winners back via one `Author`.
--   Have `share` subagents run `jj new {change_id}` first because Jujutsu shares
-    start on `@-`.
--   Have `branch` subagents save `scratch/{slug}.patch` before exit or `kill`.
--   Keep host-local paths (`~/.config/`) and external RPCs out of isolated spike
-    assumptions because `branch` and `share` isolate only the repository working
-    tree.
-
-## Bulk-rewrite safety gates
-
--   Run a small representative pilot slice and verify outputs end-to-end before
-    fanning out any repetitive migration or bulk rewrite across a multi-file or
-    multi-target batch so tricky seams or prompt distortion surface early.
--   Have a fresh `Verifier` run a blinded check comparing outputs directly
-    against original sources without seeing the rewrite instructions after bulk
-    rewrites so systematic distortion introduced by the prompt or dropped
-    caveats are caught.
-
-## Stopping based on severity (P0-P3)
-
--   P0 (blocker): happy-path or common breakage, crash, deadlock, data loss,
-    security flaw, or build and test failure.
--   P1 (major): reachable silent bug, resource leak, contract break, or missing
-    coverage on complex branching.
--   P2 (minor): non-blocking edge case or doc drift; keep optional notes brief
-    and selective.
--   P3 (nit): style or speculative nit, omitted.
-
-## Convergence and anti-inflation
-
--   Converge and stop once zero P0 and zero P1 findings remain (skip perpetual
-    fix rounds on P2 or P3), capping fixes at 3 rounds and tracking Round-2+
-    blockers (`OPEN | RESOLVED_BY_DIFF | REBUTTED_WITH_EVIDENCE`) and dead ends
-    in `scratch/loop-ledger.md`.
--   Keep severity honest across re-reviews: never promote a P2 whose
-    precondition is impossible or that is already guarded upstream to P1 to
-    justify another pass, and do not re-raise resolved or waived choices or
-    invent new nitpicks on untouched lines.
-
-## Waiting recovery and log reads
-
--   Output at most one short status line and end your turn with zero tool calls
-    while waiting on subagents or background commands so the runtime suspends
-    until wakeup.
--   Call `manage_subagents(Action="list")` once, read a short leading
-    `StartLine=1` slice (for example: `EndLine=35`) covering Tier 1 above `---`
-    of the target `scratch/` file, and ping once before respawning on an `idle`
-    or error wakeup without `send_message`.
--   Wait for `send_message` before reading or listing `scratch/`, and read large
-    tool-output files only in bounded `StartLine`/`EndLine` slices.
--   Use bounded local session-log searches for recovery after compaction or from
-    past sessions, never running whole-file `read_file` on raw session
-    transcript logs or reading or polling active subagent logs.
--   Read a short leading `StartLine=1` slice (for example: `EndLine=35`)
-    covering Tier 1 above `---` first on completed reports, read targeted Tier-2
-    sections directly when small, and spawn a `Synthesizer` only when multiple
-    long reports would bloat Lead context.
+-   Severity tiers:
+    -   `P0`: happy-path break, crash, deadlock, data loss, security flaw, or
+        build/test failure
+    -   `P1`: reachable silent bug, leak, contract break, or missing
+        complex-branch test
+    -   `P2`: non-blocking edge case or doc drift
+    -   `P3`: nit (omit)
+-   Convergence and anti-inflation:
+    -   Stop at zero P0/P1 findings and cap fix loops at 3 rounds.
+    -   Log Round-2+ blockers
+        (`OPEN | RESOLVED_BY_DIFF | REBUTTED_WITH_EVIDENCE`) and dead ends in
+        `scratch/loop-ledger.md`.
+    -   Never inflate impossible or guarded P2s to P1, re-raise waived choices,
+        or invent nits on untouched lines.
+-   Recovery:
+    -   On `idle` or error wakeup without `send_message`, run
+        `manage_subagents(Action="list")` once, read `StartLine=1`..`EndLine=35`
+        of `scratch/`, and ping once before respawning.
+    -   Read large outputs in slices and use bounded session-log searches (never
+        read whole transcript files or poll active subagent logs).

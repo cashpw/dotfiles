@@ -1,41 +1,32 @@
 # Scratch report format
 
-Have `TypeName: "self"` subagents write two-tier reports to
-`scratch/w{wave}-{phase}-{slug}.md` (for example: `w1-research-auth.md`,
-`w2-critic-api.md`).
+Subagents (`TypeName: "self"`) write two-tier reports to
+`scratch/w{wave}-{phase}-{slug}.md`.
 
-## Tier 1: summary header (compact header above `---`)
+## Tier 1: header (above `---`)
 
--   Record concrete 1-line values (never `"see below"`) for each Tier 1 field:
-    -   `Status`:
-        `PASS | FAIL | BLOCKED | COMPLETE | [NEEDS HUMAN INPUT: {blocker}]`
-    -   `Scope & Targets`
-    -   `Key Conclusions`
-    -   `Verification Split`: `Deep / Shallow / Unverified` counts
-    -   `Traps & Surprises`
-    -   `Unexplored Threads & Blockers`
+1-line values (never `"see below"`):
 
-## Tier 2: full details (below `---`)
+-   `Status`:
+    `PASS | FAIL | BLOCKED | COMPLETE | [NEEDS HUMAN INPUT: {blocker}]`
+-   `Scope & Targets`
+-   `Key Conclusions`
+-   `Verification Split`: `Deep / Shallow / Unverified` counts
+-   `Traps & Surprises`
+-   `Unexplored Threads & Blockers`
 
-Downstream `Author` and `Synthesizer` subagents read Tier 2 in full:
+## Tier 2: details (below `---`)
 
--   Include findings, trade-offs, diff rationale, residual boundary risks, and
-    open questions.
--   Include `## Verification Evidence` split into Deep (Executed) (exact
-    commands, exit codes, test counts), Shallow (Inspected) (diff, type, or
-    rubric checks, plus zero weakened test assertions on code), and Unverified.
--   Include `## Unexplored Threads` for halted tangents or out-of-scope leads
-    (write `"None"` on 1 line when empty on simple runs).
--   Include `## Surprises, Friction, and Negative Results` for failed commands
-    or queries with working fixes and hidden couplings (write `"None"` on 1 line
-    when empty on simple runs), adding at most one optional
-    `Reusable improvement: {target} - {concrete CLI example or guidance fix}`
-    line when genuine reusable friction appears.
+-   Findings, trade-offs, diff rationale, residual risks, open questions.
+-   `## Verification Evidence`: Deep (Executed: commands, exit codes, counts),
+    Shallow (Inspected: diff/rubric, zero weakened assertions), Unverified.
+-   `## Unexplored Threads` (`"None"` if empty).
+-   `## Surprises, Friction, and Negative Results` (failed commands + fixes,
+    couplings, or `"None"`), plus optional
+    `Reusable improvement: {target} - {fix}`.
 
-## Flushing before slow steps
+## Flush and reply cap
 
--   Write extracted facts and planned edits to `scratch/` before running the
-    project test suite or reading extra packages so progress survives timeouts
-    or HTTP 429 retries, then call `send_message` with the `scratch/` path and a
-    completion reply of at most 5 lines (status, one-line summary, and
-    `scratch/` pointer; never paste full reports inline).
+Flush facts and planned edits to `scratch/` before slow steps (tests or broad
+reads) to survive timeouts/429s; send `send_message` in `<= 5` lines (status,
+1-line summary, `scratch/` path; never paste inline).
