@@ -35,7 +35,10 @@ automatically-unhide-macos-hidden-apps = true
 # Keep Sway's 10 numbered workspaces persistent
 persistent-workspaces = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"]
 
-on-mode-changed = ['exec-and-forget /usr/bin/open -g "swiftbar://refreshplugin?name=aerospace"']
+on-mode-changed = [
+    'exec-and-forget /usr/bin/open -g "swiftbar://refreshplugin?name=aerospace"',
+    'exec-and-forget /Users/cashweaver/.local/bin/aerospace-mode-hud.py',
+]
 focus-follows-mouse.enabled = false
 key-mapping.preset = 'qwerty'
 
@@ -122,9 +125,10 @@ PATH = '/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/opt/home
     ctrl-alt-cmd-tab = 'workspace-back-and-forth'
     ctrl-alt-cmd-shift-tab = 'move-workspace-to-monitor --wrap-around next'
 
-    # Submodes (matching Sway $mod+r, $mod+y, $mod+s, $mod+Shift+s, $mod+Delete)
+    # Submodes (matching Sway $mod+r, $mod+y, $mod+b, $mod+s, $mod+Shift+s, $mod+Delete)
     ctrl-alt-cmd-r = 'mode resize'
     ctrl-alt-cmd-y = 'mode layout'
+    ctrl-alt-cmd-b = 'mode brightness'
     ctrl-alt-cmd-s = 'mode sound'
     ctrl-alt-cmd-shift-s = 'mode screenshot'
     ctrl-alt-cmd-forwardDelete = 'mode system'
@@ -157,6 +161,30 @@ PATH = '/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/opt/home
     shift-j = ['join-with down', 'mode main']
     shift-k = ['join-with up', 'mode main']
     shift-l = ['join-with right', 'mode main']
+    enter = 'mode main'
+    esc = 'mode main'
+
+# Brightness mode (matches Sway $mod+b for display, plus keyboard backlight)
+[mode.brightness.binding]
+    down = 'exec-and-forget /Users/cashweaver/.local/bin/brightness-ctl.py display-down 5'
+    up = 'exec-and-forget /Users/cashweaver/.local/bin/brightness-ctl.py display-up 5'
+    1 = 'exec-and-forget /Users/cashweaver/.local/bin/brightness-ctl.py display-set 10'
+    2 = 'exec-and-forget /Users/cashweaver/.local/bin/brightness-ctl.py display-set 20'
+    3 = 'exec-and-forget /Users/cashweaver/.local/bin/brightness-ctl.py display-set 30'
+    4 = 'exec-and-forget /Users/cashweaver/.local/bin/brightness-ctl.py display-set 40'
+    5 = 'exec-and-forget /Users/cashweaver/.local/bin/brightness-ctl.py display-set 50'
+    6 = 'exec-and-forget /Users/cashweaver/.local/bin/brightness-ctl.py display-set 60'
+    7 = 'exec-and-forget /Users/cashweaver/.local/bin/brightness-ctl.py display-set 70'
+    8 = 'exec-and-forget /Users/cashweaver/.local/bin/brightness-ctl.py display-set 80'
+    9 = 'exec-and-forget /Users/cashweaver/.local/bin/brightness-ctl.py display-set 90'
+    0 = 'exec-and-forget /Users/cashweaver/.local/bin/brightness-ctl.py display-set 100'
+
+    left = 'exec-and-forget /Users/cashweaver/.local/bin/brightness-ctl.py keyboard-down 10'
+    right = 'exec-and-forget /Users/cashweaver/.local/bin/brightness-ctl.py keyboard-up 10'
+    k = 'exec-and-forget /Users/cashweaver/.local/bin/brightness-ctl.py keyboard-off'
+    shift-k = 'exec-and-forget /Users/cashweaver/.local/bin/brightness-ctl.py keyboard-on'
+    a = 'exec-and-forget /Users/cashweaver/.local/bin/brightness-ctl.py keyboard-auto-toggle'
+
     enter = 'mode main'
     esc = 'mode main'
 

@@ -7,11 +7,14 @@
 # <swiftbar.hideDisablePlugin>true</swiftbar.hideDisablePlugin>
 # <swiftbar.hideSwiftBar>true</swiftbar.hideSwiftBar>
 
+import importlib.util
+import os
 import shlex
 import subprocess
 import sys
 
 AEROSPACE = "/usr/local/bin/aerospace"
+MODE_HUD = "/Users/cashweaver/.local/bin/aerospace-mode-hud.py"
 FONT = "FiraCodeNFM-Reg"
 
 APP_SHORT = {
@@ -23,6 +26,21 @@ APP_SHORT = {
     "SnipIt": "SnipIt",
     "Handy": "Handy",
 }
+
+
+def load_mode_guides():
+    if not os.path.exists(MODE_HUD):
+        return ()
+    try:
+        spec = importlib.util.spec_from_file_location("aerospace_mode_hud", MODE_HUD)
+        if spec is None or spec.loader is None:
+            return ()
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[spec.name] = module
+        spec.loader.exec_module(module)
+        return tuple(getattr(module, "MODE_GUIDE_LIST", ()))
+    except Exception:
+        return ()
 
 
 def run(args):
@@ -132,6 +150,16 @@ def main():
         f"Workspace Picker (Mod+/) | "
         f"bash=/Users/cashweaver/.local/bin/rofi-popup.sh param1=workspace terminal=false"
     )
+    mode_guides = load_mode_guides()
+    if mode_guides:
+        print(f"Mode Cheatsheet | font={FONT} size=12")
+        for guide in mode_guides:
+            safe_text = guide.text.replace("|", "¦")
+            print(
+                f"--{guide.shortcut:<12} {safe_text} | font={FONT} size=11 color=#c5c8c6 "
+                f"bash={AEROSPACE} param1=mode param2={shlex.quote(guide.mode)} "
+                f"terminal=false refresh=true"
+            )
     print(
         f"Reload AeroSpace Config | "
         f"bash={AEROSPACE} param1=reload-config terminal=false refresh=true"
