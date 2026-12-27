@@ -1567,6 +1567,16 @@ Provides Nerd Font icons for Emacs UI elements.
 #+begin_src emacs-lisp :tangle config-personal.el :results none
 (setq
  show-trailing-whitespace t)
+
+(defun cashpw/focus-new-gui-client-frame ()
+  "Raise and focus a newly created macOS GUI `emacsclient' frame."
+  (when (display-graphic-p)
+    (select-frame-set-input-focus (selected-frame))))
+
+;; Strip macOS titlebar and traffic lights to match borderless Kitty under AeroSpace.
+(when (eq system-type 'darwin)
+  (add-to-list 'default-frame-alist '(undecorated . t))
+  (add-hook 'server-after-make-frame-hook #'cashpw/focus-new-gui-client-frame))
 #+end_src
 
 ** Theme

@@ -540,6 +540,23 @@ Ensure =org-latex-preview= and =org-open-file= are loaded before Doom's =org-loa
 (add-hook 'org-load-hook #'cashpw/ensure-org10-features-before-load-hook -100)
 #+end_src
 
+Guard =vertico--window-width= against returning =nil= in multi-frame daemon sessions when =(get-buffer-window-list)= on =(selected-frame)= misses the active minibuffer (which otherwise crashes =vertico--arrange-candidates= with =(wrong-type-argument number-or-marker-p nil)=).
+
+#+begin_src emacs-lisp :tangle config-personal.el :results none
+(defun cashpw/vertico--window-width-fallback (width)
+  "Fall back when `vertico--window-width' returns nil across daemon frames."
+  (or width
+      (cl-loop for win in (get-buffer-window-list nil t t)
+               minimize (window-width win))
+      (when-let* ((win (active-minibuffer-window)))
+        (window-width win))
+      (frame-width)))
+
+(with-eval-after-load 'vertico
+  (advice-add 'vertico--window-width
+              :filter-return #'cashpw/vertico--window-width-fallback))
+#+end_src
+
 Override =+workspaces-switch-to-project-h= to work around [[github:doomemacs/doomemacs/issues/8381][Doom #8381]]. Dynamically binding =projectile-project-root= to =nil= inside the =let*= also clears any cached root so it does not interfere with project switching (see [[github:doomemacs/doomemacs/issues/3166][Doom #3166]]).
 
 #+begin_src emacs-lisp :tangle config-personal.el :results none
@@ -838,4 +855,14 @@ Instrument =debug= via =lisp/cashpw-hang-debug.el= so manual =emacs-hang-dump --
   (should (featurep 'cashpw-hang-debug))
   (should (eq debug-on-event 'sigusr2))
   (should (advice-member-p #'cashpw-hang-debug--around-debug 'debug)))
+
+(ert-deftest cashpw/vertico-window-width-fallback-test ()
+  "Verify `vertico--window-width' never returns nil on unshown buffers."
+  (require 'vertico)
+  (should (advice-member-p #'cashpw/vertico--window-width-fallback
+                           'vertico--window-width))
+  (should (= (cashpw/vertico--window-width-fallback 42) 42))
+  (with-temp-buffer
+    (let ((w (vertico--window-width)))
+      (should (and (integerp w) (> w 0))))))
 #+end_src

@@ -143,8 +143,13 @@ Negative values (such as -1) mean unlimited."
   :type 'float
   :group 'cashpw-fc)
 
-(defcustom cashpw-fc-review-latex-scale 5.0
-  "LaTeX preview `:scale' factor used during flashcard reviews."
+(defcustom cashpw-fc-review-latex-scale 2.0
+  "LaTeX preview `:scale' pixel-density factor used during flashcard reviews."
+  :type 'float
+  :group 'cashpw-fc)
+
+(defcustom cashpw-fc-review-latex-zoom 1.6
+  "LaTeX preview `:zoom' display multiplier used during flashcard reviews."
   :type 'float
   :group 'cashpw-fc)
 
@@ -725,7 +730,7 @@ Searches strictly before any subheading; EXTENSIONS defaults to
           (org-open-at-point))))))
 
 (defun cashpw-fc--save-latex-options ()
-  "Save Org LaTeX preview options and apply `cashpw-fc-review-latex-scale'."
+  "Save Org LaTeX preview options and apply review `:scale' and `:zoom'."
   (when-let* ((var (cond
                     ((boundp 'org-latex-preview-appearance-options)
                      'org-latex-preview-appearance-options)
@@ -734,8 +739,11 @@ Searches strictly before any subheading; EXTENSIONS defaults to
     (unless cashpw-fc--saved-latex-options
       (setq cashpw-fc--saved-latex-options
             (cons var (copy-sequence (symbol-value var)))))
-    (set var (plist-put (copy-sequence (symbol-value var))
-                        :scale cashpw-fc-review-latex-scale))))
+    (let ((opts (plist-put (copy-sequence (symbol-value var))
+                           :scale cashpw-fc-review-latex-scale)))
+      (when (eq var 'org-latex-preview-appearance-options)
+        (setq opts (plist-put opts :zoom cashpw-fc-review-latex-zoom)))
+      (set var opts))))
 
 (defun cashpw-fc--restore-latex-options ()
   "Restore Org LaTeX preview options saved by `cashpw-fc--save-latex-options'."

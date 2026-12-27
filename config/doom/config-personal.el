@@ -1011,6 +1011,19 @@ The next occurrance may be in the current year. Use FORCE-NEXT-YEAR to get next 
   (cashpw/ensure-org10-features-before-load-hook))
 (add-hook 'org-load-hook #'cashpw/ensure-org10-features-before-load-hook -100)
 
+(defun cashpw/vertico--window-width-fallback (width)
+  "Fall back when `vertico--window-width' returns nil across daemon frames."
+  (or width
+      (cl-loop for win in (get-buffer-window-list nil t t)
+               minimize (window-width win))
+      (when-let* ((win (active-minibuffer-window)))
+        (window-width win))
+      (frame-width)))
+
+(with-eval-after-load 'vertico
+  (advice-add 'vertico--window-width
+              :filter-return #'cashpw/vertico--window-width-fallback))
+
 (defun +workspaces-switch-to-project-h (&optional dir)
   "Create a workspace dedicated to a new project, switching to it if it already exists.
 
@@ -1102,6 +1115,16 @@ This should be hooked to `projectile-after-switch-project-hook'."
 
 (setq
  show-trailing-whitespace t)
+
+(defun cashpw/focus-new-gui-client-frame ()
+  "Raise and focus a newly created macOS GUI `emacsclient' frame."
+  (when (display-graphic-p)
+    (select-frame-set-input-focus (selected-frame))))
+
+;; Strip macOS titlebar and traffic lights to match borderless Kitty under AeroSpace.
+(when (eq system-type 'darwin)
+  (add-to-list 'default-frame-alist '(undecorated . t))
+  (add-hook 'server-after-make-frame-hook #'cashpw/focus-new-gui-client-frame))
 
 (setq
  doom-theme 'doom-tomorrow-night)
@@ -9369,6 +9392,7 @@ Pass INITIAL-INPUT, FILTER-FN, SORT-FN, REQUIRE-MATCH, and PROMPT to `org-roam-n
  :around #'cashpw/org--create-inline-image-to-fit-window-width)
 
 (setq
+ org-latex-preview-process-precompile nil
  org-format-latex-header "\\documentclass{article}
 \\usepackage[usenames]{color}
 \[DEFAULT-PACKAGES]
@@ -9412,6 +9436,23 @@ Pass INITIAL-INPUT, FILTER-FN, SORT-FN, REQUIRE-MATCH, and PROMPT to `org-roam-n
                                      ("pdflatex"))
                                     ("" "capt-of" nil)
                                     ("" "hyperref" nil)))
+
+(defun cashpw/configure-org-latex-preview-appearance ()
+  "Set Retina `:scale' and readable `:zoom' after Doom's org appearance hook."
+  (when-let* ((var (cond
+                    ((boundp 'org-latex-preview-appearance-options)
+                     'org-latex-preview-appearance-options)
+                    ((boundp 'org-format-latex-options)
+                     'org-format-latex-options))))
+    (let ((opts (plist-put (copy-sequence (symbol-value var)) :scale 2.0)))
+      (when (eq var 'org-latex-preview-appearance-options)
+        (setq opts (plist-put opts :zoom 1.35)))
+      (set var opts))))
+
+(add-hook 'org-load-hook #'cashpw/configure-org-latex-preview-appearance 90)
+(when (or (boundp 'org-latex-preview-appearance-options)
+          (boundp 'org-format-latex-options))
+  (cashpw/configure-org-latex-preview-appearance))
 
 
 

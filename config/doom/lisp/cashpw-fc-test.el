@@ -542,14 +542,15 @@
       (should (looking-at-p "\\[\\[attachment:prompt\\.mp4\\]")))))
 
 (ert-deftest cashpw-fc-test-latex-options-save-restore ()
-  "Verify Org 10 LaTeX options preserve `:zoom' and `:page-width' in review."
-  (let* ((orig '(:foreground auto :background "Transparent" :scale 1.0 :zoom 1.2 :page-width 0.6))
+  "Verify Org 10 LaTeX options apply review `:scale' and `:zoom' and restore."
+  (let* ((orig '(:foreground auto :background "Transparent" :scale 2.0 :zoom 1.35 :page-width 0.6))
          (org-latex-preview-appearance-options (copy-sequence orig))
          (cashpw-fc--saved-latex-options nil)
-         (cashpw-fc-review-latex-scale 5.0))
+         (cashpw-fc-review-latex-scale 2.0)
+         (cashpw-fc-review-latex-zoom 1.6))
     (cashpw-fc--save-latex-options)
-    (should (= (plist-get org-latex-preview-appearance-options :scale) 5.0))
-    (should (= (plist-get org-latex-preview-appearance-options :zoom) 1.2))
+    (should (= (plist-get org-latex-preview-appearance-options :scale) 2.0))
+    (should (= (plist-get org-latex-preview-appearance-options :zoom) 1.6))
     (should (= (plist-get org-latex-preview-appearance-options :page-width) 0.6))
     (cashpw-fc--restore-latex-options)
     (should (equal org-latex-preview-appearance-options orig))

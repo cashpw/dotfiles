@@ -192,8 +192,11 @@ Pass INITIAL-INPUT, FILTER-FN, SORT-FN, REQUIRE-MATCH, and PROMPT to `org-roam-n
 
 * Latex
 
+Disable Org 10 header precompilation (BasicTeX does not ship =mylatexformat.ltx=) and set Retina =:scale= and readable =:zoom= after Doom's =+org-init-appearance-h= runs on =org-load-hook=.
+
 #+begin_src emacs-lisp :tangle config-personal.el :results none
 (setq
+ org-latex-preview-process-precompile nil
  org-format-latex-header "\\documentclass{article}
 \\usepackage[usenames]{color}
 \[DEFAULT-PACKAGES]
@@ -237,6 +240,23 @@ Pass INITIAL-INPUT, FILTER-FN, SORT-FN, REQUIRE-MATCH, and PROMPT to `org-roam-n
                                      ("pdflatex"))
                                     ("" "capt-of" nil)
                                     ("" "hyperref" nil)))
+
+(defun cashpw/configure-org-latex-preview-appearance ()
+  "Set Retina `:scale' and readable `:zoom' after Doom's org appearance hook."
+  (when-let* ((var (cond
+                    ((boundp 'org-latex-preview-appearance-options)
+                     'org-latex-preview-appearance-options)
+                    ((boundp 'org-format-latex-options)
+                     'org-format-latex-options))))
+    (let ((opts (plist-put (copy-sequence (symbol-value var)) :scale 2.0)))
+      (when (eq var 'org-latex-preview-appearance-options)
+        (setq opts (plist-put opts :zoom 1.35)))
+      (set var opts))))
+
+(add-hook 'org-load-hook #'cashpw/configure-org-latex-preview-appearance 90)
+(when (or (boundp 'org-latex-preview-appearance-options)
+          (boundp 'org-format-latex-options))
+  (cashpw/configure-org-latex-preview-appearance))
 
 
 

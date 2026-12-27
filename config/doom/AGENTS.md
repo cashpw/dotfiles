@@ -2,6 +2,11 @@
 
 Literate personal Doom Emacs config (`~/proj/dotfiles/config/doom`, symlinked to `~/.config/doom`). Framework: `~/.config/emacs`; packages: `~/.config/emacs/.local/straight/repos/`. Read local package source before guessing APIs.
 
+## Runtime environment
+
+-   **Persistent daemon with borderless GUI default on macOS**: Runs `emacs --daemon` serving borderless GUI frames (`(undecorated . t)`, `(frame-resize-pixelwise t)`) launched via `mod+d` (`macos/bin/rofi-popup.sh` -> `emacsclient -c -n`) under AeroSpace and closed via `macos/bin/aerospace-close.py`.
+-   **Terminal frames for CLI and remote sessions**: Also attaches terminal frames (`emacsclient -t`, e.g. `e` alias and SSH/Cloudtop workflows). Keep custom UI, hooks, and previews working cleanly in both GUI and TTY frames.
+
 ## Editing, tangling, and syncing
 
 -   **Never hand-edit tangled `.el` files** (`config.el`, `init.el`, `packages.el`, `config-personal.el`, `init-personal.el`, `packages-personal.el`, `tests.el`). Edit the owning `.org` file.

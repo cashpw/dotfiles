@@ -213,6 +213,16 @@
   (should (eq debug-on-event 'sigusr2))
   (should (advice-member-p #'cashpw-hang-debug--around-debug 'debug)))
 
+(ert-deftest cashpw/vertico-window-width-fallback-test ()
+  "Verify `vertico--window-width' never returns nil on unshown buffers."
+  (require 'vertico)
+  (should (advice-member-p #'cashpw/vertico--window-width-fallback
+                           'vertico--window-width))
+  (should (= (cashpw/vertico--window-width-fallback 42) 42))
+  (with-temp-buffer
+    (let ((w (vertico--window-width)))
+      (should (and (integerp w) (> w 0))))))
+
 ;;; gptel UX Foundation Tests
 
 (ert-deftest cashpw/gptel-strip-rewrite-fences-prog-mode-test ()
