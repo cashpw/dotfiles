@@ -22,6 +22,7 @@ alias rgrep="rg"
 
 # Emacs recovery
 alias emacs-unstuck='"$HOME/.scripts/utility/emacs-hang-dump.py" --recover'
+alias pkemacs="pkill -i -x 'emacs(client|-nox|-[0-9].*|-arm64.*|-x86_64.*)?'"
 
 # Systemd user TUI
 alias sysu='"$HOME/.scripts/utility/systemd_user_tui.sh"'

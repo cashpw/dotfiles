@@ -1,28 +1,46 @@
 #!/usr/bin/python3
-"""Close the currently focused AeroSpace window (including borderless Kitty).
+"""Close the currently focused AeroSpace window (including borderless Kitty and Emacs).
 
 AeroSpace's built-in `close` command relies on AXCloseButton, which is null on
-Kitty windows when `hide_window_decorations titlebar-and-corners` is enabled.
-For Kitty, close the active OS window via `kitten @` (when a listen_on socket
-exists) or by pressing Kitty's `Shell -> Close OS Window` menu bar item via
-Accessibility APIs. For all other apps, delegate to `aerospace close`.
+borderless Kitty windows (`hide_window_decorations titlebar-and-corners`) and
+borderless macOS Emacs GUI frames (`(undecorated . t)`).
+- For Kitty, close the active OS window via `kitten @` (when a listen_on socket
+  exists) or by pressing Kitty's `Shell -> Close OS Window` menu bar item via
+  Accessibility APIs.
+- For Emacs, close the matching visible GUI frame via `emacsclient --eval`
+  (only when the daemon PID matches the focused window's PID, never spawning a
+  daemon) or fall back to Emacs's `File -> Delete Frame` / `Close` menu bar
+  item via Accessibility APIs.
+- For all other apps (or as final fallback), delegate to `aerospace close`.
 """
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 import ctypes
 import ctypes.util
 import json
 import os
 import stat
 import subprocess
+from types import MappingProxyType
 
 AEROSPACE = "/usr/local/bin/aerospace"
 KITTEN = "/Applications/kitty.app/Contents/MacOS/kitten"
 KITTY_BUNDLE_ID = "net.kovidgoyal.kitty"
 KITTY_RC_PREFIX = "/tmp/kitty-rc"
+EMACS_BUNDLE_ID = "org.gnu.Emacs"
+EMACSCLIENT = "/usr/local/bin/emacsclient"
 LOG_PATH = "/tmp/aerospace-close.log"
 DEBUG = os.environ.get("AEROSPACE_CLOSE_DEBUG", "") == "1"
+
+_ELISP_SIMPLE_ESCAPES = MappingProxyType({
+    "\\": "\\\\",
+    '"': '\\"',
+    "\n": "\\n",
+    "\r": "\\r",
+    "\t": "\\t",
+})
 
 
 def log(msg: str) -> None:
@@ -43,6 +61,64 @@ def run_cmd(cmd: list[str], timeout: float = 2.0) -> subprocess.CompletedProcess
         text=True,
         timeout=timeout,
     )
+
+
+def elisp_quote(text: str) -> str:
+    """Encode a Python string as a pure-ASCII Emacs Lisp string literal."""
+    parts = ['"']
+    for ch in text:
+        simple = _ELISP_SIMPLE_ESCAPES.get(ch)
+        if simple is not None:
+            parts.append(simple)
+            continue
+        code = ord(ch)
+        if 0x20 <= code <= 0x7E:
+            parts.append(ch)
+        elif code <= 0xFFFF:
+            parts.append(f"\\u{code:04x}")
+        else:
+            parts.append(f"\\U{code:08x}")
+    parts.append('"')
+    return "".join(parts)
+
+
+def build_close_emacs_elisp(app_pid: int, window_title: str | None) -> str:
+    """Build Elisp to delete the focused Emacs GUI frame if PID and frame match."""
+    if isinstance(app_pid, bool) or not isinstance(app_pid, int) or app_pid <= 0:
+        raise ValueError(f"app_pid must be a positive int, got {app_pid!r}")
+    title_expr = elisp_quote(window_title) if window_title else "nil"
+    return (
+        "(condition-case nil "
+        f"(when (= (emacs-pid) {app_pid}) "
+        f"(let ((title {title_expr}) (gui-frames nil) (matches nil)) "
+        "(dolist (f (frame-list)) "
+        "(when (and (frame-live-p f) (eq (frame-visible-p f) t) (display-graphic-p f)) "
+        "(push f gui-frames) "
+        "(when (and title (equal (frame-parameter f 'name) title)) "
+        "(push f matches)))) "
+        "(let ((target (cond "
+        "((and matches (null (cdr matches))) (car matches)) "
+        "((and matches (memq (selected-frame) matches)) (selected-frame)) "
+        "((and (null matches) (= (length gui-frames) 1)) (car gui-frames))))) "
+        "(when target (delete-frame target) t)))) "
+        "(error nil))"
+    )
+
+
+def close_emacs_via_client(app_pid: int, window_title: str | None) -> bool:
+    if isinstance(app_pid, bool) or not isinstance(app_pid, int) or app_pid <= 0:
+        return False
+    elisp = build_close_emacs_elisp(app_pid, window_title)
+    try:
+        res = run_cmd([EMACSCLIENT, "--eval", elisp], timeout=2.0)
+    except (subprocess.TimeoutExpired, OSError) as exc:
+        log(f"emacsclient pid={app_pid} error={exc!r}")
+        return False
+    log(
+        f"emacsclient pid={app_pid} rc={res.returncode} "
+        f"out={res.stdout.strip()!r} err={res.stderr.strip()!r}"
+    )
+    return res.returncode == 0 and res.stdout.strip() == "t"
 
 
 def close_kitty_via_remote_control(pid: int) -> bool:
@@ -69,9 +145,21 @@ def close_kitty_via_remote_control(pid: int) -> bool:
     return res.returncode == 0
 
 
-def close_kitty_via_ax_menu(pid: int) -> bool:
-    as_lib = ctypes.cdll.LoadLibrary(ctypes.util.find_library("ApplicationServices"))
-    cf_lib = ctypes.cdll.LoadLibrary(ctypes.util.find_library("CoreFoundation"))
+def close_via_ax_menu(
+    pid: int,
+    menu_title: str,
+    item_titles: Sequence[str],
+) -> bool:
+    if not item_titles:
+        return False
+
+    as_path = ctypes.util.find_library("ApplicationServices")
+    cf_path = ctypes.util.find_library("CoreFoundation")
+    if not as_path or not cf_path:
+        return False
+
+    as_lib = ctypes.cdll.LoadLibrary(as_path)
+    cf_lib = ctypes.cdll.LoadLibrary(cf_path)
 
     c_void_p = ctypes.c_void_p
     c_int32 = ctypes.c_int32
@@ -128,6 +216,7 @@ def close_kitty_via_ax_menu(pid: int) -> bool:
             return []
         return [cf_lib.CFArrayGetValueAtIndex(arr, i) for i in range(cf_lib.CFArrayGetCount(arr))]
 
+    wanted_set = frozenset(item_titles)
     app = as_lib.AXUIElementCreateApplication(pid)
     if not app:
         return False
@@ -143,20 +232,27 @@ def close_kitty_via_ax_menu(pid: int) -> bool:
             title = pystr(title_ref)
             if title_ref:
                 cf_lib.CFRelease(title_ref)
-            if title != "Shell":
+            if title != menu_title:
                 continue
+            matched_items: dict[str, int] = {}
             for submenu in iter_cfarray(copy_attr(top_item, "AXChildren")):
                 for menu_item in iter_cfarray(copy_attr(submenu, "AXChildren")):
                     item_title_ref = copy_attr(menu_item, "AXTitle")
                     item_title = pystr(item_title_ref)
                     if item_title_ref:
                         cf_lib.CFRelease(item_title_ref)
-                    if item_title == "Close OS Window":
-                        press_str = cfstr("AXPress")
-                        err = as_lib.AXUIElementPerformAction(menu_item, press_str)
-                        cf_lib.CFRelease(press_str)
-                        log(f"ax menu Close OS Window pid={pid} err={err}")
-                        return err == 0
+                    if item_title in wanted_set and item_title not in matched_items:
+                        matched_items[item_title] = menu_item
+            for wanted in item_titles:
+                menu_item = matched_items.get(wanted)
+                if menu_item is None:
+                    continue
+                press_str = cfstr("AXPress")
+                err = as_lib.AXUIElementPerformAction(menu_item, press_str)
+                cf_lib.CFRelease(press_str)
+                log(f"ax menu {menu_title} -> {wanted} pid={pid} err={err}")
+                if err == 0:
+                    return True
     finally:
         for ref in reversed(owned):
             cf_lib.CFRelease(ref)
@@ -171,7 +267,7 @@ def main() -> int:
         "list-windows",
         "--focused",
         "--format",
-        "%{window-id}%{app-bundle-id}%{app-pid}",
+        "%{window-id}%{app-bundle-id}%{app-pid}%{window-title}",
         "--json",
     ])
     if res.returncode != 0 or not res.stdout.strip():
@@ -191,11 +287,19 @@ def main() -> int:
     win_id = focused.get("window-id")
     bundle_id = focused.get("app-bundle-id")
     app_pid = focused.get("app-pid")
+    raw_title = focused.get("window-title")
+    window_title = raw_title if isinstance(raw_title, str) else None
+    valid_pid = isinstance(app_pid, int) and not isinstance(app_pid, bool) and app_pid > 0
 
-    if bundle_id == KITTY_BUNDLE_ID and isinstance(app_pid, int):
+    if bundle_id == KITTY_BUNDLE_ID and valid_pid:
         if close_kitty_via_remote_control(app_pid):
             return 0
-        if close_kitty_via_ax_menu(app_pid):
+        if close_via_ax_menu(app_pid, "Shell", ("Close OS Window",)):
+            return 0
+    elif bundle_id == EMACS_BUNDLE_ID and valid_pid:
+        if close_emacs_via_client(app_pid, window_title):
+            return 0
+        if close_via_ax_menu(app_pid, "File", ("Delete Frame", "Close")):
             return 0
 
     if win_id is not None:

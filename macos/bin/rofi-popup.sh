@@ -67,7 +67,14 @@ RESULT=$(/bin/cat "$RESULT_FILE")
 
 case "$MODE" in
   apps)
-    /usr/bin/open "$RESULT" 2>>"$LOG_FILE"
+    case "$RESULT" in
+      /Applications/Emacs.app)
+        /usr/local/bin/emacsclient -c -n -F '((undecorated . t))' -a "" 2>>"$LOG_FILE"
+        ;;
+      *)
+        /usr/bin/open "$RESULT" 2>>"$LOG_FILE"
+        ;;
+    esac
     ;;
   workspace)
     /usr/local/bin/aerospace workspace -- "$RESULT" 2>>"$LOG_FILE"
