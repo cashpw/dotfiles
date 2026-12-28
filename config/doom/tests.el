@@ -459,6 +459,25 @@ Defines the struct lazily at runtime so `tests.el' loads cleanly under
       (setq-default gptel-backend orig-backend
                     gptel-model orig-model))))
 
+(ert-deftest cashpw/browser-wired-test ()
+  "Verify Doom browser routing, `SPC o b' binding, hook, and search engines."
+  (require 'browse-url)
+  (should (memq #'cashpw-browser-record-eww-url eww-after-render-hook))
+  (should-not (commandp #'cashpw-browser-record-eww-url))
+  (should (eq (keymap-lookup doom-leader-map "o b") #'cashpw-browser-select-url))
+  (should (eq browse-url-browser-function #'eww-browse-url))
+  (should (eq (browse-url-select-handler "https://reddit.com/r/emacs")
+              #'browse-url-default-browser))
+  (should (eq (browse-url-select-handler "https://accounts.google.com/signin")
+              #'browse-url-default-browser))
+  (should-not (browse-url-select-handler "https://example.org/article"))
+  (require 'cashpw-browser)
+  (should (equal (mapcar (lambda (e) (plist-get e :id))
+                         cashpw-browser-search-engines)
+                 '(duckduckgo isbn imdb wikipedia)))
+  (should (equal cashpw-browser-url-history-exclude-patterns
+                 '("isbnsearch\\.org"))))
+
 (ert-deftest cashpw/jjdescription-description-empty-p-test ()
   "Verify JJ description emptiness checks comments, whitespace, prefixes, and ignore-rest."
   (with-temp-buffer

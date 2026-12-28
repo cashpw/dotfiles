@@ -46,10 +46,6 @@
 
 (package! pcache)
 
-(package! plru
-  :recipe (:host github
-           :repo "cashpw/plru"))
-
 (package! persist)
 
 (package! isbn
@@ -136,10 +132,6 @@
 (package! asana
   ;; :recipe (:host github :repo "lmartel/emacs-asana"))
   :recipe (:host github :repo "cashpw/asana.el"))
-
-(package! search-engine
-  :recipe (:host github
-           :repo "cashpw/search-engine.el"))
 
 (package! nov)
 

@@ -6,7 +6,7 @@
 #+EMAIL: cashbweaver@gmail.com
 #+STARTUP: showeverything
 
-URLs open in Emacs's built-in text browser (EWW) by default, except for domains that do not work well there and are routed to Firefox instead:
+URLs open in Emacs's built-in text browser (EWW) by default, except for domains that do not work well there and are routed to the system default browser instead:
 
 - Reddit blocks EWW requests.
 - Google Docs, Sheets, Slides, Forms, and YouTube require interactive web apps that are unusable in a text browser.
@@ -14,125 +14,57 @@ URLs open in Emacs's built-in text browser (EWW) by default, except for domains 
 
 #+begin_src emacs-lisp :tangle config-personal.el :results none
 (defcustom cashpw/url-patterns-to-open-in-external-browser
-  '("^https?:\\/\\/\\([^\\.]+\\.\\)?reddit\\.com"
-    "^https?:\\/\\/docs\\.google\\.com"
-    "^https?:\\/\\/\\(www.\\)?youtube\\.com"
-    "^https?:\\/\\/\\([^\\.]+\\.\\)?amazon\\.com"
-    "accounts.google.com")
-  "All URLs which don't match one of these patterns will be opened in a text browser (EWW).")
+  '("^https?://\\([^.]+\\.\\)?reddit\\.com"
+    "^https?://docs\\.google\\.com"
+    "^https?://\\(www\\.\\)?youtube\\.com"
+    "^https?://\\([^.]+\\.\\)?amazon\\.com"
+    "^https?://accounts\\.google\\.com")
+  "List of URL regexps routed to the system default browser via `browse-url-handlers'.
+URLs not matching any pattern fall through to `browse-url-browser-function' (EWW)."
+  :type '(repeat regexp)
+  :group 'browse-url)
 
 (setq
  browse-url-handlers
- (--map
-  `(,it . browse-url-firefox) cashpw/url-patterns-to-open-in-external-browser)
- browse-url-browser-function 'eww-browse-url)
+ (mapcar (lambda (pattern) (cons pattern #'browse-url-default-browser))
+         cashpw/url-patterns-to-open-in-external-browser)
+ browse-url-browser-function #'eww-browse-url)
 #+end_src
+
+* Browser launcher and history (=cashpw-browser=)
+
+The unified =SPC o b= URL and search launcher, EWW visited-URL recording, and per-engine query history live in =lisp/cashpw-browser.el= (covered by =lisp/cashpw-browser-test.el=). History persists atomically as plain strings to =browser-history.eld= under Doom's state directory without eager startup loading.
 
 #+begin_src emacs-lisp :tangle config-personal.el :results none
-(defun cashpw/browse-select-url ()
-  "Return selected url based on history and search engines."
-  (interactive)
-  (message "foo foo")
-  (let* ((url-history-options
-          (-map
-           (lambda (url)
-             (cons
-              url
-              `(lambda ()
-                 (cashpw/browser-url-history-put-url ,url)
-                 (funcall browse-url-browser-function ,url))))
-           (mapcar #'symbol-name (plru-entry-keys-most-to-least-recent cashpw/browser-url-history))))
-         (search-engine-options
-          (let ((search-engines-key-to-engine
-                 (-flatten-n
-                  1
-                  (-map
-                   #'-list
-                   (-map
-                    (lambda (engine)
-                      (-map
-                       (lambda (key) (cons key engine)) (oref engine keys)))
-                    cashpw/browser-search-engines)))))
-            (--map
-             (let ((key (car it))
-                   (engine (cdr it)))
-               (cons key `(lambda () (search-engine-browse-url ,engine))))
-             search-engines-key-to-engine)))
-         (options
-          ;; List of the form (selector . handler-fn)
-          ;;
-          ;; handler-fn is invoked when selector is selected
-          (append url-history-options search-engine-options))
-         (selection (completing-read "URL/Search: " options)))
-    (message "selection: %s" selection)
-    (message "assoc selection: %s" (assoc selection options))
-    (if (assoc selection options)
-        (funcall (cdr (assoc selection options)))
-      ;; Allow literal URLs
-      (funcall browse-url-browser-function selection))))
-#+end_src
-
-* =search-engines=
-
-Allows querying configured web search engines directly from the minibuffer.
-
-** Package
-
-#+begin_src emacs-lisp :tangle packages-personal.el
-(package! search-engine
-  :recipe (:host github
-           :repo "cashpw/search-engine.el"))
-#+end_src
-
-** Config
-
-#+begin_src emacs-lisp :tangle config-personal.el :results none
-(use-package!
-    search-engine
+(use-package! cashpw-browser
+  :load-path (lambda () (expand-file-name "lisp" doom-user-dir))
+  :commands (cashpw-browser-select-url)
+  :autoload (cashpw-browser-record-eww-url)
+  :init
+  (add-hook 'eww-after-render-hook #'cashpw-browser-record-eww-url)
   :custom
-  (search-engine-cache-name-fn
-   (defun cashpw/search-engine-cache-name (search-engine)
-     "Return a unique name for the search engine cache."
-     (format "%s-%s-query-cache"
-             (symbol-name (oref search-engine id))
-             (format "%s-%s" emacs-version
-                     plru-internal-version-constant))))
-  :config
-  (let ((plru-debug t))
-    (setq cashpw/browser-search-engines
-          `(
-            ;; Google is excluded because it requires Javascript; it doesn't work with EWW.
-            ,(search-engine
-              :name "DuckDuckGo"
-              :id 'duckduckgo
-              :keys '("@ddg" "@duckduckgo")
-              :url "https://html.duckduckgo.com/html/?q=%s"
-              :cache-size 200
-              :cache-directory cashpw/path--browser-history-dir)
-            ,(search-engine
-             :name "ISBNSearch"
-             :id 'isbn
-             :keys '("@isbn")
-             :url "https://isbnsearch.org/search?s=%s"
-             :cache-size 200
-             :cache-directory cashpw/path--browser-history-dir)
-            ,(search-engine
-              :name "IMDb"
-              :id 'imdb
-              :keys '("@imdb")
-              :url "https://www.imdb.com/find/?q=%s"
-              :cache-size 200
-              :cache-directory cashpw/path--browser-history-dir)
-            ,(search-engine
-              :name "Wikipedia"
-              :id 'wikipedia
-              :keys '("@wikipedia")
-              :url "https://en.wikipedia.org/w/index.php?search=%s"
-              :cache-size 200
-              :cache-directory cashpw/path--browser-history-dir)))))
+  (cashpw-browser-url-history-exclude-patterns '("isbnsearch\\.org"))
+  (cashpw-browser-search-engines
+   '(;; Google is excluded because it requires Javascript; it doesn't work with EWW.
+     (:id duckduckgo
+      :name "DuckDuckGo"
+      :keys ("@ddg" "@duckduckgo")
+      :url "https://html.duckduckgo.com/html/?q=%s")
+     (:id isbn
+      :name "ISBNSearch"
+      :keys ("@isbn")
+      :url "https://isbnsearch.org/search?s=%s")
+     (:id imdb
+      :name "IMDb"
+      :keys ("@imdb")
+      :url "https://www.imdb.com/find/?q=%s")
+     (:id wikipedia
+      :name "Wikipedia"
+      :keys ("@wikipedia")
+      :url "https://en.wikipedia.org/w/index.php?search=%s"))))
 #+end_src
 
-* EmacsWebWowser (eww)
+* Emacs Web Wowser (EWW)
 
 #+begin_src emacs-lisp :tangle config-personal.el :results none
 (after! shr
@@ -148,40 +80,25 @@ Allows querying configured web search engines directly from the minibuffer.
    shr-color-visible-luminance-min 70))
 #+end_src
 
-** History
-*** URLs
+* Tests
 
-#+begin_src emacs-lisp :tangle config-personal.el :results none
-(let ((plru-directory cashpw/path--browser-history-dir)
-      (plru-debug t))
-  (setq cashpw/browser-url-history
-        (make-instance 'plru-repository
-                       (format "browser-url-history-%s-%s"
-                               emacs-version
-                               plru-internal-version-constant)
-                       :max-size 200 :save-delay 5)))
-
-(defcustom cashpw/browser-url-history-exclude-patterns '("isbnsearch\\.org")
-  "Patterns to exclude from URL history.")
-
-(after! search-engine
-  (let ((search-engine-urls
-         (--map
-          (string-replace "%s" "" (oref it url))
-          cashpw/browser-search-engines)))
-    (dolist (url search-engine-urls)
-      (add-to-list 'cashpw/browser-url-history-exclude-patterns (regexp-quote url)))))
-
-(defun cashpw/browser-url-history-put-url (url)
-  "Put URL into history."
-  (unless (--any
-           (string-match it url) cashpw/browser-url-history-exclude-patterns)
-    (plru-put cashpw/browser-url-history (intern url) t)))
-
-(defun cashpw/browser-url-history-put-eww-url ()
-  "Add current buffer's url to history."
-  (cashpw/browser-url-history-put-url
-   (plist-get eww-data :url)))
-
-(add-hook 'eww-after-render-hook #'cashpw/browser-url-history-put-eww-url)
+#+begin_src emacs-lisp :tangle tests.el :results none
+(ert-deftest cashpw/browser-wired-test ()
+  "Verify Doom browser routing, `SPC o b' binding, hook, and search engines."
+  (require 'browse-url)
+  (should (memq #'cashpw-browser-record-eww-url eww-after-render-hook))
+  (should-not (commandp #'cashpw-browser-record-eww-url))
+  (should (eq (keymap-lookup doom-leader-map "o b") #'cashpw-browser-select-url))
+  (should (eq browse-url-browser-function #'eww-browse-url))
+  (should (eq (browse-url-select-handler "https://reddit.com/r/emacs")
+              #'browse-url-default-browser))
+  (should (eq (browse-url-select-handler "https://accounts.google.com/signin")
+              #'browse-url-default-browser))
+  (should-not (browse-url-select-handler "https://example.org/article"))
+  (require 'cashpw-browser)
+  (should (equal (mapcar (lambda (e) (plist-get e :id))
+                         cashpw-browser-search-engines)
+                 '(duckduckgo isbn imdb wikipedia)))
+  (should (equal cashpw-browser-url-history-exclude-patterns
+                 '("isbnsearch\\.org"))))
 #+end_src

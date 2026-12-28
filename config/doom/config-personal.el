@@ -84,10 +84,6 @@
   (s-lex-format "${cashpw/path--proj-dir}/notes")
   "Personal org-roam notes directory.")
 
-(defvar cashpw/path--browser-history-dir
-  (file-name-concat cashpw/path--notes-dir "browser-history/")
-   "Personal org-roam notes directory.")
-
 (defvar cashpw/path--personal-todos
   (s-lex-format "${cashpw/path--notes-dir}/todos.org")
   "Personal TODOs file.")
@@ -449,11 +445,6 @@ For example, if N is 4, return \"four\"."
   :custom
   (pcache-directory (file-name-concat doom-profile-cache-dir "pcache/")))
 
-(use-package! plru
-  :demand t
-  :custom
-  (plru-directory (file-name-concat doom-profile-cache-dir "plru/")))
-
 (use-package! persist)
 
 (use-package!
@@ -722,7 +713,8 @@ For example, if N is 4, return \"four\"."
    :desc "Elfeed"
    :n "e" #'elfeed
    ;; Override DOOM keybinding
-   :n "b" #'cashpw/browse-select-url
+   :desc "Browse URL / search"
+   :n "b" #'cashpw-browser-select-url
    (:prefix
     ("n" . "Notes")
     :desc "Calendar"
@@ -1861,104 +1853,48 @@ Reference: https://lists.gnu.org/archive/html/emacs-devel/2018-02/msg00439.html"
  +lookup-open-url-fn #'eww)
 
 (defcustom cashpw/url-patterns-to-open-in-external-browser
-  '("^https?:\\/\\/\\([^\\.]+\\.\\)?reddit\\.com"
-    "^https?:\\/\\/docs\\.google\\.com"
-    "^https?:\\/\\/\\(www.\\)?youtube\\.com"
-    "^https?:\\/\\/\\([^\\.]+\\.\\)?amazon\\.com"
-    "accounts.google.com")
-  "All URLs which don't match one of these patterns will be opened in a text browser (EWW).")
+  '("^https?://\\([^.]+\\.\\)?reddit\\.com"
+    "^https?://docs\\.google\\.com"
+    "^https?://\\(www\\.\\)?youtube\\.com"
+    "^https?://\\([^.]+\\.\\)?amazon\\.com"
+    "^https?://accounts\\.google\\.com")
+  "List of URL regexps routed to the system default browser via `browse-url-handlers'.
+URLs not matching any pattern fall through to `browse-url-browser-function' (EWW)."
+  :type '(repeat regexp)
+  :group 'browse-url)
 
 (setq
  browse-url-handlers
- (--map
-  `(,it . browse-url-firefox) cashpw/url-patterns-to-open-in-external-browser)
- browse-url-browser-function 'eww-browse-url)
+ (mapcar (lambda (pattern) (cons pattern #'browse-url-default-browser))
+         cashpw/url-patterns-to-open-in-external-browser)
+ browse-url-browser-function #'eww-browse-url)
 
-(defun cashpw/browse-select-url ()
-  "Return selected url based on history and search engines."
-  (interactive)
-  (message "foo foo")
-  (let* ((url-history-options
-          (-map
-           (lambda (url)
-             (cons
-              url
-              `(lambda ()
-                 (cashpw/browser-url-history-put-url ,url)
-                 (funcall browse-url-browser-function ,url))))
-           (mapcar #'symbol-name (plru-entry-keys-most-to-least-recent cashpw/browser-url-history))))
-         (search-engine-options
-          (let ((search-engines-key-to-engine
-                 (-flatten-n
-                  1
-                  (-map
-                   #'-list
-                   (-map
-                    (lambda (engine)
-                      (-map
-                       (lambda (key) (cons key engine)) (oref engine keys)))
-                    cashpw/browser-search-engines)))))
-            (--map
-             (let ((key (car it))
-                   (engine (cdr it)))
-               (cons key `(lambda () (search-engine-browse-url ,engine))))
-             search-engines-key-to-engine)))
-         (options
-          ;; List of the form (selector . handler-fn)
-          ;;
-          ;; handler-fn is invoked when selector is selected
-          (append url-history-options search-engine-options))
-         (selection (completing-read "URL/Search: " options)))
-    (message "selection: %s" selection)
-    (message "assoc selection: %s" (assoc selection options))
-    (if (assoc selection options)
-        (funcall (cdr (assoc selection options)))
-      ;; Allow literal URLs
-      (funcall browse-url-browser-function selection))))
-
-(use-package!
-    search-engine
+(use-package! cashpw-browser
+  :load-path (lambda () (expand-file-name "lisp" doom-user-dir))
+  :commands (cashpw-browser-select-url)
+  :autoload (cashpw-browser-record-eww-url)
+  :init
+  (add-hook 'eww-after-render-hook #'cashpw-browser-record-eww-url)
   :custom
-  (search-engine-cache-name-fn
-   (defun cashpw/search-engine-cache-name (search-engine)
-     "Return a unique name for the search engine cache."
-     (format "%s-%s-query-cache"
-             (symbol-name (oref search-engine id))
-             (format "%s-%s" emacs-version
-                     plru-internal-version-constant))))
-  :config
-  (let ((plru-debug t))
-    (setq cashpw/browser-search-engines
-          `(
-            ;; Google is excluded because it requires Javascript; it doesn't work with EWW.
-            ,(search-engine
-              :name "DuckDuckGo"
-              :id 'duckduckgo
-              :keys '("@ddg" "@duckduckgo")
-              :url "https://html.duckduckgo.com/html/?q=%s"
-              :cache-size 200
-              :cache-directory cashpw/path--browser-history-dir)
-            ,(search-engine
-             :name "ISBNSearch"
-             :id 'isbn
-             :keys '("@isbn")
-             :url "https://isbnsearch.org/search?s=%s"
-             :cache-size 200
-             :cache-directory cashpw/path--browser-history-dir)
-            ,(search-engine
-              :name "IMDb"
-              :id 'imdb
-              :keys '("@imdb")
-              :url "https://www.imdb.com/find/?q=%s"
-              :cache-size 200
-              :cache-directory cashpw/path--browser-history-dir)
-            ,(search-engine
-              :name "Wikipedia"
-              :id 'wikipedia
-              :keys '("@wikipedia")
-              :url "https://en.wikipedia.org/w/index.php?search=%s"
-              :cache-size 200
-              :cache-directory cashpw/path--browser-history-dir)))))
+  (cashpw-browser-url-history-exclude-patterns '("isbnsearch\\.org"))
+  (cashpw-browser-search-engines
+   '(;; Google is excluded because it requires Javascript; it doesn't work with EWW.
+     (:id duckduckgo
+      :name "DuckDuckGo"
+      :keys ("@ddg" "@duckduckgo")
+      :url "https://html.duckduckgo.com/html/?q=%s")
+     (:id isbn
+      :name "ISBNSearch"
+      :keys ("@isbn")
+      :url "https://isbnsearch.org/search?s=%s")
+     (:id imdb
+      :name "IMDb"
+      :keys ("@imdb")
+      :url "https://www.imdb.com/find/?q=%s")
+     (:id wikipedia
+      :name "Wikipedia"
+      :keys ("@wikipedia")
+      :url "https://en.wikipedia.org/w/index.php?search=%s"))))
 
 (after! shr
   (set-face-attribute 'shr-h1 nil :height 2.0 :weight 'bold)
@@ -1971,39 +1907,6 @@ Reference: https://lists.gnu.org/archive/html/emacs-devel/2018-02/msg00439.html"
   (setq
    ;; https://emacs.stackexchange.com/a/3523/37010
    shr-color-visible-luminance-min 70))
-
-(let ((plru-directory cashpw/path--browser-history-dir)
-      (plru-debug t))
-  (setq cashpw/browser-url-history
-        (make-instance 'plru-repository
-                       (format "browser-url-history-%s-%s"
-                               emacs-version
-                               plru-internal-version-constant)
-                       :max-size 200 :save-delay 5)))
-
-(defcustom cashpw/browser-url-history-exclude-patterns '("isbnsearch\\.org")
-  "Patterns to exclude from URL history.")
-
-(after! search-engine
-  (let ((search-engine-urls
-         (--map
-          (string-replace "%s" "" (oref it url))
-          cashpw/browser-search-engines)))
-    (dolist (url search-engine-urls)
-      (add-to-list 'cashpw/browser-url-history-exclude-patterns (regexp-quote url)))))
-
-(defun cashpw/browser-url-history-put-url (url)
-  "Put URL into history."
-  (unless (--any
-           (string-match it url) cashpw/browser-url-history-exclude-patterns)
-    (plru-put cashpw/browser-url-history (intern url) t)))
-
-(defun cashpw/browser-url-history-put-eww-url ()
-  "Add current buffer's url to history."
-  (cashpw/browser-url-history-put-url
-   (plist-get eww-data :url)))
-
-(add-hook 'eww-after-render-hook #'cashpw/browser-url-history-put-eww-url)
 
 (defun cashpw/feh-gallery (image-paths)
   "Open a feh gallery of IMAGE-PATHS."

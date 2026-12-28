@@ -196,10 +196,6 @@ Provides custom Emacs Lisp functions and macros for date/time calculations, conv
   (s-lex-format "${cashpw/path--proj-dir}/notes")
   "Personal org-roam notes directory.")
 
-(defvar cashpw/path--browser-history-dir
-  (file-name-concat cashpw/path--notes-dir "browser-history/")
-   "Personal org-roam notes directory.")
-
 (defvar cashpw/path--personal-todos
   (s-lex-format "${cashpw/path--notes-dir}/todos.org")
   "Personal TODOs file.")
@@ -869,27 +865,6 @@ Provides persistent disk-backed caching for Emacs Lisp objects.
   (pcache-directory (file-name-concat doom-profile-cache-dir "pcache/")))
 #+end_src
 
-*** =plru=
-
-Provides a persistent least-recently-used (LRU) cache built on =pcache=.
-
-**** Package
-
-#+begin_src emacs-lisp :tangle packages-personal.el
-(package! plru
-  :recipe (:host github
-           :repo "cashpw/plru"))
-#+end_src
-
-**** Config
-
-#+begin_src emacs-lisp :tangle config-personal.el :results none
-(use-package! plru
-  :demand t
-  :custom
-  (plru-directory (file-name-concat doom-profile-cache-dir "plru/")))
-#+end_src
-
 *** =persist=
 
 Persists Emacs Lisp variable values across sessions.
@@ -1307,7 +1282,8 @@ Packages for triggering desktop notifications and scheduled alerts.
    :desc "Elfeed"
    :n "e" #'elfeed
    ;; Override DOOM keybinding
-   :n "b" #'cashpw/browse-select-url
+   :desc "Browse URL / search"
+   :n "b" #'cashpw-browser-select-url
    (:prefix
     ("n" . "Notes")
     :desc "Calendar"
