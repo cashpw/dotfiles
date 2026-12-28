@@ -573,6 +573,115 @@ Defines the struct lazily at runtime so `tests.el' loads cleanly under
           (when (buffer-live-p buf)
             (kill-buffer buf)))))))
 
+(ert-deftest cashpw/elisp-package-file-template-test ()
+  "Verify standalone Elisp files expand the private `__package' template cleanly."
+  (let* ((tmp-dir (make-temp-file "cashpw-elisp-pkg-tpl-" t))
+         (pkg-file (expand-file-name "sample-pkg.el" tmp-dir))
+         (compile-dir (expand-file-name "compile" tmp-dir))
+         (compile-file (expand-file-name "sample-pkg.el" compile-dir))
+         (compile-log-buf-name " *cashpw-elisp-pkg-tpl-compile-log*")
+         (pkg-buf nil))
+    (unwind-protect
+        (progn
+          ;; Expand before requiring `package-lint' (which loads `finder') so
+          ;; any regression back to unbound `finder-known-keywords' fails here.
+          (setq pkg-buf (find-file-noselect pkg-file))
+          (with-current-buffer pkg-buf
+            (should (eq major-mode 'emacs-lisp-mode))
+            (should (equal (cl-find-if #'+file-template-p +file-templates-alist)
+                           '(emacs-lisp-mode :trigger "__package")))
+            (+file-templates-check-h)
+            (yas-exit-all-snippets)
+            ;; Confirm private snippet replaces Doom's built-in `__package' cleanly.
+            (let ((matches
+                   (cl-remove-if-not
+                    (lambda (tpl) (equal (yas--template-key tpl) "__package"))
+                    (yas--all-templates (yas--get-snippet-tables 'emacs-lisp-mode)))))
+              (should (= (length matches) 1))
+              (should (file-in-directory-p
+                       (yas--template-load-file (car matches))
+                       doom-user-dir)))
+            (should (eq lexical-binding t))
+            (let ((content (buffer-string)))
+              (should-not (string-match-p "finder-known-keywords" content))
+              (should-not (string-match-p "github\\.com/cashweaver" content))
+              (should (string-match-p
+                       "^;;; sample-pkg\\.el --- Description -\\*- lexical-binding: t; -\\*-$"
+                       content))
+              (should (string-match-p
+                       "^;; Author: Cash Prokop-Weaver <cashbweaver@gmail\\.com>$"
+                       content))
+              (should (string-match-p "^;; Version: 0\\.1\\.0$" content))
+              (should (string-match-p "^;; Package-Requires: ((emacs \"30\\.1\"))$" content))
+              (should (string-match-p "^;; Keywords: convenience$" content))
+              (should (string-match-p
+                       "^;; URL: https://github\\.com/cashpw/sample-pkg$"
+                       content))
+              (should (string-match-p
+                       "^;; SPDX-License-Identifier: GPL-3\\.0-or-later$"
+                       content))
+              (should (string-match-p "^(provide 'sample-pkg)$" content))
+              (should (string-match-p "^;;; sample-pkg\\.el ends here$" content)))
+            ;; Verify package metadata parsing.
+            (require 'package)
+            (let ((desc (package-buffer-info)))
+              (should (eq (package-desc-name desc) 'sample-pkg))
+              (should (equal (package-desc-version desc) '(0 1 0)))
+              (should (equal (alist-get :url (package-desc-extras desc))
+                             "https://github.com/cashpw/sample-pkg"))
+              (should (equal (alist-get :keywords (package-desc-extras desc))
+                             '("convenience"))))
+            ;; Verify checkdoc with keyword validation enabled and isolated buffers.
+            (require 'checkdoc)
+            (let (checkdoc-errors)
+              (let ((checkdoc-create-error-function
+                     (lambda (text start end &optional unfixable)
+                       (push (list text start end unfixable) checkdoc-errors)
+                       nil))
+                    (checkdoc-autofix-flag nil)
+                    (checkdoc-generate-compile-warnings-flag nil)
+                    (checkdoc-package-keywords-flag t)
+                    (checkdoc-diagnostic-buffer
+                     (generate-new-buffer " *cashpw-checkdoc-test*")))
+                (unwind-protect
+                    (checkdoc-current-buffer t)
+                  (when (buffer-live-p checkdoc-diagnostic-buffer)
+                    (kill-buffer checkdoc-diagnostic-buffer))))
+              (should (null checkdoc-errors)))
+            ;; Verify strict byte-compilation on an unvisited copy (avoids daemon
+            ;; `y-or-n-p' prompts and `elisp-autofmt' save hooks).
+            (make-directory compile-dir t)
+            (write-region (point-min) (point-max) compile-file nil 'silent)
+            (let ((byte-compile-error-on-warn t)
+                  (noninteractive t)
+                  (byte-compile-log-buffer compile-log-buf-name))
+              (should (eq t (byte-compile-file compile-file))))
+            ;; Verify `package-lint' passes cleanly (required after expansion).
+            (require 'package-lint)
+            (should (null (package-lint-buffer))))
+          ;; Confirm adjacent Elisp file-template rules were not shadowed.
+          (dolist (case (list
+                         (cons (expand-file-name ".dir-locals.el" tmp-dir)
+                               '("/\\.dir-locals\\.el$"))
+                         (cons (expand-file-name "sample-pkg-test.el" tmp-dir)
+                               '("-test\\.el$" :mode emacs-ert-mode))
+                         (cons (expand-file-name "lisp/sample-lib.el" doom-user-dir)
+                               '("\\.el$" :when +file-templates-in-emacs-dirs-p
+                                 :trigger "__doom-module" :mode emacs-lisp-mode))))
+            (with-temp-buffer
+              (emacs-lisp-mode)
+              (setq-local buffer-file-name (car case))
+              (should (equal (cl-find-if #'+file-template-p +file-templates-alist)
+                             (cdr case))))))
+      (when (buffer-live-p pkg-buf)
+        (with-current-buffer pkg-buf
+          (set-buffer-modified-p nil))
+        (kill-buffer pkg-buf))
+      (when-let* ((log-buf (get-buffer compile-log-buf-name)))
+        (kill-buffer log-buf))
+      (when (file-directory-p tmp-dir)
+        (delete-directory tmp-dir t)))))
+
 ;;; Note Directory and Filetag Tests
 
 (ert-deftest cashpw/notes-buffer-p-test ()

@@ -1,0 +1,40 @@
+# -*- mode: snippet -*-
+# name: __package
+# key: __package
+# uuid: __package
+# Keep uuid as __package to replace Doom's built-in file template in place.
+# --
+;;; `(file-name-nondirectory (or buffer-file-name (buffer-name)))` --- ${1:Description} -*- lexical-binding: t; -*-`(progn (setq-local lexical-binding t) nil)`
+
+;; Copyright (C) `(format-time-string "%Y")` `user-full-name`
+
+;; Author: `user-full-name` <`user-mail-address`>
+;; Version: ${2:0.1.0}
+;; Package-Requires: ((emacs "${3:30.1}"))
+;; Keywords: ${4:convenience}
+;; URL: https://github.com/cashpw/${5:`(file-name-base (or buffer-file-name (buffer-name)))`}
+;; SPDX-License-Identifier: GPL-3.0-or-later
+
+;; This program is free software; you can redistribute it and/or modify
+;; it under the terms of the GNU General Public License as published by
+;; the Free Software Foundation, either version 3 of the License, or
+;; (at your option) any later version.
+
+;; This program is distributed in the hope that it will be useful,
+;; but WITHOUT ANY WARRANTY; without even the implied warranty of
+;; MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+;; GNU General Public License for more details.
+
+;; You should have received a copy of the GNU General Public License
+;; along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+;;; Commentary:
+
+;; $1.
+
+;;; Code:
+
+$0
+
+(provide '`(file-name-base (or buffer-file-name (buffer-name)))`)
+;;; `(file-name-nondirectory (or buffer-file-name (buffer-name)))` ends here
