@@ -21,17 +21,21 @@
          `((:prompt
             "Priority"
             :default
-            ,(if (org-extras-get-priority (point))
-                 (org-priority-to-value (org-extras-get-priority (point)))
-               nil)
+            ,(if-let* ((priority (org-extras-get-priority (point))))
+                 (org-priority-to-value priority)
+               org-priority-default)
             :read-fn
             (lambda (_ default)
-              (string-to-number
-               (read-string (format "Priority %s-%s: "
-                                    (number-to-string org-priority-highest)
-                                    (number-to-string org-priority-lowest))
-                            (when default
-                              (number-to-string default)))))
+              (let ((input
+                     (string-trim
+                      (read-string (format "Priority %s-%s: "
+                                           (number-to-string org-priority-highest)
+                                           (number-to-string org-priority-lowest))
+                                   (when default
+                                     (number-to-string default))))))
+                (if (string-empty-p input)
+                    (or default org-priority-default)
+                  (string-to-number input))))
             :stringify-fn (lambda (response) (number-to-string response)))
            (:prompt
             "Effort"

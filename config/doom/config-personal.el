@@ -8769,17 +8769,21 @@ Optionally set the TODO's PRIORITY, EFFORT, CATEGORY, START-TIME, and END-TIME. 
          `((:prompt
             "Priority"
             :default
-            ,(if (org-extras-get-priority (point))
-                 (org-priority-to-value (org-extras-get-priority (point)))
-               nil)
+            ,(if-let* ((priority (org-extras-get-priority (point))))
+                 (org-priority-to-value priority)
+               org-priority-default)
             :read-fn
             (lambda (_ default)
-              (string-to-number
-               (read-string (format "Priority %s-%s: "
-                                    (number-to-string org-priority-highest)
-                                    (number-to-string org-priority-lowest))
-                            (when default
-                              (number-to-string default)))))
+              (let ((input
+                     (string-trim
+                      (read-string (format "Priority %s-%s: "
+                                           (number-to-string org-priority-highest)
+                                           (number-to-string org-priority-lowest))
+                                   (when default
+                                     (number-to-string default))))))
+                (if (string-empty-p input)
+                    (or default org-priority-default)
+                  (string-to-number input))))
             :stringify-fn (lambda (response) (number-to-string response)))
            (:prompt
             "Effort"
@@ -9750,16 +9754,8 @@ to a bare link (e.g., [[path]])."
    ("d")
    (:prefix
     ("h" . "insert heading")
-    :n "t"
-    (cmd!
-     (org-extras-insert-heading-for-today
-      ;; top
-      nil
-      ;; time-in-heading
-      nil
-      ;; include-all-tags
-      nil))
-    :n "T" (cmd! (org-extras-insert-heading-for-today nil t t)))
+    :desc "today" :n "t" #'org-extras-insert-heading-for-today
+    :desc "today with time" :n "T" (cmd! (org-extras-insert-heading-for-today nil t)))
    (:prefix
     ("S")
     (:prefix

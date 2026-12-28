@@ -870,16 +870,8 @@ See [[*Mail][Mail]].
    ("d")
    (:prefix
     ("h" . "insert heading")
-    :n "t"
-    (cmd!
-     (org-extras-insert-heading-for-today
-      ;; top
-      nil
-      ;; time-in-heading
-      nil
-      ;; include-all-tags
-      nil))
-    :n "T" (cmd! (org-extras-insert-heading-for-today nil t t)))
+    :desc "today" :n "t" #'org-extras-insert-heading-for-today
+    :desc "today with time" :n "T" (cmd! (org-extras-insert-heading-for-today nil t)))
    (:prefix
     ("S")
     (:prefix
