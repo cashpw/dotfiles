@@ -1031,7 +1031,9 @@ Packages for triggering desktop notifications and scheduled alerts.
 **** =alert=
 ***** Package
 
-Doom Emacs provides =alert=.
+#+begin_src emacs-lisp :tangle packages-personal.el
+(package! alert)
+#+end_src
 
 ***** Config
 
@@ -1756,11 +1758,6 @@ Font and typography settings for non-Latin scripts (such as Chinese).
   `(unless (file-exists-p ,path)
      (error "Missing %s icon: %s" ,name ,path))
   `(setq ,name ,path))
-
-(cashpw/icon-alias
- cashpw/icons-hourglass-empty
-  (expand-file-name
-   "~/.local/share/icons/google-material/hourglass_bottom_48dp_FFF_FILL0_wght400_GRAD0_opsz48.png"))
 
 (cashpw/icon-alias
  cashpw/icons-notifications

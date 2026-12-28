@@ -1233,11 +1233,6 @@ This should be hooked to `projectile-after-switch-project-hook'."
   `(setq ,name ,path))
 
 (cashpw/icon-alias
- cashpw/icons-hourglass-empty
-  (expand-file-name
-   "~/.local/share/icons/google-material/hourglass_bottom_48dp_FFF_FILL0_wght400_GRAD0_opsz48.png"))
-
-(cashpw/icon-alias
  cashpw/icons-notifications
   (expand-file-name
    "~/.local/share/icons/google-material/notifications_48dp_FFF_FILL0_wght400_GRAD0_opsz48.png"))
@@ -7692,12 +7687,35 @@ Category | Scheduled | Effort
   (when (string= "INPROGRESS" (org-get-todo-state))
     (org-todo "TODO")))
 
+(defun cashpw/org-show-notification (notification)
+  "Route Org NOTIFICATION through `alert', falling back cleanly on TTY frames."
+  (let* ((text (substring-no-properties notification))
+         (style (bound-and-true-p alert-default-style))
+         (desktop-ready-p
+          (cond
+           ((eq style 'osx-notifier) (bound-and-true-p ns-initialized))
+           ((eq style 'libnotify)
+            (or (getenv "DISPLAY")
+                (getenv "WAYLAND_DISPLAY")))
+           (t t))))
+    (if (fboundp 'alert)
+        (condition-case nil
+            (if desktop-ready-p
+                (alert text :title "Org" :category 'org :persistent t)
+              (alert text :title "Org" :category 'org :style 'message))
+          (error (message "%s" text)))
+      (message "%s" text))))
+
 (after! org
   (setq
    ;; Prevent org-clock from double-checking /every/ agenda file for dangling clock during `org-clock-in'.
    ;; See https://github.com/doomemacs/doomemacs/issues/5317
    org-clock-auto-clock-resolution nil)
   (add-to-list 'org-clock-out-hook #'cashpw/org-set-inprogress-to-todo))
+
+(after! org-clock
+  ;; Route built-in Org clock-overrun and timer notifications through `alert'.
+  (setq org-show-notification-handler #'cashpw/org-show-notification))
 
 (defun cashpw/org-clock-add-entry (clock-in-time clock-out-time)
   "Add single clock entry.
@@ -8061,30 +8079,6 @@ See `org-clock-special-range' for KEY."
      ("sp" . "src python :results output")
      ("ss" . "src sh :results output")
      ("v" . "verse"))))
-
-(use-package!
-    org-clock-act-on-overtime
-  :custom
-  (add-hook 'org-clock-act-on-overtime-hook #'cashpw/notify-overtime)
-  (add-hook 'org-clock-out-hook #'cashpw/notify-overtime--reset)
-  (org-clock-act-on-overtime-mode 'enable))
-
-(defvar cashpw/notify-overtime--have-notified nil
-  "Non-nil if we've already notified for the current overtime clock.")
-
-(defun cashpw/notify-overtime ()
-  "Notify that the current task is overtime."
-  (unless cashpw/notify-overtime--have-notified
-    (alert
-     org-clock-heading
-     :title "Over time!"
-     :persistent t
-     :icon cashpw/icons-hourglass-empty)
-    (setq cashpw/notify-overtime--have-notified t)))
-
-(defun cashpw/notify-overtime--reset ()
-  "Reset overtime notifier so we can notify again."
-  (setq cashpw/notify-overtime--have-notified nil))
 
 (use-package! clocktable-by-category
   :after org)

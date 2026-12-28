@@ -1867,6 +1867,71 @@ Defines the struct lazily at runtime so `tests.el' loads cleanly under
       (cashpw/org-reschedule-to-today-at-point)
       (should (string= "* TODO Task 4\n" (buffer-string))))))
 
+(ert-deftest cashpw/org-show-notification-test ()
+  "Verify `cashpw/org-show-notification' strips properties and degrades on TTY."
+  (require 'org-clock)
+  (should (eq org-show-notification-handler #'cashpw/org-show-notification))
+  (let ((calls nil)
+        (messages nil)
+        (propertized (propertize "Task \"foo\": time out" 'face 'bold)))
+    (cl-letf (((symbol-function 'alert)
+               (lambda (msg &rest args)
+                 (push (cons msg args) calls)))
+              ((symbol-function 'message)
+               (lambda (fmt &rest args)
+                 (push (apply #'format fmt args) messages))))
+      ;; Ready macOS GUI daemon strips text properties and uses persistent desktop alert.
+      (dlet ((alert-default-style 'osx-notifier)
+             (ns-initialized t))
+        (cashpw/org-show-notification propertized))
+      (let ((call (car calls)))
+        (should (equal (car call) "Task \"foo\": time out"))
+        (should-not (text-properties-at 0 (car call)))
+        (should (equal (cdr call) '(:title "Org" :category org :persistent t))))
+
+      ;; Pre-GUI macOS daemon falls back to `:style message' without calling AppleScript.
+      (setq calls nil)
+      (dlet ((alert-default-style 'osx-notifier)
+             (ns-initialized nil))
+        (cashpw/org-show-notification propertized))
+      (should (equal (cdar calls) '(:title "Org" :category org :style message)))
+
+      ;; Headless Linux / Cloudtop falls back to `:style message' when DISPLAY/WAYLAND_DISPLAY unset.
+      (setq calls nil)
+      (dlet ((alert-default-style 'libnotify))
+        (let ((process-environment nil))
+          (cashpw/org-show-notification propertized)))
+      (should (equal (cdar calls) '(:title "Org" :category org :style message)))
+
+      ;; Linux desktop with DISPLAY uses persistent libnotify alert.
+      (setq calls nil)
+      (dlet ((alert-default-style 'libnotify))
+        (let ((process-environment '("DISPLAY=:0")))
+          (cashpw/org-show-notification propertized)))
+      (should (equal (cdar calls) '(:title "Org" :category org :persistent t))))
+
+    ;; Alert errors degrade cleanly to `message'.
+    (setq messages nil)
+    (cl-letf (((symbol-function 'alert)
+               (lambda (&rest _) (error "notifier unavailable")))
+              ((symbol-function 'message)
+               (lambda (fmt &rest args)
+                 (push (apply #'format fmt args) messages))))
+      (dlet ((alert-default-style 'osx-notifier)
+             (ns-initialized t))
+        (cashpw/org-show-notification propertized)))
+    (should (equal messages '("Task \"foo\": time out")))
+
+    ;; Unbound `alert' degrades cleanly to `message'.
+    (setq messages nil)
+    (cl-letf (((symbol-function 'alert) nil)
+              ((symbol-function 'message)
+               (lambda (fmt &rest args)
+                 (push (apply #'format fmt args) messages))))
+      (should-not (fboundp 'alert))
+      (cashpw/org-show-notification propertized))
+    (should (equal messages '("Task \"foo\": time out")))))
+
 (ert-deftest cashpw/org-gcal-fetch-preserves-flyspell-test ()
   "Verify `cashpw/org-gcal-fetch' restores `flyspell-mode' only if previously on."
   (with-temp-buffer

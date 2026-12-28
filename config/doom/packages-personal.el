@@ -66,6 +66,8 @@
   :recipe (:host github
            :repo "natrys/whisper.el"))
 
+(package! alert)
+
 (package! org-wild-notifier)
 
 (package! scheduled-alert
@@ -238,10 +240,6 @@
 (package! ox-hugo)
 
 (package! ox-pandoc)
-
-(package! org-clock-act-on-overtime
-  :recipe (:host github
-           :repo "cashpw/org-clock-act-on-overtime"))
 
 (package! clocktable-by-category
   :recipe (:host github
