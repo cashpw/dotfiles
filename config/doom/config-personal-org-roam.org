@@ -1431,87 +1431,75 @@ Invokes SUCCESS on success."
             (message "Failed to add citation for ISBNs %s" isbns))))))))
 #+end_src
 
-** =org-roam-contacts=
+** =org-rolodex=
+
+#+begin_quote
+Plain-text Org contact format, query, completion, and validation, with optional =org-mem= and =message-mode= companions.
+
+/[[github:cashpw/org-rolodex][cashpw/org-rolodex]]/
+#+end_quote
 
 *** Package
 
 #+begin_src emacs-lisp :tangle packages-personal.el
-(package! org-roam-contacts
+(package! org-rolodex
   :recipe (:host github
-           :repo "cashpw/org-roam-contacts"))
+           :repo "cashpw/org-rolodex"))
 #+end_src
 
 *** Config
 
 #+begin_src emacs-lisp :tangle config-personal.el :results none
-(use-package!
-    org-roam-contacts
-  :after org-roam
-
+(use-package! org-rolodex
+  :commands (org-rolodex-find
+             org-rolodex-copy-email
+             org-rolodex-copy-phone
+             org-rolodex-copy-address
+             org-rolodex-check
+             org-rolodex-check-buffer)
+  :custom
+  (org-rolodex-files (list cashpw/path--notes-dir))
   :config
-  (defun org-roam-contacts--get-all ()
-    "Return list of contacts."
-    (-map
-     #'make-org-roam-contact-from-file
-     (cashpw/notes-files-with-tag org-roam-contacts-tag)))
+  (require 'org-rolodex-org-mem)
+  (setq org-rolodex-source-function #'org-rolodex-source-org-mem))
+#+end_src
 
-  (defun cashpw/email-set-header (tag value)
-    "Set email header TAG to VALUE."
-    (save-excursion
-      (message-position-on-field tag)
-      (search-backward ":" nil 'noerror)
-      (kill-line)
-      (insert ": " value)))
+*** Tests
 
-  (defun cashpw/email-append-header (tag value)
-    "Set email header TAG to VALUE."
-    (save-excursion
-      (message-position-on-field tag)
-      (insert (format " %s" value))))
-
-  (defun cashpw/email-set-to (email)
-    "Set email \"To\" header to EMAIL."
-    (interactive (list (cashpw/email-select-contact-email)))
-    (cashpw/email-set-header "To" email))
-
-  (defun cashpw/email-append-to (email)
-    "Append EMAIL onto email \"To\" header."
-    (interactive (list (cashpw/email-select-contact-email)))
-    (cashpw/email-append-header "To" email))
-
-  (defun cashpw/email-set-cc (email)
-    "Set email \"Cc\" header to EMAIL."
-    (interactive (list (cashpw/email-select-contact-email)))
-    (cashpw/email-set-header "CC" email))
-
-  (defun cashpw/email-append-cc (email)
-    "Append EMAIL onto email \"Cc\" header."
-    (interactive (list (cashpw/email-select-contact-email)))
-    (cashpw/email-append-header "CC" email))
-
-  (defun cashpw/email-select-contact-email ()
-    "Return user-selected email from org-roam contact list."
-    (interactive)
-    (let ((name-to-email-alist
-           (-reduce-from
-            (lambda (acc contact)
-              (let ((names (org-roam-contact-names contact))
-                    (emails (org-roam-contact-emails contact))
-                    (permutations '()))
-                (dotimes (name-index (length names))
-                  (dotimes (email-index (length emails))
-                    (let ((name (nth name-index names))
-                          (email (cdr (nth email-index emails)))
-                          (email-name (car (nth email-index emails))))
-                      (push (cons (format "%s (%s) %s" name email-name (cashpw/dim email)) email)
-                            permutations))))
-                (append acc permutations)))
-            '()
-            (--filter
-             (org-roam-contact-emails it) (org-roam-contacts--get-all)))))
-      (alist-get
-       (completing-read "Who?: " name-to-email-alist) name-to-email-alist
-       nil nil 'string=))))
+#+begin_src emacs-lisp :tangle tests.el :results none
+(ert-deftest cashpw/org-rolodex-wired-test ()
+  "Verify `org-rolodex' Doom wiring and retired `org-roam-contacts' glue."
+  (should-not (fboundp 'org-roam-contacts--get-all))
+  (should-not (fboundp 'cashpw/email-set-to))
+  (should-not (fboundp 'cashpw/email-select-contact-email))
+  (should (memq #'cashpw/org-rolodex-message-setup message-mode-hook))
+  (require 'message)
+  (with-temp-buffer
+    (message-mode)
+    (should (memq #'org-rolodex-message-completion-at-point
+                  completion-at-point-functions))
+    (should (eq (lookup-key (evil-get-auxiliary-keymap message-mode-map 'normal)
+                            (kbd (concat doom-localleader-key " h t")))
+                #'org-rolodex-message-set-to))
+    (should (eq (lookup-key (evil-get-auxiliary-keymap message-mode-map 'normal)
+                            (kbd (concat doom-localleader-key " h T")))
+                #'org-rolodex-message-append-to))
+    (should (eq (lookup-key (evil-get-auxiliary-keymap message-mode-map 'normal)
+                            (kbd (concat doom-localleader-key " h c")))
+                #'org-rolodex-message-set-cc))
+    (should (eq (lookup-key (evil-get-auxiliary-keymap message-mode-map 'normal)
+                            (kbd (concat doom-localleader-key " h C")))
+                #'org-rolodex-message-append-cc))
+    (should (eq (lookup-key (evil-get-auxiliary-keymap message-mode-map 'normal)
+                            (kbd (concat doom-localleader-key " h b")))
+                #'org-rolodex-message-set-bcc))
+    (should (eq (lookup-key (evil-get-auxiliary-keymap message-mode-map 'normal)
+                            (kbd (concat doom-localleader-key " h B")))
+                #'org-rolodex-message-append-bcc)))
+  (when (locate-library "org-rolodex")
+    (require 'org-rolodex)
+    (should (equal org-rolodex-files (list cashpw/path--notes-dir)))
+    (should (eq org-rolodex-source-function #'org-rolodex-source-org-mem))))
 #+end_src
 
 ** =citar=

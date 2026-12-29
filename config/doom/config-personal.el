@@ -2462,6 +2462,22 @@ TAGS which start with \"-\" are excluded."
  send-mail-function #'cashpw/send-mail-function
  message-send-mail-function #'cashpw/log-send-mail-function)
 
+(use-package! org-rolodex-message
+  :commands (org-rolodex-message-set-to
+             org-rolodex-message-append-to
+             org-rolodex-message-set-cc
+             org-rolodex-message-append-cc
+             org-rolodex-message-set-bcc
+             org-rolodex-message-append-bcc
+             org-rolodex-message-completion-at-point))
+
+(defun cashpw/org-rolodex-message-setup ()
+  "Enable `org-rolodex-message-completion-at-point' in message buffers."
+  (add-hook 'completion-at-point-functions
+            #'org-rolodex-message-completion-at-point nil t))
+
+(add-hook 'message-mode-hook #'cashpw/org-rolodex-message-setup)
+
 (map! :map message-mode-map "C-c C-c" #'cashpw/log-send-and-exit)
 
 (map!
@@ -2470,13 +2486,17 @@ TAGS which start with \"-\" are excluded."
  "e"
  #'org-mime-edit-mail-in-org-mode
  "h t"
- #'cashpw/email-set-to
+ #'org-rolodex-message-set-to
  "h T"
- #'cashpw/email-append-to
+ #'org-rolodex-message-append-to
  "h c"
- #'cashpw/email-set-cc
+ #'org-rolodex-message-set-cc
  "h C"
- #'cashpw/email-append-cc
+ #'org-rolodex-message-append-cc
+ "h b"
+ #'org-rolodex-message-set-bcc
+ "h B"
+ #'org-rolodex-message-append-bcc
  "@"
  #'gnus-alias-select-identity)
 
@@ -5001,74 +5021,18 @@ Invokes SUCCESS on success."
                    isbns)
             (message "Failed to add citation for ISBNs %s" isbns))))))))
 
-(use-package!
-    org-roam-contacts
-  :after org-roam
-
+(use-package! org-rolodex
+  :commands (org-rolodex-find
+             org-rolodex-copy-email
+             org-rolodex-copy-phone
+             org-rolodex-copy-address
+             org-rolodex-check
+             org-rolodex-check-buffer)
+  :custom
+  (org-rolodex-files (list cashpw/path--notes-dir))
   :config
-  (defun org-roam-contacts--get-all ()
-    "Return list of contacts."
-    (-map
-     #'make-org-roam-contact-from-file
-     (cashpw/notes-files-with-tag org-roam-contacts-tag)))
-
-  (defun cashpw/email-set-header (tag value)
-    "Set email header TAG to VALUE."
-    (save-excursion
-      (message-position-on-field tag)
-      (search-backward ":" nil 'noerror)
-      (kill-line)
-      (insert ": " value)))
-
-  (defun cashpw/email-append-header (tag value)
-    "Set email header TAG to VALUE."
-    (save-excursion
-      (message-position-on-field tag)
-      (insert (format " %s" value))))
-
-  (defun cashpw/email-set-to (email)
-    "Set email \"To\" header to EMAIL."
-    (interactive (list (cashpw/email-select-contact-email)))
-    (cashpw/email-set-header "To" email))
-
-  (defun cashpw/email-append-to (email)
-    "Append EMAIL onto email \"To\" header."
-    (interactive (list (cashpw/email-select-contact-email)))
-    (cashpw/email-append-header "To" email))
-
-  (defun cashpw/email-set-cc (email)
-    "Set email \"Cc\" header to EMAIL."
-    (interactive (list (cashpw/email-select-contact-email)))
-    (cashpw/email-set-header "CC" email))
-
-  (defun cashpw/email-append-cc (email)
-    "Append EMAIL onto email \"Cc\" header."
-    (interactive (list (cashpw/email-select-contact-email)))
-    (cashpw/email-append-header "CC" email))
-
-  (defun cashpw/email-select-contact-email ()
-    "Return user-selected email from org-roam contact list."
-    (interactive)
-    (let ((name-to-email-alist
-           (-reduce-from
-            (lambda (acc contact)
-              (let ((names (org-roam-contact-names contact))
-                    (emails (org-roam-contact-emails contact))
-                    (permutations '()))
-                (dotimes (name-index (length names))
-                  (dotimes (email-index (length emails))
-                    (let ((name (nth name-index names))
-                          (email (cdr (nth email-index emails)))
-                          (email-name (car (nth email-index emails))))
-                      (push (cons (format "%s (%s) %s" name email-name (cashpw/dim email)) email)
-                            permutations))))
-                (append acc permutations)))
-            '()
-            (--filter
-             (org-roam-contact-emails it) (org-roam-contacts--get-all)))))
-      (alist-get
-       (completing-read "Who?: " name-to-email-alist) name-to-email-alist
-       nil nil 'string=))))
+  (require 'org-rolodex-org-mem)
+  (setq org-rolodex-source-function #'org-rolodex-source-org-mem))
 
 (use-package! doct-org-roam
   :after doct)

@@ -536,6 +536,22 @@ I need to use a different =send-mail-function= when sending email at work. I ove
 * Keybindings
 
 #+begin_src emacs-lisp :tangle config-personal.el :results none
+(use-package! org-rolodex-message
+  :commands (org-rolodex-message-set-to
+             org-rolodex-message-append-to
+             org-rolodex-message-set-cc
+             org-rolodex-message-append-cc
+             org-rolodex-message-set-bcc
+             org-rolodex-message-append-bcc
+             org-rolodex-message-completion-at-point))
+
+(defun cashpw/org-rolodex-message-setup ()
+  "Enable `org-rolodex-message-completion-at-point' in message buffers."
+  (add-hook 'completion-at-point-functions
+            #'org-rolodex-message-completion-at-point nil t))
+
+(add-hook 'message-mode-hook #'cashpw/org-rolodex-message-setup)
+
 (map! :map message-mode-map "C-c C-c" #'cashpw/log-send-and-exit)
 
 (map!
@@ -544,13 +560,17 @@ I need to use a different =send-mail-function= when sending email at work. I ove
  "e"
  #'org-mime-edit-mail-in-org-mode
  "h t"
- #'cashpw/email-set-to
+ #'org-rolodex-message-set-to
  "h T"
- #'cashpw/email-append-to
+ #'org-rolodex-message-append-to
  "h c"
- #'cashpw/email-set-cc
+ #'org-rolodex-message-set-cc
  "h C"
- #'cashpw/email-append-cc
+ #'org-rolodex-message-append-cc
+ "h b"
+ #'org-rolodex-message-set-bcc
+ "h B"
+ #'org-rolodex-message-append-bcc
  "@"
  #'gnus-alias-select-identity)
 

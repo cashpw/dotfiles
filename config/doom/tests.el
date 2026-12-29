@@ -701,6 +701,40 @@ Defines the struct lazily at runtime so `tests.el' loads cleanly under
       (when (file-directory-p tmp-dir)
         (delete-directory tmp-dir t)))))
 
+(ert-deftest cashpw/org-rolodex-wired-test ()
+  "Verify `org-rolodex' Doom wiring and retired `org-roam-contacts' glue."
+  (should-not (fboundp 'org-roam-contacts--get-all))
+  (should-not (fboundp 'cashpw/email-set-to))
+  (should-not (fboundp 'cashpw/email-select-contact-email))
+  (should (memq #'cashpw/org-rolodex-message-setup message-mode-hook))
+  (require 'message)
+  (with-temp-buffer
+    (message-mode)
+    (should (memq #'org-rolodex-message-completion-at-point
+                  completion-at-point-functions))
+    (should (eq (lookup-key (evil-get-auxiliary-keymap message-mode-map 'normal)
+                            (kbd (concat doom-localleader-key " h t")))
+                #'org-rolodex-message-set-to))
+    (should (eq (lookup-key (evil-get-auxiliary-keymap message-mode-map 'normal)
+                            (kbd (concat doom-localleader-key " h T")))
+                #'org-rolodex-message-append-to))
+    (should (eq (lookup-key (evil-get-auxiliary-keymap message-mode-map 'normal)
+                            (kbd (concat doom-localleader-key " h c")))
+                #'org-rolodex-message-set-cc))
+    (should (eq (lookup-key (evil-get-auxiliary-keymap message-mode-map 'normal)
+                            (kbd (concat doom-localleader-key " h C")))
+                #'org-rolodex-message-append-cc))
+    (should (eq (lookup-key (evil-get-auxiliary-keymap message-mode-map 'normal)
+                            (kbd (concat doom-localleader-key " h b")))
+                #'org-rolodex-message-set-bcc))
+    (should (eq (lookup-key (evil-get-auxiliary-keymap message-mode-map 'normal)
+                            (kbd (concat doom-localleader-key " h B")))
+                #'org-rolodex-message-append-bcc)))
+  (when (locate-library "org-rolodex")
+    (require 'org-rolodex)
+    (should (equal org-rolodex-files (list cashpw/path--notes-dir)))
+    (should (eq org-rolodex-source-function #'org-rolodex-source-org-mem))))
+
 ;;; Note Directory and Filetag Tests
 
 (ert-deftest cashpw/notes-buffer-p-test ()

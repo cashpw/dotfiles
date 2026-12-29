@@ -217,9 +217,9 @@
 
 (package! zotra)
 
-(package! org-roam-contacts
+(package! org-rolodex
   :recipe (:host github
-           :repo "cashpw/org-roam-contacts"))
+           :repo "cashpw/org-rolodex"))
 
 (package! doct-org-roam
   :recipe (:host github
