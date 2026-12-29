@@ -46,6 +46,8 @@ Don't call directly. Use `cashpw/org-agenda-files'."
            (append
             `(,(cashpw/path-todos)
               ,cashpw/path--personal-asana
+              ,cashpw/path--personal-vikunja
+              ,cashpw/path--personal-calendar-ics
               ,(cashpw/path-calendar))))
           ((equal context 'projects-with-todo)
            (cashpw/notes-files-with-tags "hastodo" "project"))
@@ -452,7 +454,7 @@ Intended for use with `org-super-agenda' `:transformer'. "
          "⟳")
         ((when-let* ((file-path (alist-get "FILE" properties nil nil 'string=))
                      (file-name (f-filename file-path)))
-           (string= file-name "calendar-personal.org"))
+           (member file-name '("calendar-personal.org" "calendar-ics.org")))
          "C")
         (t
          " "))
@@ -1308,23 +1310,27 @@ WEEK-TAG must match YYYYwWW format if provided."
        (lambda (a b)
          (when-let* ((a-marker (get-text-property 0 'org-marker a))
                      (b-marker (get-text-property 0 'org-marker b)))
-           (if (or
-                (when-let ((a-scheduled-time (org-get-scheduled-time a-marker)))
-                  (cl-destructuring-bind (_ minute hour _ _ _ _ _ _) (decode-time a-scheduled-time)
-                    (or (not (= 0 minute))
-                        (not (= 0 hour)))))
-                (when-let ((b-scheduled-time (org-get-scheduled-time b-marker)))
-                  (cl-destructuring-bind (_ minute hour _ _ _ _ _ _) (decode-time b-scheduled-time)
-                    (or (not (= 0 minute))
-                        (not (= 0 hour))))))
-               ;; Fall back to other sorts
-               nil
-             ;; Otherwise, sort alphabetically by heading
-             (if (string>
-                  (org-entry-get a-marker "ITEM")
-                  (org-entry-get b-marker "ITEM"))
-                 1
-               -1)))))
+           (let ((has-clock-time
+                  (lambda (marker)
+                    (cl-some
+                     (lambda (ts)
+                       (when ts
+                         (cl-destructuring-bind (_ minute hour _ _ _ _ _ _)
+                             (decode-time ts)
+                           (or (not (= 0 minute))
+                               (not (= 0 hour))))))
+                     (list (org-get-scheduled-time marker)
+                           (org-get-deadline-time marker))))))
+             (if (or (funcall has-clock-time a-marker)
+                     (funcall has-clock-time b-marker))
+                 ;; Fall back to other sorts
+                 nil
+               ;; Otherwise, sort alphabetically by heading
+               (if (string>
+                    (org-entry-get a-marker "ITEM")
+                    (org-entry-get b-marker "ITEM"))
+                   1
+                 -1))))))
       (org-agenda-sorting-strategy '((agenda . (user-defined-up time-up priority-down category-keep))))
       (org-super-agenda-groups
        '((:discard
@@ -1342,6 +1348,9 @@ WEEK-TAG must match YYYYwWW format if provided."
                             (cashpw/org-agenda--maybe-dim-headline it)))
          (:discard
           (:and (:file-path ,(cashpw/path-calendar)
+                 :scheduled past)))
+         (:discard
+          (:and (:file-path ,cashpw/path--personal-calendar-ics
                  :scheduled past)))
          (:name "In Progress"
           :todo "INPROGRESS")
@@ -2026,6 +2035,8 @@ Category | Scheduled | Effort
            :scheduled today
            :deadline today
            :file-path ,(cashpw/path-calendar)))
+         (:discard
+          (:file-path ,cashpw/path--personal-calendar-ics))
          (:auto-map
           (lambda (item)
             (-when-let* ((marker

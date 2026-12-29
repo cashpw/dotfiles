@@ -214,6 +214,14 @@ Provides custom Emacs Lisp functions and macros for date/time calculations, conv
   (s-lex-format "${cashpw/path--notes-dir}/asana.org")
   "Personal calendar file.")
 
+(defvar cashpw/path--personal-vikunja
+  (s-lex-format "${cashpw/path--notes-dir}/todos-vikunja.org")
+  "Personal Vikunja TODOs file.")
+
+(defvar cashpw/path--personal-calendar-ics
+  (s-lex-format "${cashpw/path--notes-dir}/calendar-ics.org")
+  "Personal ICS calendar file.")
+
 (defvar cashpw/path--sleep-calendar
   (s-lex-format "${cashpw/path--notes-dir}/calendar-sleep.org")
   "Sleep calendar file.")
@@ -2556,12 +2564,17 @@ Adapted from `org-agenda-entry-text-show-here', relies upon
 
 (defun cashpw/org-today--format-heading ()
   "Return string identifier for heading at point."
-  (let* ((scheduled (org-element-property :scheduled (org-element-at-point)))
+  (let* ((el (org-element-at-point))
+         (scheduled (org-element-property :scheduled el))
+         (deadline (org-element-property :deadline el))
+         (ts (if (and scheduled (org-element-property :hour-start scheduled))
+                 scheduled
+               deadline))
          (time-string
-          (let ((hour-start (org-element-property :hour-start scheduled))
-                (minute-start (org-element-property :minute-start scheduled))
-                (hour-end (org-element-property :hour-end scheduled))
-                (minute-end (org-element-property :minute-end scheduled)))
+          (let ((hour-start (org-element-property :hour-start ts))
+                (minute-start (org-element-property :minute-start ts))
+                (hour-end (org-element-property :hour-end ts))
+                (minute-end (org-element-property :minute-end ts)))
             (cond
              ((and hour-start minute-start hour-end minute-end)
               (format "%02d:%02d-%02d:%02d "

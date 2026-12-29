@@ -102,6 +102,14 @@
   (s-lex-format "${cashpw/path--notes-dir}/asana.org")
   "Personal calendar file.")
 
+(defvar cashpw/path--personal-vikunja
+  (s-lex-format "${cashpw/path--notes-dir}/todos-vikunja.org")
+  "Personal Vikunja TODOs file.")
+
+(defvar cashpw/path--personal-calendar-ics
+  (s-lex-format "${cashpw/path--notes-dir}/calendar-ics.org")
+  "Personal ICS calendar file.")
+
 (defvar cashpw/path--sleep-calendar
   (s-lex-format "${cashpw/path--notes-dir}/calendar-sleep.org")
   "Sleep calendar file.")
@@ -3519,6 +3527,158 @@ The hierarchy is represented by '>'. For example, the input
 (use-package! org-tufte-mode
   :commands (org-tufte-mode org-tufte-refresh))
 
+(use-package! org-relay
+  :commands (org-relay-sync-all
+             org-relay-sync-source
+             org-relay-dry-run
+             org-relay-sync-item-at-point
+             org-relay-sync-item-at-point-maybe
+             org-relay-push-new-at-point
+             org-relay-delete-at-point
+             org-relay-unlink-at-point)
+  :hook (org-trigger . org-relay-sync-item-at-point-maybe)
+  :config
+  (require 'org-relay-org-mem)
+  (setq org-relay-locator (org-relay-locator-org-mem)))
+
+(use-package! org-relay-vikunja
+  :after org-relay
+  :config
+  (setq org-relay-sources
+        (cons
+         (org-relay-source-create
+          :name 'vikunja
+          :backend (org-relay-vikunja-create
+                    :url "https://todo.cashpw.com"
+                    :token (lambda ()
+                             (or (secret-get "vikunja" nil
+                                             (cashpw/allow-missing-secret-p))
+                                 (user-error
+                                  "Missing Vikunja secret in ~/.config/secrets/vikunja")))
+                    ;; Exclude Pets (6), Daily & Routine (9), Light clean (10), Heavy clean (11).
+                    :filter "done = false && project not in 6, 9, 10, 11"
+                    :date-timezone "America/Los_Angeles")
+          :import-filter
+          (lambda (item ctx)
+            (and (org-relay-default-import-filter item ctx)
+                 (let ((path (org-relay-container-path
+                              (org-relay-item-container-id item) ctx)))
+                   (not (or (equal (seq-take path 2) '("Prokop-Weavers" "Pets"))
+                            (and (equal (seq-take path 2)
+                                        '("Prokop-Weavers" "Cleaning & Maintenance"))
+                                 (member (nth 2 path)
+                                         '("Daily & Routine"
+                                           "Light clean"
+                                           "Heavy clean"))))))))
+          :target (lambda (item ctx)
+                    (list :file cashpw/path--personal-vikunja
+                          :outline-path (org-relay-container-path
+                                         (org-relay-item-container-id item) ctx)
+                          :create-missing t))
+          :default-container (lambda (entry ctx)
+                               (or (org-relay-container-by-path
+                                    (org-relay-entry-outline-path entry) ctx)
+                                   (org-relay-container-by-path '("Inbox") ctx)))
+          :map '(:priority ((5 . 0) (4 . 1) (3 . 2) (2 . 3) (1 . 4))
+                 :todo-read (("TODO" . :open)
+                             ("INPROGRESS" . :in-progress)
+                             ("BLOCKED" . :open)
+                             ("DONE" . :done)
+                             ("KILL" . :cancelled)
+                             ("CANCELLED" . :cancelled))
+                 :todo-write ((:open . "TODO")
+                              (:done . "DONE"))))
+         (cl-remove 'vikunja org-relay-sources :key #'org-relay-source-name))))
+
+(defvar cashpw/org-relay-ics--summaries-to-skip
+  '("^Nap$"
+    "^Sleeping$"
+    "^Sleep$"
+    "^Slack$"
+    "^Flashcards$"
+    "^Drive "
+    "^Shower, etc$"
+    "^Chores$"
+    "^Work$"
+    "^End the day"
+    "^Fall asleep$")
+  "Event summary regexps skipped by the `gcal-ics' `org-relay' source.")
+
+(defvar cashpw/org-relay-ics--categories
+  (cl-loop for (category . summaries) in
+           '(("Personal>Health>Fitness>Cardio" .
+              ("Cardio" "Run" "Row" "Walk"))
+             ("Personal>Health>Fitness>Strength" .
+              ("Shoulders" "Back" "Chest" "Legs" "Strength"))
+             ("Personal>Health>Fitness>Mobility" .
+              ("Stretch" "Stretch: Hamstrings" "Stretch: Hips"))
+             ("Finance" . ("Finances and net worth"))
+             ("Family>Pets" .
+              ("Empty cat boxes"
+               "Myth's inhaler"
+               "Feed cats"
+               "Train Finn"
+               "Clean pet water and food dishes"))
+             ("Family" . ("Call parents"
+                          "Call with Alian, Ethan, and Austin"))
+             ("Personal>Eat" . ("Lunch" "Dinner" "Huel shake"))
+             ("Personal>Housework" .
+              ("Take out the trash"
+               "Tidy car"
+               "Get the mail"
+               "Clean house"
+               "Flip pillowcase"
+               "New bedsheets"
+               "New pillowcase"))
+             ("Personal>Health>Hygeine" .
+              ("Shower" "Brush teeth" "Teeth" "Shave" "Acne"))
+             ("Personal>Hobby>Pottery" .
+              ("Pottery" "Wheel Projects with Khaled"))
+             ("Personal>Learn" . ("Study" "Flashcards"))
+             ("Personal>Sleep" . ("Sleep"))
+             ("Personal>Health>Mental" . ("Therapy")))
+           append (mapcar (lambda (s) (cons s category)) summaries))
+  "Alist mapping exact calendar event summaries to Org `CATEGORY' values.")
+
+(use-package! org-relay-ics
+  :after org-relay
+  :config
+  (setq org-relay-sources
+        (cons
+         (org-relay-source-create
+          :name 'gcal-ics
+          :backend (org-relay-ics-create
+                    :url (lambda ()
+                           (or (secret-get "gcal-ics" nil
+                                           (cashpw/allow-missing-secret-p))
+                               (user-error
+                                "Missing Google Calendar ICS secret in ~/.config/secrets/gcal-ics")))
+                    :days-back 1
+                    :days-forward 8)
+          :import-filter
+          (lambda (item ctx)
+            (and (org-relay-default-import-filter item ctx)
+                 (let ((title (or (org-relay-item-title item) "")))
+                   (not (cl-some (lambda (re) (string-match-p re title))
+                                 cashpw/org-relay-ics--summaries-to-skip)))))
+          :item->patch
+          (lambda (item entry fields ctx)
+            (let ((patch (org-relay-default-item->patch item entry fields ctx)))
+              (when (and patch (memq 'title fields))
+                (when-let* ((cat (alist-get (org-relay-item-title item)
+                                            cashpw/org-relay-ics--categories
+                                            nil nil #'string=)))
+                  (setq patch
+                        (plist-put patch :properties
+                                   (cons (cons "CATEGORY" cat)
+                                         (cl-remove "CATEGORY"
+                                                    (plist-get patch :properties)
+                                                    :key #'car :test #'string=))))))
+              patch))
+          :target cashpw/path--personal-calendar-ics
+          :conflict-policy :prefer-remote)
+         (cl-remove 'gcal-ics org-relay-sources :key #'org-relay-source-name))))
+
 (after! org
   (defun cashpw/org--enable-insert-in-note-buffer ()
     "Enable insert mode when entering a note buffer."
@@ -5599,7 +5759,9 @@ Reference: https://gist.github.com/bdarcus/a41ffd7070b849e09dfdd34511d1665d"
         (when (re-search-forward "^\\* Bibliography$" nil t)
           (org-cut-subtree)))))))
 
-(defcustom cashpw/org-roam--file-path-exceptions-to-add-flashcards '()
+(defcustom cashpw/org-roam--file-path-exceptions-to-add-flashcards
+  (list (expand-file-name cashpw/path--personal-calendar-ics)
+        (expand-file-name cashpw/path--personal-vikunja))
   "File paths which won't hold flashcards.")
 
 (defun cashpw/org--insert-heading-if-missing
@@ -5639,8 +5801,10 @@ Optional:
 
 (defun cashpw/org-roam--current-file-path-no-flashcard-p ()
   "Return non-nil if the current buffer's file is excluded from auto-adding flashcards."
-  (member
-   (buffer-file-name) cashpw/org-roam--file-path-exceptions-to-add-flashcards))
+  (when-let* ((path (buffer-file-name)))
+    (member (expand-file-name path)
+            (mapcar #'expand-file-name
+                    cashpw/org-roam--file-path-exceptions-to-add-flashcards))))
 
 (defcustom cashpw/org-roam--skip-add-flashcard-fns
   '((lambda () (not (org-roam-file-p)))
@@ -6159,6 +6323,8 @@ Don't call directly. Use `cashpw/org-agenda-files'."
            (append
             `(,(cashpw/path-todos)
               ,cashpw/path--personal-asana
+              ,cashpw/path--personal-vikunja
+              ,cashpw/path--personal-calendar-ics
               ,(cashpw/path-calendar))))
           ((equal context 'projects-with-todo)
            (cashpw/notes-files-with-tags "hastodo" "project"))
@@ -6520,7 +6686,7 @@ Intended for use with `org-super-agenda' `:transformer'. "
          "⟳")
         ((when-let* ((file-path (alist-get "FILE" properties nil nil 'string=))
                      (file-name (f-filename file-path)))
-           (string= file-name "calendar-personal.org"))
+           (member file-name '("calendar-personal.org" "calendar-ics.org")))
          "C")
         (t
          " "))
@@ -6824,23 +6990,27 @@ WEEK-TAG must match YYYYwWW format if provided."
        (lambda (a b)
          (when-let* ((a-marker (get-text-property 0 'org-marker a))
                      (b-marker (get-text-property 0 'org-marker b)))
-           (if (or
-                (when-let ((a-scheduled-time (org-get-scheduled-time a-marker)))
-                  (cl-destructuring-bind (_ minute hour _ _ _ _ _ _) (decode-time a-scheduled-time)
-                    (or (not (= 0 minute))
-                        (not (= 0 hour)))))
-                (when-let ((b-scheduled-time (org-get-scheduled-time b-marker)))
-                  (cl-destructuring-bind (_ minute hour _ _ _ _ _ _) (decode-time b-scheduled-time)
-                    (or (not (= 0 minute))
-                        (not (= 0 hour))))))
-               ;; Fall back to other sorts
-               nil
-             ;; Otherwise, sort alphabetically by heading
-             (if (string>
-                  (org-entry-get a-marker "ITEM")
-                  (org-entry-get b-marker "ITEM"))
-                 1
-               -1)))))
+           (let ((has-clock-time
+                  (lambda (marker)
+                    (cl-some
+                     (lambda (ts)
+                       (when ts
+                         (cl-destructuring-bind (_ minute hour _ _ _ _ _ _)
+                             (decode-time ts)
+                           (or (not (= 0 minute))
+                               (not (= 0 hour))))))
+                     (list (org-get-scheduled-time marker)
+                           (org-get-deadline-time marker))))))
+             (if (or (funcall has-clock-time a-marker)
+                     (funcall has-clock-time b-marker))
+                 ;; Fall back to other sorts
+                 nil
+               ;; Otherwise, sort alphabetically by heading
+               (if (string>
+                    (org-entry-get a-marker "ITEM")
+                    (org-entry-get b-marker "ITEM"))
+                   1
+                 -1))))))
       (org-agenda-sorting-strategy '((agenda . (user-defined-up time-up priority-down category-keep))))
       (org-super-agenda-groups
        '((:discard
@@ -6858,6 +7028,9 @@ WEEK-TAG must match YYYYwWW format if provided."
                             (cashpw/org-agenda--maybe-dim-headline it)))
          (:discard
           (:and (:file-path ,(cashpw/path-calendar)
+                 :scheduled past)))
+         (:discard
+          (:and (:file-path ,cashpw/path--personal-calendar-ics
                  :scheduled past)))
          (:name "In Progress"
           :todo "INPROGRESS")
@@ -7483,6 +7656,8 @@ Category | Scheduled | Effort
            :scheduled today
            :deadline today
            :file-path ,(cashpw/path-calendar)))
+         (:discard
+          (:file-path ,cashpw/path--personal-calendar-ics))
          (:auto-map
           (lambda (item)
             (-when-let* ((marker
@@ -10184,12 +10359,17 @@ Reference:https://stackoverflow.com/q/23622296"
 
 (defun cashpw/org-today--format-heading ()
   "Return string identifier for heading at point."
-  (let* ((scheduled (org-element-property :scheduled (org-element-at-point)))
+  (let* ((el (org-element-at-point))
+         (scheduled (org-element-property :scheduled el))
+         (deadline (org-element-property :deadline el))
+         (ts (if (and scheduled (org-element-property :hour-start scheduled))
+                 scheduled
+               deadline))
          (time-string
-          (let ((hour-start (org-element-property :hour-start scheduled))
-                (minute-start (org-element-property :minute-start scheduled))
-                (hour-end (org-element-property :hour-end scheduled))
-                (minute-end (org-element-property :minute-end scheduled)))
+          (let ((hour-start (org-element-property :hour-start ts))
+                (minute-start (org-element-property :minute-start ts))
+                (hour-end (org-element-property :hour-end ts))
+                (minute-end (org-element-property :minute-end ts)))
             (cond
              ((and hour-start minute-start hour-end minute-end)
               (format "%02d:%02d-%02d:%02d "

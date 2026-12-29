@@ -203,6 +203,18 @@
   :recipe (:host github
            :repo "cashpw/org-tufte-mode"))
 
+(package! org-relay
+  :recipe (:host github
+           :repo "cashpw/org-relay"))
+
+(package! org-relay-vikunja
+  :recipe (:host github
+           :repo "cashpw/org-relay-vikunja"))
+
+(package! org-relay-ics
+  :recipe (:host github
+           :repo "cashpw/org-relay-ics"))
+
 (package! zotra)
 
 (package! org-roam-contacts

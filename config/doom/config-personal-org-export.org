@@ -62,7 +62,9 @@
         (when (re-search-forward "^\\* Bibliography$" nil t)
           (org-cut-subtree)))))))
 
-(defcustom cashpw/org-roam--file-path-exceptions-to-add-flashcards '()
+(defcustom cashpw/org-roam--file-path-exceptions-to-add-flashcards
+  (list (expand-file-name cashpw/path--personal-calendar-ics)
+        (expand-file-name cashpw/path--personal-vikunja))
   "File paths which won't hold flashcards.")
 
 (defun cashpw/org--insert-heading-if-missing
@@ -102,8 +104,10 @@ Optional:
 
 (defun cashpw/org-roam--current-file-path-no-flashcard-p ()
   "Return non-nil if the current buffer's file is excluded from auto-adding flashcards."
-  (member
-   (buffer-file-name) cashpw/org-roam--file-path-exceptions-to-add-flashcards))
+  (when-let* ((path (buffer-file-name)))
+    (member (expand-file-name path)
+            (mapcar #'expand-file-name
+                    cashpw/org-roam--file-path-exceptions-to-add-flashcards))))
 
 (defcustom cashpw/org-roam--skip-add-flashcard-fns
   '((lambda () (not (org-roam-file-p)))
