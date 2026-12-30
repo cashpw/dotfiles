@@ -3201,8 +3201,7 @@ TODO")))))
 (use-package! repeat-todo
   :after org
   :config
-  ;; Enable the mode without calling `repeat-todo-mode-enable' because I have extra todo done state management customizations.
-  (setq repeat-todo-mode t))
+  (repeat-todo-mode 1))
 
 (use-package! org-noter
   :after org
@@ -5972,11 +5971,10 @@ Reference: https://github.com/weirdNox/org-noter/issues/88#issuecomment-70034614
   :tag "Org-mode on done.")
 
 (defun run-on-todo-state-change--DONE ()
-  "Clock out, complete linked Asana task, and reschedule repeater for DONE."
+  "Clock out and complete linked Asana task for DONE."
   (org-clock-out-if-current)
   (when-let* ((asana-id (org-entry-get nil "ASANA_ID")))
-    (asana-task-complete (string-trim-left asana-id ".+-")))
-  (repeat-todo--reschedule (point)))
+    (asana-task-complete (string-trim-left asana-id ".+-"))))
 
 (defcustom cashpw/org-mode-on-done--property-name "CASHPW_ON_DONE"
   "Property name to indicate how to handle DONE event."

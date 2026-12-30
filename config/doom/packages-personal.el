@@ -176,7 +176,8 @@
 
 (package! repeat-todo
   :recipe (:host github
-           :repo "cashpw/repeat-todo"))
+           :repo "cashpw/repeat-todo")
+  :pin "59238c122327779f1154f29389f8dc8e5024c15d")
 
 (package! org-noter
   :recipe (:host github

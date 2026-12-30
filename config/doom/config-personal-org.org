@@ -234,7 +234,7 @@ Point B (the target) is an Emacs org-mode buffer where the inline link will be i
 ** =repeat-todo=
 
 #+begin_quote
-Set special repeaters for =org-mode= TODOs
+Day-of-week repeaters for Org mode =SCHEDULED= TODOs
 
 /[[github:cashpw/repeat-todo][cashpw/repeat-todo]]/
 #+end_quote
@@ -244,7 +244,8 @@ Set special repeaters for =org-mode= TODOs
 #+begin_src emacs-lisp :tangle packages-personal.el
 (package! repeat-todo
   :recipe (:host github
-           :repo "cashpw/repeat-todo"))
+           :repo "cashpw/repeat-todo")
+  :pin "59238c122327779f1154f29389f8dc8e5024c15d")
 #+end_src
 
 *** Config
@@ -253,8 +254,7 @@ Set special repeaters for =org-mode= TODOs
 (use-package! repeat-todo
   :after org
   :config
-  ;; Enable the mode without calling `repeat-todo-mode-enable' because I have extra todo done state management customizations.
-  (setq repeat-todo-mode t))
+  (repeat-todo-mode 1))
 #+end_src
 
 ** =org-noter=
