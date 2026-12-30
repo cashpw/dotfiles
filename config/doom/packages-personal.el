@@ -216,6 +216,10 @@
   :recipe (:host github
            :repo "cashpw/org-relay-ics"))
 
+(package! org-relay-gcal
+  :recipe (:host github
+           :repo "cashpw/org-relay-gcal"))
+
 (package! zotra)
 
 (package! org-rolodex

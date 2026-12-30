@@ -782,9 +782,10 @@ Tufte-style reading and writing layout for Org mode in Emacs.
 
 #+begin_quote
 Generic two-way middleware between Org-mode headings and external task or
-calendar services, paired with the Vikunja v2 and read-only ICS backend plugins.
+calendar services, paired with the Vikunja v2, read-only ICS, and Google
+Calendar v3 backend plugins.
 
-/[[github:cashpw/org-relay][cashpw/org-relay]]/, /[[github:cashpw/org-relay-vikunja][cashpw/org-relay-vikunja]]/, /[[github:cashpw/org-relay-ics][cashpw/org-relay-ics]]/
+/[[github:cashpw/org-relay][cashpw/org-relay]]/, /[[github:cashpw/org-relay-vikunja][cashpw/org-relay-vikunja]]/, /[[github:cashpw/org-relay-ics][cashpw/org-relay-ics]]/, /[[github:cashpw/org-relay-gcal][cashpw/org-relay-gcal]]/
 #+end_quote
 
 *** Package
@@ -801,6 +802,10 @@ calendar services, paired with the Vikunja v2 and read-only ICS backend plugins.
 (package! org-relay-ics
   :recipe (:host github
            :repo "cashpw/org-relay-ics"))
+
+(package! org-relay-gcal
+  :recipe (:host github
+           :repo "cashpw/org-relay-gcal"))
 #+end_src
 
 *** Config
