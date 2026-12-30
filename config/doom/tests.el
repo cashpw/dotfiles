@@ -2004,6 +2004,33 @@ Defines the struct lazily at runtime so `tests.el' loads cleanly under
           (cashpw/org-gcal-fetch)
           (should (equal calls '(1 -1))))))))
 
+(ert-deftest cashpw/org-todo-meta-wired-test ()
+  "Verify `read-multi' retirement, `SPC m M' binding, and `cashpw-org-todo-meta' wiring."
+  (require 'org)
+  (should-not (featurep 'read-multi))
+  (should (fboundp 'cashpw-org-todo-meta))
+  (should (commandp #'cashpw-org-todo-meta))
+  (with-temp-buffer
+    (org-mode)
+    (should (eq (lookup-key (evil-get-auxiliary-keymap org-mode-map 'normal)
+                            (kbd (concat doom-localleader-key " M")))
+                #'cashpw-org-todo-meta)))
+  (require 'cashpw-org-todo-meta)
+  (let ((org-priority-highest 0)
+        (org-priority-default 2)
+        (org-priority-lowest 4))
+    (with-temp-buffer
+      (org-mode)
+      (insert "* TODO Smoke test item\n")
+      (goto-char (point-min))
+      (let ((state (cashpw-org-todo-meta--read-heading)))
+        (unwind-protect
+            (progn
+              (should (eql (cashpw-org-todo-meta--state-priority state) 2))
+              (should (member "Personal>Hobby>Emacs"
+                              (cashpw-org-todo-meta--state-categories state))))
+          (cashpw-org-todo-meta--free-marker state))))))
+
 (ert-deftest cashpw/ox-pandoc-guarded-when-pandoc-absent-test ()
   "Verify `ox-pandoc' stays unloaded when `pandoc' is absent."
   (unless (executable-find "pandoc")

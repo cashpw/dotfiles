@@ -52,10 +52,6 @@
   :recipe (:host github
            :repo "cashpw/isbn.el"))
 
-(package! read-multi
-  :recipe (:host github
-           :repo "cashpw/read-multi"))
-
 (package! titlecase)
 
 (package! whisper

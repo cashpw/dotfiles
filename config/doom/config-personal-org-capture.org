@@ -11,97 +11,12 @@
 :ID:       79489d89-5e68-403c-b4cd-a9b8a8598714
 :END:
 
+The TODO metadata transient checklist (=cashpw-org-todo-meta=, bound to =SPC m M= in Org buffers and opened automatically after =Todo -> Todo= capture) lives in =lisp/cashpw-org-todo-meta.el= (covered by =lisp/cashpw-org-todo-meta-test.el=).
+
 #+begin_src emacs-lisp :tangle config-personal.el :results none
-(defun cashpw/org--populate-missing-todo-props ()
-  "Prompot user for missing todo properties and apply them.."
-  (cl-destructuring-bind
-      (priority effort category scheduled deadline)
-      (let ((categories (mapcar #'list (org-property-values "CATEGORY"))))
-        (read-multi
-         `((:prompt
-            "Priority"
-            :default
-            ,(if-let* ((priority (org-extras-get-priority (point))))
-                 (org-priority-to-value priority)
-               org-priority-default)
-            :read-fn
-            (lambda (_ default)
-              (let ((input
-                     (string-trim
-                      (read-string (format "Priority %s-%s: "
-                                           (number-to-string org-priority-highest)
-                                           (number-to-string org-priority-lowest))
-                                   (when default
-                                     (number-to-string default))))))
-                (if (string-empty-p input)
-                    (or default org-priority-default)
-                  (string-to-number input))))
-            :stringify-fn (lambda (response) (number-to-string response)))
-           (:prompt
-            "Effort"
-            :default ,(org-extras-get-property (point) "Effort")
-            :read-fn (lambda (_ default) (read-string "Effort: " default)))
-           (:prompt
-            "Category"
-            :default
-            ,(let ((category (org-get-category)))
-               (cond
-                ((or (string-equal "???" category)
-                     (string-equal "Uncategorized" category))
-                 nil)
-                ((string-equal (file-name-base) category)
-                 nil)
-                (t
-                 category)))
-            :read-fn
-            (lambda (_ default)
-              (completing-read "Category: " categories
-                               nil
-                               'require-match
-                               default)))
-           (:prompt
-            "Schedule"
-            :default ,(org-get-scheduled-time (point))
-            :read-fn
-            (lambda (_ default)
-              (with-temp-buffer
-                (org-mode)
-                (org-insert-heading)
-                (condition-case nil
-                    (quiet!
-                      (when default
-                        (org-schedule nil default))
-                      (org-schedule nil))
-                  (quit
-                   nil))
-                (org-get-scheduled-time (point))))
-            :stringify-fn (lambda (response) (format-time-string "%F %T%Z" response)))
-           (:prompt
-            "Deadline"
-            :default ,(org-get-deadline-time (point))
-            :read-fn
-            (lambda (_ default)
-              (with-temp-buffer
-                (org-mode)
-                (org-insert-heading)
-                (condition-case nil
-                    (quiet!
-                      (when default
-                        (org-deadline nil default))
-                      (org-deadline nil))
-                  (quit
-                   nil))
-                (org-get-deadline-time (point))))
-            :stringify-fn (lambda (response) (format-time-string "%F %T%Z" response))))))
-    (org-priority priority)
-    (org-set-effort nil effort)
-    (org-set-property "CATEGORY" category)
-    (if scheduled
-        (org-schedule nil scheduled)
-      (org-schedule '(4)))
-    (if deadline
-        (org-deadline nil deadline)
-      (org-deadline '(4)))))
+(use-package! cashpw-org-todo-meta
+  :load-path (lambda () (expand-file-name "lisp" doom-user-dir))
+  :commands (cashpw-org-todo-meta))
 
 (defun cashpw/org--prompt-for-priority-when-missing ()
   "Prompt for Effort if it's missing."
@@ -157,12 +72,10 @@
          :keys "t"
          :after-finalize
          (lambda ()
-           (when (not org-note-abort)
-             (save-excursion
-               (with-current-buffer (marker-buffer
-                                     org-capture-last-stored-marker)
-                 (goto-char org-capture-last-stored-marker)
-                 (cashpw/org--populate-missing-todo-props)))))
+           (when (and (not org-note-abort)
+                      (not (bound-and-true-p org-capture-is-refiling))
+                      (marker-buffer org-capture-last-stored-marker))
+             (cashpw-org-todo-meta org-capture-last-stored-marker)))
          :template ("* TODO %?" ":PROPERTIES:" ":Created: %U" ":END:"))
         ("Roam"
          :keys "r"
@@ -603,4 +516,35 @@ https://github.com/alphapapa/org-protocol-capture-html
 #+begin_src emacs-lisp :tangle config-personal.el :results none
 (use-package! org-protocol-capture-html
   :after org-protocol)
+#+end_src
+
+* Tests
+
+#+begin_src emacs-lisp :tangle tests.el :results none
+(ert-deftest cashpw/org-todo-meta-wired-test ()
+  "Verify `read-multi' retirement, `SPC m M' binding, and `cashpw-org-todo-meta' wiring."
+  (require 'org)
+  (should-not (featurep 'read-multi))
+  (should (fboundp 'cashpw-org-todo-meta))
+  (should (commandp #'cashpw-org-todo-meta))
+  (with-temp-buffer
+    (org-mode)
+    (should (eq (lookup-key (evil-get-auxiliary-keymap org-mode-map 'normal)
+                            (kbd (concat doom-localleader-key " M")))
+                #'cashpw-org-todo-meta)))
+  (require 'cashpw-org-todo-meta)
+  (let ((org-priority-highest 0)
+        (org-priority-default 2)
+        (org-priority-lowest 4))
+    (with-temp-buffer
+      (org-mode)
+      (insert "* TODO Smoke test item\n")
+      (goto-char (point-min))
+      (let ((state (cashpw-org-todo-meta--read-heading)))
+        (unwind-protect
+            (progn
+              (should (eql (cashpw-org-todo-meta--state-priority state) 2))
+              (should (member "Personal>Hobby>Emacs"
+                              (cashpw-org-todo-meta--state-categories state))))
+          (cashpw-org-todo-meta--free-marker state))))))
 #+end_src

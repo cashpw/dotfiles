@@ -27,7 +27,7 @@ TERM=dumb ~/.config/emacs/bin/doom -! --pager cat doctor
 ## Testing Lisp libraries (`lisp/*-test.el`) and tangled config (`tests.el`)
 
 ```bash
-B="$(ls -d ~/.config/emacs/.local/straight/build-*/ | tail -n 1)" && emacs --batch -Q -L ~/proj/dotfiles/config/doom/lisp -L "${B}org" -L "${B}org-fc" -L "${B}persist" -L "${B}hydra" -L "${B}ox-hugo" -L "${B}tomelr" -L "${B}dash" -L "${B}s" -L "${B}f" -L "${B}compat" -L "${B}citeproc" -L "${B}parsebib" -L "${B}queue" -L "${B}string-inflection" -L "${B}request" -L "${B}jsonrpc" -L "${B}eglot" -L "${B}refactor" -L "${B}flymake" -L "${B}visual-fill-column" -l cashpw-agent-notes-test -l cashpw-blog-test -l cashpw-browser-test -l cashpw-display-guards-test -l cashpw-fc-test -l cashpw-fc-ui-test -l cashpw-hang-debug-test -l cashpw-projectile-titles-test -l cashpw-prose-test -l cashpw-time-test -l cashpw-weather-test -f ert-run-tests-batch-and-exit
+B="$(ls -d ~/.config/emacs/.local/straight/build-*/ | tail -n 1)" && emacs --batch -Q -L ~/proj/dotfiles/config/doom/lisp -L "${B}org" -L "${B}org-fc" -L "${B}persist" -L "${B}hydra" -L "${B}ox-hugo" -L "${B}tomelr" -L "${B}dash" -L "${B}s" -L "${B}f" -L "${B}compat" -L "${B}citeproc" -L "${B}parsebib" -L "${B}queue" -L "${B}string-inflection" -L "${B}request" -L "${B}jsonrpc" -L "${B}eglot" -L "${B}refactor" -L "${B}flymake" -L "${B}visual-fill-column" -l cashpw-agent-notes-test -l cashpw-blog-test -l cashpw-browser-test -l cashpw-display-guards-test -l cashpw-fc-test -l cashpw-fc-ui-test -l cashpw-hang-debug-test -l cashpw-org-todo-meta-test -l cashpw-projectile-titles-test -l cashpw-prose-test -l cashpw-time-test -l cashpw-weather-test -f ert-run-tests-batch-and-exit
 ```
 
 To run the tangled `tests.el` suite against an isolated headless daemon:

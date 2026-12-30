@@ -1241,6 +1241,9 @@ See [[*Mail][Mail]].
    "t"
    #'cashpw/latex-toggle-preview)
 
+  :desc "TODO metadata"
+  :n "M" #'cashpw-org-todo-meta
+
   (:prefix
    ("m")
    (:prefix

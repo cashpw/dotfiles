@@ -464,9 +464,6 @@ For example, if N is 4, return \"four\"."
            (isbn-13s (isbn-13-get-all-in-buffer)))
       (completing-read "ISBN: " (append isbn-10s isbn-13s) nil t))))
 
-(use-package! read-multi
-  :after org)
-
 (use-package! titlecase)
 
 (use-package!
@@ -8794,96 +8791,9 @@ Optionally set the TODO's PRIORITY, EFFORT, CATEGORY, START-TIME, and END-TIME. 
                               start-time
                               end-time))))
 
-(defun cashpw/org--populate-missing-todo-props ()
-  "Prompot user for missing todo properties and apply them.."
-  (cl-destructuring-bind
-      (priority effort category scheduled deadline)
-      (let ((categories (mapcar #'list (org-property-values "CATEGORY"))))
-        (read-multi
-         `((:prompt
-            "Priority"
-            :default
-            ,(if-let* ((priority (org-extras-get-priority (point))))
-                 (org-priority-to-value priority)
-               org-priority-default)
-            :read-fn
-            (lambda (_ default)
-              (let ((input
-                     (string-trim
-                      (read-string (format "Priority %s-%s: "
-                                           (number-to-string org-priority-highest)
-                                           (number-to-string org-priority-lowest))
-                                   (when default
-                                     (number-to-string default))))))
-                (if (string-empty-p input)
-                    (or default org-priority-default)
-                  (string-to-number input))))
-            :stringify-fn (lambda (response) (number-to-string response)))
-           (:prompt
-            "Effort"
-            :default ,(org-extras-get-property (point) "Effort")
-            :read-fn (lambda (_ default) (read-string "Effort: " default)))
-           (:prompt
-            "Category"
-            :default
-            ,(let ((category (org-get-category)))
-               (cond
-                ((or (string-equal "???" category)
-                     (string-equal "Uncategorized" category))
-                 nil)
-                ((string-equal (file-name-base) category)
-                 nil)
-                (t
-                 category)))
-            :read-fn
-            (lambda (_ default)
-              (completing-read "Category: " categories
-                               nil
-                               'require-match
-                               default)))
-           (:prompt
-            "Schedule"
-            :default ,(org-get-scheduled-time (point))
-            :read-fn
-            (lambda (_ default)
-              (with-temp-buffer
-                (org-mode)
-                (org-insert-heading)
-                (condition-case nil
-                    (quiet!
-                      (when default
-                        (org-schedule nil default))
-                      (org-schedule nil))
-                  (quit
-                   nil))
-                (org-get-scheduled-time (point))))
-            :stringify-fn (lambda (response) (format-time-string "%F %T%Z" response)))
-           (:prompt
-            "Deadline"
-            :default ,(org-get-deadline-time (point))
-            :read-fn
-            (lambda (_ default)
-              (with-temp-buffer
-                (org-mode)
-                (org-insert-heading)
-                (condition-case nil
-                    (quiet!
-                      (when default
-                        (org-deadline nil default))
-                      (org-deadline nil))
-                  (quit
-                   nil))
-                (org-get-deadline-time (point))))
-            :stringify-fn (lambda (response) (format-time-string "%F %T%Z" response))))))
-    (org-priority priority)
-    (org-set-effort nil effort)
-    (org-set-property "CATEGORY" category)
-    (if scheduled
-        (org-schedule nil scheduled)
-      (org-schedule '(4)))
-    (if deadline
-        (org-deadline nil deadline)
-      (org-deadline '(4)))))
+(use-package! cashpw-org-todo-meta
+  :load-path (lambda () (expand-file-name "lisp" doom-user-dir))
+  :commands (cashpw-org-todo-meta))
 
 (defun cashpw/org--prompt-for-priority-when-missing ()
   "Prompt for Effort if it's missing."
@@ -8939,12 +8849,10 @@ Optionally set the TODO's PRIORITY, EFFORT, CATEGORY, START-TIME, and END-TIME. 
          :keys "t"
          :after-finalize
          (lambda ()
-           (when (not org-note-abort)
-             (save-excursion
-               (with-current-buffer (marker-buffer
-                                     org-capture-last-stored-marker)
-                 (goto-char org-capture-last-stored-marker)
-                 (cashpw/org--populate-missing-todo-props)))))
+           (when (and (not org-note-abort)
+                      (not (bound-and-true-p org-capture-is-refiling))
+                      (marker-buffer org-capture-last-stored-marker))
+             (cashpw-org-todo-meta org-capture-last-stored-marker)))
          :template ("* TODO %?" ":PROPERTIES:" ":Created: %U" ":END:"))
         ("Roam"
          :keys "r"
@@ -9972,6 +9880,9 @@ to a bare link (e.g., [[path]])."
    :n
    "t"
    #'cashpw/latex-toggle-preview)
+
+  :desc "TODO metadata"
+  :n "M" #'cashpw-org-todo-meta
 
   (:prefix
    ("m")

@@ -914,25 +914,6 @@ Utilities for fetching and formatting ISBN numbers via Google Books.
       (completing-read "ISBN: " (append isbn-10s isbn-13s) nil t))))
 #+end_src
 
-*** =read-multi=
-
-Provides multi-selection capabilities for completing-read interfaces.
-
-**** Package
-
-#+begin_src emacs-lisp :tangle packages-personal.el
-(package! read-multi
-  :recipe (:host github
-           :repo "cashpw/read-multi"))
-#+end_src
-
-**** Config
-
-#+begin_src emacs-lisp :tangle config-personal.el :results none
-(use-package! read-multi
-  :after org)
-#+end_src
-
 *** =titlecase=
 
 Convert English text to Title Case.

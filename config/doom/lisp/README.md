@@ -14,6 +14,7 @@ configuration.
 | [cashpw-fc.el](cashpw-fc.el) + [cashpw-fc-index.py](cashpw-fc-index.py) | [cashpw-fc-test.el](cashpw-fc-test.el) | Incremental Python 3.10+ `org-fc` indexer, pure-Elisp TSV stats/history readers, FSRS-6 comeback filter pipeline, step-aware intra-day queue with learn-ahead, leech classification, and review hygiene guards. |
 | [cashpw-fc-ui.el](cashpw-fc-ui.el) | [cashpw-fc-ui-test.el](cashpw-fc-ui-test.el) | Emacs-native centered Zen `org-fc` review UI (`cashpw-fc-ui-mode` + `cashpw-fc-ui-review-mode`) with `visual-fill-column-mode`, blended header and mode lines, quiet single-shot recall expiry timer, semantic faces, and `*** Back` hairline dividers. |
 | [cashpw-hang-debug.el](cashpw-hang-debug.el) | [cashpw-hang-debug-test.el](cashpw-hang-debug-test.el) | Sentinel-gated `:around` `debug` advice (`SIGUSR2`) writing atomic `0600` hook-free `mapbacktrace` diagnostics for manual `emacs-hang-dump --lisp` and `--recover` without disrupting interactive debugging. |
+| [cashpw-org-todo-meta.el](cashpw-org-todo-meta.el) | [cashpw-org-todo-meta-test.el](cashpw-org-todo-meta-test.el) | Built-in `transient` TODO metadata checklist (`SPC m M` and post-capture) for editing Priority, Effort, Category, Schedule, and Deadline with dirty-only apply and `C-g`/suspend-safe marker cleanup. |
 | [cashpw-projectile-titles.el](cashpw-projectile-titles.el) | [cashpw-projectile-titles-test.el](cashpw-projectile-titles-test.el) | Generic Projectile project title cache, static overrides, Marginalia `'projectile-project` annotator, and explicit-refresh hook. |
 | [cashpw-prose.el](cashpw-prose.el) | [cashpw-prose-test.el](cashpw-prose-test.el) | Dual-backend prose linting pairing `harper-ls` (Eglot) with async `lint_prose` (Flymake), reversible buffer-local `flyspell-mode` handoff, Evil `z=`/`zg`/`]s`/`[s` keybindings, and untracked `~/.config/harper-ls/dictionary.txt`. |
 | [cashpw-time.el](cashpw-time.el) | [cashpw-time-test.el](cashpw-time-test.el) | Date and time constants, ISO week conversions, weekday scheduling helpers, and temporal predicates. |
@@ -53,7 +54,7 @@ B="$(ls -d ~/.config/emacs/.local/straight/build-*/ | tail -n 1)" && emacs --bat
   -l cashpw-agent-notes-test -l cashpw-blog-test -l cashpw-browser-test \
   -l cashpw-display-guards-test \
   -l cashpw-fc-test -l cashpw-fc-ui-test -l cashpw-hang-debug-test \
-  -l cashpw-projectile-titles-test \
+  -l cashpw-org-todo-meta-test -l cashpw-projectile-titles-test \
   -l cashpw-prose-test -l cashpw-time-test -l cashpw-weather-test \
   -f ert-run-tests-batch-and-exit
 ```
