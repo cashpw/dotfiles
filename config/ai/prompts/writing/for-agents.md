@@ -28,27 +28,32 @@ specs (`ai-spec.org`), and subagent or handoff briefs.
 -   Link spokes via Markdown links or bare `@path` pointers (zero resting
     tokens) instead of `@[label](path)` includes:
     -   `@[label](path)` inlines raw text into the 24 KB cap.
-    -   Single-hop wrappers work in `rules/*.md`, whereas nested chains,
-        includes inside `SKILL.md`, and relative or repo-root includes inside
-        global hubs (`GEMINI.md`) fail to expand or resolve against the wrong
-        directory.
+    -   Single-hop wrappers work only in `always_on` `rules/*.md`, whereas
+        `model_decision` rules, nested chains, includes inside `SKILL.md`, and
+        relative or repo-root includes inside global hubs (`GEMINI.md`) fail to
+        expand or resolve against the wrong directory.
 
 ## Pin contracts and floors, leave discovery open
 
 -   Pin observable outcomes, public contracts (schemas, flags, defaults, status
     codes, config keys, compatibility windows), and external obligations
     (visibility, codegen, catalog updates, tracked renames).
+-   Pin behaviors that must not change and call out any intentional change to
+    existing behavior or tests so workers do not drift silently.
 -   Pin untouched boundaries and sibling-task checks in multi-task trees.
 -   Pin non-obvious verification floors (*"at minimum run `<floor>`, plus all
     affected targets"* for goldens, auditors, validators, diff tests, or
     canaries).
+-   Give critics clean inputs: pass the spec, diff, verification results, and
+    settled human decisions or waivers, leaving out the author's scratch notes.
 -   Leave `HEAD` caller discovery and bounded affected-target discovery open,
     including repository-wide build-file search on shared headers or public
     APIs.
 -   Omit private helpers, local variables, and routine lint or test steps so
     agents adapt to `HEAD` drift.
--   Escalate via `[NEEDS HUMAN INPUT]` or an issue comment only when contracts,
-    sibling scopes, or feasibility break.
+-   Escalate via `[NEEDS HUMAN INPUT]` or an issue comment when contracts,
+    sibling scopes, or feasibility break, or when code or tests show new facts
+    that conflict with an approved plan.
 
 ## Citations and channel fences
 

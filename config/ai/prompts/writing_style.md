@@ -58,7 +58,9 @@
     -   Use connected prose for causal reasoning.
     -   Use numbered lists for ordered steps.
     -   Use plain unbolded bullets for parallel items (one idea per bullet,
-        ordered by impact).
+        ordered by impact):
+        -   Prefer direct sentences or short subheadings over
+            `"- Label: details"` bullets (bold or unbolded).
     -   Use compact 1-2 line tables (no `<br>`) for 3+ items compared across
         shared criteria.
 -   Word hyperlinks, parentheticals, and footnotes so sentences stay grammatical

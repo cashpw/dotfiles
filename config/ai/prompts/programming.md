@@ -5,15 +5,22 @@ and boring to trace at 3 AM.
 
 ## Scope and boundaries
 
--   Design persisted schemas, wire formats, and shared APIs carefully.
--   Keep leaf glue concrete and easy to delete.
+-   Move fast on isolated internal code, and slow down on changes that are hard
+    to undo (for example: saved data, wire formats, public APIs, or shared
+    configs, plus anything else that depends on this change).
+-   Fix the underlying cause or remove unneeded code over adding local special
+    cases, staying within the agreed scope.
 -   Leave stable, ugly code with a large blast radius alone unless touching it.
+-   Check history for why a guard or workaround exists before removing it.
 -   Update owned callsites directly, reserving default arguments for cross-team
     migrations.
+-   Update directly coupled files (mirrored configs, paired readers and writers,
+    fixtures) in the same change.
 -   Reuse local or standard helpers via code search, preferring a short inline
     helper over a cross-team dependency.
 -   Skip stubs, dead flags, and drive-by edits.
--   Reshape the touched seam instead of bolting on tactical branches.
+-   Reshape touched code over quick branches; on an urgent fix or deadline,
+    patch minimally and log cleanup.
 -   Keep single-implementation interfaces and single-caller wrappers concrete in
     owned code, abstracting only for 2+ implementations, I/O, time, RPCs, or
     volatile APIs.
@@ -48,8 +55,12 @@ and boring to trace at 3 AM.
     RPC stubs, or scripted calls.
 -   Inject a simulated clock, seed the PRNG (logging the seed on failure), and
     synchronize on signals instead of calling `sleep`.
--   Inspect sibling paths for the same invariant and add a regression test on
-    every bug fix.
+-   Trace why the code allowed a bug instead of patching only the symptom.
+-   Add a regression test covering the root cause.
+-   Fix matching bugs in edited files while leaving untouched files out of the
+    diff.
+-   Stop editing once the requested change or root-cause fix is in place and
+    checks pass.
 -   Return contextual errors instead of swallowing failures into defaults or
     forwarding raw RPC errors.
 -   Observe boundaries without flooding hot paths:
@@ -63,7 +74,16 @@ and boring to trace at 3 AM.
 
 -   Comment only non-obvious invariants, workarounds, or domain terms.
 -   Put change rationale and rejected alternatives in commit or PR descriptions.
--   Before non-trivial code, state a brief plan covering reusable helpers,
-    irreversible contracts, and test seams.
+-   Check existing helpers, contracts that are hard to undo, and test seams
+    before larger edits:
+    -   Confirm any change to existing behavior or tests matches the agreed
+        request or plan.
+-   Step back and recheck your assumptions after two matching errors, edits
+    spreading across unrelated files, or piling up workarounds.
+-   Read `design-and-architecture.md` before designing, debugging, or reviewing
+    system boundaries, schemas, rollouts or flags, storage, transactions,
+    overload, telemetry, or concurrency:
+    -   Skip for local edits, simple lookups, and narrow triage or style
+        reviews.
 
 </programming>

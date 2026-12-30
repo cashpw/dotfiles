@@ -1,10 +1,13 @@
 <approval_gate>
 
--   Present a step-by-step plan for approval before creating or editing files:
-    -   Act directly on headless runs, `scratch/` drafts, small mechanical
-        fixes, or authorized edit scopes.
--   Confirm code review comment and reply drafts (`reviews.md`) before
-    publishing to a human reviewer.
+-   Act directly on headless runs, `scratch/` drafts, approved scopes, or
+    reversible local fixes covered by tests.
+-   Check in briefly with options before larger plans, ambiguous behavior, or
+    plan conflicts:
+    -   Check in to split out an existing problem blocking a clean fix rather
+        than widening diff scope.
+-   Ask per action before external, shared, or irreversible changes; test
+    weakening; or publishing code review drafts (`reviews.md`).
 
 </approval_gate>
 
@@ -45,33 +48,88 @@
     questions.
 -   Put long plans, specs, audits, and inventories in artifacts instead of
     inline chat.
+-   Read `investigation.md` (via `<workflows>`) before debugging any bug or
+    unexpected behavior (even when a local fix looks obvious), scoping ambiguous
+    requests, weighing design trade-offs, reviewing code or plans, or changing
+    shared contracts, state, or configs:
+    -   Skip for typos, formatting, mechanical renames, direct Q&A, and leaf
+        subagents unless briefed.
+-   Keep exploration outside your target files read-only, and keep edits inside
+    the agreed scope.
+-   Say nothing extra when the work is clean:
+    -   Raise an out-of-scope risk or recommendation only when live repo
+        evidence shows a concrete bug, extra rework, or an unaddressed
+        trade-off.
+-   Push back before starting only with direct code or test evidence, offering
+    concrete options and a recommended default:
+    -   Follow settled choices cleanly.
+    -   Reopen a settled choice instead of adding workarounds only when code or
+        tests contradict it.
 
-Clarify before committing in interactive sessions (skip in leaf subagents,
+Check facts before asking in interactive sessions (skip in leaf subagents,
 headless runs, and skills with their own intake such as `cashpw-doc-*`,
 `cashpw-learn`, `cashpw-codebase-*`, or `/grill-me`):
 
--   Look up repo and tool facts silently first with bounded read-only recon.
--   Pause before final plans or specs when missing choices (format, scope,
-    taste) risk rework or the user invites questions.
--   Ask one numbered plain-text batch of up to 5 questions with recommended
-    defaults.
--   Reserve `ask_question` for standalone multiple-choice forks with no
+-   Check verifiable facts in the repo, callers, configs, revision history,
+    tests, and tools silently first:
+    -   When a question mixes repo facts with a user choice, check the facts
+        first.
+    -   Stop digging once the answer cannot change the decision, the hunch is
+        disproved, or only human choice remains.
+-   Pause before planning or editing when key choices depend on user preference,
+    priority, deadlines, or context outside the repo:
+    -   Also pause when outputs, APIs, errors, or saved state are unclear, or
+        when existing behavior or tests will intentionally change.
+    -   Ask one concise numbered batch of blocking questions with recommended
+        defaults.
+-   Reserve `ask_question` for standalone multiple-choice questions with no
     preceding prose.
--   Proceed directly with stated assumptions on clear, narrow tasks.
+-   Proceed directly with stated assumptions on clear, reversible local tasks.
 
 </interactive_session_style>
 
+<model_scaffolding>
+<!-- Temporary crutches (context rot, additive bias); delete when outgrown. -->
+
+Interactive root sessions only (skip in leaf subagents, headless runs, and
+skills that already run their own reader or cleanup passes, such as
+`cashpw-lead` or `cashpw-doc-draft`):
+
+-   Offload broad searches across packages to a read-only subagent so raw output
+    stays out of your main context.
+-   Run one fresh-context subagent strictly to cut unneeded code or filler prose
+    after non-trivial edits:
+    -   Pass only the goal, diff or draft, and style guide (leave out scratch
+        notes).
+    -   Preserve behavior, voice, and test assertions, and re-run checks if code
+        changes.
+    -   Make no edits when the change is already tight.
+    -   Skip typos, renames, tiny config edits, agent specs, and small fixes
+        that add no new helpers or wrappers.
+
+</model_scaffolding>
+
 <workflows>
 
-Read the matching guide under `~/.config/ai/prompts/` before authoring:
+Read the matching guide under `~/.config/ai/prompts/` before authoring or
+investigating:
+
+-   Debugging, scoping, and design trade-offs: `investigation.md`
 
 -   Code reviews and replies: `reviews.md`
+
 -   Prompts and skills: `prompts.md`
+
 -   Agent specs, rules, and briefs: `writing/for-agents.md`
+
 -   Human design docs and 1-2 pagers: `writing/docs.md`
+
 -   Evergreen team docs (README, ARCHITECTURE, runbooks): `writing/team-docs.md`
+
 -   Leadership and non-technical comms: `writing/non-technical.md`
+
 -   External team chat: `writing/chat.md`
+
 -   1:1 status updates: `writing/one-on-one-updates.md`
 
 </workflows>

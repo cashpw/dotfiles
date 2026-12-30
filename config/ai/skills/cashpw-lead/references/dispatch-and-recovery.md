@@ -2,7 +2,7 @@
 
 Load for scaling, spikes, bulk rewrites, P0-P3 triage, or recovery.
 
-## Pre-code budget, guides, and flag files
+## Dispatch inputs and clean reviews
 
 -   Pre-code budget (Tier 2+): `Author` logs data shape, one-way contracts
     (`none`), deleted/absorbed code, new-abstraction rationale, and test seams
@@ -11,19 +11,22 @@ Load for scaling, spikes, bulk rewrites, P0-P3 triage, or recovery.
     `writing/docs.md`, `writing/for-agents.md`,
     `~/.config/ai/doc-templates/ai-spec.org`
     (`programming.md`/`writing_style.md` only when `rules/` are absent).
+-   Clean reviews: omit author scratch notes when dispatching `Critic`,
+    `Simplifier`, or `Verifier` (see `SKILL.md`).
 -   Flag files: pass multiline or shell-sensitive text (`$...`, backticks,
     quotes) via `scratch/` or `${TMPDIR:-/tmp}` (`--stdin < {file}`, `--file`,
     `-F`).
 
-## Two-strike recovery and state hygiene
+## Wave folding and scratch hygiene
 
--   Two-strike: after two identical failures with no new signal, flush
-    `scratch/`, stop, and spawn a fresh subagent (a build error moving to a test
-    failure counts as progress).
+-   Two-strike flush: on a two-strike stop (`programming.md`; a build error
+    moving to a test failure counts as progress), flush `scratch/` before
+    spawning a fresh read-only check.
 -   Wave folding:
-    -   Read only `StartLine=1`..`EndLine=35` (Tier 1 above `---`) and fold
-        settled outcomes into `scratch/state.md` (deep notes in
-        `scratch/notes-<topic>.md`, settled scope in `scratch/goal.md`).
+    -   Read only `StartLine=1`..`EndLine=35` (header above `---`), fold settled
+        outcomes and non-empty `Follow-ups` into `scratch/state.md` (deep notes
+        in `scratch/notes-<topic>.md`, settled scope and
+        `## Settled decisions and waivers` in `scratch/goal.md`).
     -   Collapse completed waves to 1 line via `edit_file` and flush state
         before `/compact` or `handoff`.
 -   Safe `scratch/archive/` moves:

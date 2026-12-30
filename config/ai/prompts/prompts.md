@@ -7,7 +7,10 @@ embody the style it asks for.
 
 -   Write in simple, terse, plain English with a casual tone.
 -   Leave out heavy jargon, academic phrasing, invented shorthand, and all-caps
-    directives.
+    directives:
+    -   Keep precise technical terms where plain paraphrases lose meaning (such
+        as API, schema, rollback, or regression test), while cutting idioms and
+        consultant-speak.
 -   Keep backticks out of ordinary nouns, tools, environments, and status
     numbers inside examples, because cluttered examples teach agents to emit
     backtick soup.
@@ -15,15 +18,23 @@ embody the style it asks for.
     -   Use nested bullets for related sub-rules or caveats.
     -   Packing multiple rules into one bullet causes readers and agents to skim
         and drop trailing requirements.
--   Prefer plain unbolded bullets over walls of bullets with bold labels.
--   Keep top-level prompts and skill bodies lean:
+-   Prefer plain bullets, direct sentences, or short subheadings over walls of
+    `"- Label: details"` bullets (bold or unbolded).
+-   Optimize for clarity and interpretability over shaving bytes, staying
+    cleanly under real platform caps instead of compressing rules into dense
+    shorthand.
+-   Keep top-level prompts and skill bodies focused:
     -   Put triggering conditions ("Use when...", "Don't use for...") in skill
         frontmatter without leaking CLI commands or flags.
+    -   Trigger on observable task shapes rather than subjective qualifiers
+        (such as `"non-obvious"` or `"routine"`) that let agents rationalize
+        skipping a guide.
     -   Keep `SKILL.md` bodies under 24,000 bytes; move bulky examples, deep
         schemas, or reference tables into separate files loaded only when needed
         (such as the skill's own `references/` directory).
-    -   Never use `@[label](path)` includes inside `SKILL.md`, because the
-        loader leaves them as literal text.
+    -   Never use `@[label](path)` includes inside `SKILL.md` or
+        `model_decision` rules, because the loader expands them only in
+        `always_on` rules and leaves them as literal text elsewhere.
 
 ## What and why over how
 
@@ -39,6 +50,9 @@ embody the style it asks for.
         matters.
 -   Label non-exhaustive lists as starting points and direct the agent to look
     beyond them, because agents otherwise anchor on only the listed items:
+    -   Keep example lists visibly sparse (at most two or three contrasting
+        examples), because long catalogs still anchor attention even with a
+        disclaimer.
     -   Mark a list explicitly as a closed boundary when the agent must stay
         strictly inside it.
 -   Pin one-way public contracts, untouched boundaries, and non-obvious
@@ -64,6 +78,15 @@ embody the style it asks for.
     hardcoding literal variable names, change IDs, or test fixtures.
 -   Tell agents to output nothing (or zero findings) when everything is clean,
     rather than inventing low-value nits or filler to look thorough.
+-   Replace roleplay personas ("think like a senior engineer") with concrete
+    checks and stopping rules for each step.
+-   Keep pushback focused on intake, planning, and review instead of always-on
+    pushback rules, which make agents argue against settled decisions.
+-   Isolate temporary model-adapted crutches (such as offloading broad reads or
+    running fresh-context cleanup passes) in top-level session instructions
+    rather than scattering them across leaf prompts:
+    -   Note the model weakness each crutch covers so it is easy to re-test and
+        delete once newer models outgrow it.
 
 ## Positive framing over encoding negatives
 
@@ -82,8 +105,8 @@ embody the style it asks for.
 -   Keep a model-specific negative only when positive framing failed to stop a
     repeated mistake:
     -   Pair the negative with the exact replacement behavior.
-    -   Treat it as temporary scaffolding to revisit and delete when newer
-        models no longer need it.
+    -   Treat it as temporary scaffolding to revisit and delete once paired
+        evals or newer models show it is no longer needed.
 
 ## Examples for taste, bullets for mechanics
 

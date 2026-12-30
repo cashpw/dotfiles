@@ -1,9 +1,9 @@
 # Scratch report format
 
-Subagents (`TypeName: "self"`) write two-tier reports to
+Subagents (`TypeName: "self"`) write two-section reports (header and details) to
 `scratch/w{wave}-{phase}-{slug}.md`.
 
-## Tier 1: header (above `---`)
+## Header (above `---`)
 
 1-line values (never `"see below"`):
 
@@ -13,13 +13,16 @@ Subagents (`TypeName: "self"`) write two-tier reports to
 -   `Key Conclusions`
 -   `Verification Split`: `Deep / Shallow / Unverified` counts
 -   `Traps & Surprises`
+-   `Follow-ups`: `"None"` or 1-line summary pointer
 -   `Unexplored Threads & Blockers`
 
-## Tier 2: details (below `---`)
+## Details (below `---`)
 
 -   Findings, trade-offs, diff rationale, residual risks, open questions.
 -   `## Verification Evidence`: Deep (Executed: commands, exit codes, counts),
     Shallow (Inspected: diff/rubric, zero weakened assertions), Unverified.
+-   `## Follow-ups`: `"None"` if empty, else observed untracked issues with file
+    evidence and suggested scope (`GEMINI.md`).
 -   `## Unexplored Threads` (`"None"` if empty).
 -   `## Surprises, Friction, and Negative Results` (failed commands + fixes,
     couplings, or `"None"`), plus optional

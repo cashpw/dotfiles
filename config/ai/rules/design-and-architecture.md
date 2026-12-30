@@ -1,9 +1,10 @@
 ---
 trigger: model_decision
 description: >-
-  Use when designing systems, drafting design or alternatives docs, refactoring
-  module boundaries, evolving APIs or schemas, or shaping transactions, retries,
-  overload, telemetry, or concurrent code. Skip for read-only lookups.
+  Use when designing, debugging, or reviewing systems, design or alternatives
+  docs, module boundaries, APIs or schemas, rollouts or flags, storage,
+  transactions, retries, overload, telemetry, or concurrent code. Skip for local
+  edits, simple lookups, and narrow triage or style reviews.
 ---
 
 <design_and_architecture>
@@ -49,6 +50,10 @@ description: >-
 -   Leave missing event timestamps `NULL` instead of `time.Now()`.
 -   Gate unrelated migrations with separate booleans over one `protocol_version`
     enum.
+-   Verify mixed-version rollouts and partial rollbacks whenever changing wire
+    schemas, saved state, or flags.
+-   Pair every new rollout flag, dual write, or compatibility shim with a clear
+    removal trigger and cleanup plan.
 
 ## Transactions, leases, and sweeps
 
@@ -78,6 +83,8 @@ description: >-
     admission, and bulkhead slow dependencies.
 -   Use canonical status codes with structured payloads, and propagate trace
     context.
+-   Check existing dashboards, alerts, and service metrics before changing error
+    behavior, status codes, or metric labels.
 -   Export one cumulative counter with a bounded enum `status` label (low
     cardinality, zero IDs or PII).
 -   Keep locking minimal and predictable:
