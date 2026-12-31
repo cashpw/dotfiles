@@ -272,7 +272,8 @@
 
 (package! summarize-agenda-time
   :recipe (:host github
-           :repo "cashpw/summarize-agenda-time"))
+           :repo "cashpw/summarize-agenda-time")
+  :pin "ac7b3794a5620c2883b8f58da8f4b816d33f6937")
 
 (package! doct)
 

@@ -1434,155 +1434,6 @@ Defines the struct lazily at runtime so `tests.el' loads cleanly under
           (kill-buffer buf))
         (when (file-exists-p f) (delete-file f))))))
 
-(ert-deftest cashpw/org-agenda-get-property-on-line-test ()
-  "Test retrieving text properties anywhere on a line."
-  (with-temp-buffer
-    (insert "  Category:  Some Headline Text")
-    (let ((beg (line-beginning-position))
-          (end (line-end-position)))
-      ;; Apply property to a sub-span
-      (put-text-property (+ beg 5) (+ beg 15) 'effort-minutes 45)
-      (put-text-property (+ beg 10) (+ beg 20) 'custom-prop "val")
-      
-      (goto-char beg)
-      (should (equal (cashpw/org-agenda-get-property-on-line 'effort-minutes) 45))
-      (should (equal (cashpw/org-agenda-get-property-on-line 'custom-prop) "val"))
-      (should (null (cashpw/org-agenda-get-property-on-line 'non-existent)))
-      
-      ;; Move point to various positions on the line and ensure it still works
-      (goto-char (+ beg 10))
-      (should (equal (cashpw/org-agenda-get-property-on-line 'effort-minutes) 45))
-      (goto-char (- end 1))
-      (should (equal (cashpw/org-agenda-get-property-on-line 'effort-minutes) 45)))))
-
-(ert-deftest cashpw/org-agenda-calculate-total-effort-test ()
-  "Test summing effort-minutes in agenda buffer."
-  (with-temp-buffer
-    (insert "Line 1: Task A\n")
-    (insert "Line 2: Task B\n")
-    (insert "Line 3: Task C\n")
-    
-    ;; Apply effort-minutes and custom type properties
-    (goto-char (point-min))
-    ;; Line 1
-    (let ((beg (line-beginning-position))
-          (end (line-end-position)))
-      (put-text-property (+ beg 2) (+ beg 10) 'effort-minutes 30)
-      (put-text-property (+ beg 2) (+ beg 10) 'task-type "work"))
-    
-    (forward-line 1)
-    ;; Line 2
-    (let ((beg (line-beginning-position))
-          (end (line-end-position)))
-      (put-text-property (+ beg 2) (+ beg 10) 'effort-minutes 60)
-      (put-text-property (+ beg 2) (+ beg 10) 'task-type "personal"))
-    
-    (forward-line 1)
-    ;; Line 3
-    (let ((beg (line-beginning-position))
-          (end (line-end-position)))
-      (put-text-property (+ beg 2) (+ beg 10) 'effort-minutes 15)
-      (put-text-property (+ beg 2) (+ beg 10) 'task-type "work"))
-    
-    ;; Test total effort without predicate
-    (should (equal (cashpw/org-agenda-calculate-total-effort) 105))
-    
-    ;; Test total effort with predicate (only "work" tasks)
-    (should (equal (cashpw/org-agenda-calculate-total-effort
-                    (lambda ()
-                      (equal (cashpw/org-agenda-get-property-on-line 'task-type) "work")))
-                   45))
-    
-    ;; Test total effort with predicate (only "personal" tasks)
-    (should (equal (cashpw/org-agenda-calculate-total-effort
-                    (lambda ()
-                      (equal (cashpw/org-agenda-get-property-on-line 'task-type) "personal")))
-                   60))
-
-    ;; Test edge case 1: Predicate that moves point (Point Safety)
-    (should (equal (cashpw/org-agenda-calculate-total-effort
-                    (lambda ()
-                      (goto-char (point-min))
-                      t))
-                   105))
-
-    ;; Test edge case 2: Non-numeric / malformed effort values
-    (with-temp-buffer
-      (insert "Line 1: Bad Task\n")
-      (insert "Line 2: Good Task\n")
-      (goto-char (point-min))
-      ;; Line 1: non-numeric effort property
-      (let ((beg (line-beginning-position)))
-        (put-text-property (+ beg 2) (+ beg 10) 'effort-minutes "invalid-string"))
-      
-      (forward-line 1)
-      ;; Line 2: numeric effort property
-      (let ((beg (line-beginning-position)))
-        (put-text-property (+ beg 2) (+ beg 10) 'effort-minutes 30))
-      
-      ;; Should ignore the non-numeric effort and only sum the numeric one (30)
-      (should (equal (cashpw/org-agenda-calculate-total-effort) 30)))))
-
-(ert-deftest cashpw/org-agenda-display-planned-capacity-header-test ()
-  "Test the capacity header injection, teardown, and safety logic."
-  (let ((org-keys ".today")
-        (cashpw-org-agenda-daily-capacity-hours 6.0))
-    ;; 1. Happy Path
-    (with-temp-buffer
-      (insert "Today's Schedule\n")
-      (insert "  Task 1 (scheduled today)\n")
-      (insert "  Task 2 (not scheduled, weekly priority backlog)\n")
-      
-      ;; Apply properties to Task 1
-      (goto-char (point-min))
-      (forward-line 1)
-      (let ((beg (line-beginning-position))
-            (end (line-end-position)))
-        (put-text-property beg end 'date "2026-05-26")
-        (put-text-property beg end 'effort-minutes 120)) ; 2.0h
-      
-      ;; Apply properties to Task 2 (no date, but has effort)
-      (forward-line 1)
-      (let ((beg (line-beginning-position))
-            (end (line-end-position)))
-        (put-text-property beg end 'effort-minutes 180)) ; 3.0h (should be ignored)
-      
-      ;; Run injection
-      (cashpw/org-agenda-display-planned-capacity-header)
-      
-      ;; Verify injection
-      (goto-char (point-min))
-      (should (re-search-forward "^Planned Today: 2\\.0h / 6\\.0h Capacity (33%)\n\n" nil t))
-      ;; Verify the header carries the custom 'cashpw-header text property on the first char
-      (should (get-text-property (point-min) 'cashpw-header))
-      
-      ;; 2. Idempotency / Teardown
-      ;; Call it again. If teardown works, the header shouldn't be duplicated.
-      (cashpw/org-agenda-display-planned-capacity-header)
-      (goto-char (point-min))
-      ;; Count matches of the header
-      (let ((matches 0))
-        (while (re-search-forward "^Planned Today: 2\\.0h / 6\\.0h Capacity (33%)\n\n" nil t)
-          (setq matches (1+ matches)))
-        (should (equal matches 1))))
-    
-    ;; 3. No-Op Buffer (when org-keys is different)
-    (let ((org-keys ".other-view"))
-      (with-temp-buffer
-        (insert "Today's Schedule\n")
-        (insert "  Task 1\n")
-        (goto-char (point-min))
-        (forward-line 1)
-        (let ((beg (line-beginning-position))
-              (end (line-end-position)))
-          (put-text-property beg end 'date "2026-05-26")
-          (put-text-property beg end 'effort-minutes 120))
-        
-        (cashpw/org-agenda-display-planned-capacity-header)
-        ;; Verify NO header is injected
-        (goto-char (point-min))
-        (should-not (re-search-forward "^Planned Today:" nil t))))))
-
 (ert-deftest cashpw/org-agenda-item-tags-marker-fallback-test ()
   "Verify marker-based fallback path when 'tags property is absent."
   (with-temp-buffer
@@ -1613,18 +1464,6 @@ Defines the struct lazily at runtime so `tests.el' loads cleanly under
       (should-not (cashpw/org-agenda-item-future-week-p item-current))
       (should (cashpw/org-agenda-item-future-week-p item-future))
       (should-not (cashpw/org-agenda-item-future-week-p item-no-tag)))))
-
-(ert-deftest cashpw/org-agenda-current-line-tags-marker-fallback-test ()
-  "Verify cashpw/org-agenda-current-line-tags marker-based fallback path."
-  (with-temp-buffer
-    (org-mode)
-    (insert "* Task :work:personal:\n")
-    (let ((marker (copy-marker (point-min))))
-      (with-temp-buffer
-        (insert "  Task\n")
-        (put-text-property (point-min) (line-end-position) 'org-marker marker)
-        (goto-char (point-min))
-        (should (equal (cashpw/org-agenda-current-line-tags) '("work" "personal")))))))
 
 (ert-deftest cashpw/org-agenda-view--plan--week-test ()
   "Verify the structural correctness of the custom Week Planner view."
@@ -1665,86 +1504,6 @@ Defines the struct lazily at runtime so `tests.el' loads cleanly under
       (should (equal (plist-get (nth 4 groups) :transformer) 'cashpw/org-super-agenda--simplify-map))
 
       (should (plist-get (nth 5 groups) :discard)))))
-
-(ert-deftest cashpw/org-agenda-display-planned-capacity-header-weekly-test ()
-  "Test the weekly capacity header injection, filtering, and safety logic."
-  (cl-letf (((symbol-function 'cashpw-time-current-week-tag)
-             (lambda () "2026w22"))
-            ((symbol-function 'cashpw-time-next-week-tag)
-             (lambda () "2026w23")))
-    (let ((org-keys ".plan-week")
-          (cashpw-org-agenda-weekly-capacity-hours 30.0))
-      (with-temp-buffer
-        (insert "Week Planner & Backlog Board\n")
-        (insert "  Task 1 (this week)\n")
-        (insert "  Task 2 (next week)\n")
-
-        ;; Apply properties and current week tag to Task 1
-        (goto-char (point-min))
-        (forward-line 1)
-        (let ((beg (line-beginning-position))
-              (end (line-end-position)))
-          (put-text-property beg end 'effort-minutes 300)
-          (put-text-property beg end 'tags '("2026w22"))) ; 5.0h
-
-        ;; Apply properties and next week tag to Task 2
-        (forward-line 1)
-        (let ((beg (line-beginning-position))
-              (end (line-end-position)))
-          (put-text-property beg end 'effort-minutes 600)
-          (put-text-property beg end 'tags '("2026w23"))) ; 10.0h
-
-        ;; Run injection
-        (cashpw/org-agenda-display-planned-capacity-header)
-
-        ;; Verify injection (should only sum Task 1)
-        (goto-char (point-min))
-        (should (re-search-forward "^Planned This Week: 5\\.0h / 30\\.0h Capacity (17% of Weekly Limit)\n\n" nil t))
-        (should (get-text-property (point-min) 'cashpw-header))
-
-        ;; Verify idempotency
-        (cashpw/org-agenda-display-planned-capacity-header)
-        (goto-char (point-min))
-        (let ((matches 0))
-          (while (re-search-forward "^Planned This Week: 5\\.0h" nil t)
-            (setq matches (1+ matches)))
-          (should (equal matches 1)))))))
-
-(ert-deftest cashpw/org-agenda-display-planned-capacity-header-weekly-zero-capacity-test ()
-  "Verify that a weekly capacity of 0.0 is handled safely without division by zero."
-  (cl-letf (((symbol-function 'cashpw-time-current-week-tag)
-             (lambda () "2026w22"))
-            ((symbol-function 'cashpw-time-next-week-tag)
-             (lambda () "2026w23")))
-    (let ((org-keys ".plan-week")
-          (cashpw-org-agenda-weekly-capacity-hours 0.0))
-      (with-temp-buffer
-        (insert "Week Planner & Backlog Board\n")
-        (insert "  Task 1 (this week)\n")
-        (goto-char (point-min))
-        (forward-line 1)
-        (let ((beg (line-beginning-position))
-              (end (line-end-position)))
-          (put-text-property beg end 'effort-minutes 300)
-          (put-text-property beg end 'tags '("2026w22"))) ; 5.0h
-        
-        (cashpw/org-agenda-display-planned-capacity-header)
-        
-        (goto-char (point-min))
-        (should (re-search-forward "^Planned This Week: 5\\.0h / 0\\.0h Capacity (0% of Weekly Limit)\n\n" nil t))))))
-
-(ert-deftest cashpw/org-agenda-display-planned-capacity-header-weekly-isolation-test ()
-  "Verify that no capacity header is injected when org-keys is set to an unrelated view."
-  (let ((org-keys ".other-view")
-        (cashpw-org-agenda-weekly-capacity-hours 30.0))
-    (with-temp-buffer
-      (insert "Some Other Board\n")
-      (insert "  Task 1\n")
-      
-      (cashpw/org-agenda-display-planned-capacity-header)
-      
-      (goto-char (point-min))
-      (should-not (re-search-forward "^Planned" nil t)))))
 
 (ert-deftest cashpw/org-agenda-update-week-tags-test ()
   "Test tag updates using cashpw/org-agenda-update-week-tags."
@@ -2003,6 +1762,60 @@ Defines the struct lazily at runtime so `tests.el' loads cleanly under
         (let ((flyspell-mode t))
           (cashpw/org-gcal-fetch)
           (should (equal calls '(1 -1))))))))
+
+(ert-deftest cashpw/summarize-agenda-time-wired-test ()
+  "Verify `summarize-agenda-time' wiring for `.today' and `.plan-week'."
+  (require 'org-agenda)
+  (should (featurep 'summarize-agenda-time))
+  (should (bound-and-true-p summarize-agenda-time-mode))
+  (should (memq #'summarize-agenda-time--update-header-line
+                org-agenda-finalize-hook))
+  (should (advice-member-p #'summarize-agenda-time--after-remove-entries
+                           'org-remove-subtree-entries-from-agenda))
+  ;; Retired hand-rolled scanner/header and old global hook should be absent.
+  (should-not (fboundp 'cashpw/org-agenda-display-planned-capacity-header))
+  (should-not (fboundp 'cashpw/org-agenda-get-property-on-line))
+  (should-not (fboundp 'cashpw/org-agenda-calculate-total-effort))
+  (should-not (fboundp 'cashpw/org-agenda-current-line-tags))
+  (should-not (fboundp 'summarize-agenda-time--summarize))
+  (cashpw/org-agenda-custom-commands--update)
+  (let* ((today-gprops (nth 3 (assoc ".today" org-agenda-custom-commands)))
+         (week-gprops (nth 3 (assoc ".plan-week" org-agenda-custom-commands)))
+         (overdue-gprops (nth 3 (assoc ".overdue" org-agenda-custom-commands)))
+         (review-gprops (nth 3 (assoc ".review-logged-today" org-agenda-custom-commands)))
+         (today-fn (eval (cadr (assoc 'summarize-agenda-time-header-function today-gprops)) t))
+         (week-fn (eval (cadr (assoc 'summarize-agenda-time-header-function week-gprops)) t)))
+    (should (functionp today-fn))
+    (should (functionp week-fn))
+    (should-not (assoc 'summarize-agenda-time-header-function overdue-gprops))
+    (should-not (assoc 'summarize-agenda-time-header-function review-gprops))
+    ;; Today view: 6:00 cap, planning types only, day-span guard, Today vs Day label.
+    (with-temp-buffer
+      (insert (propertize "Sched\n" 'type "scheduled" 'effort-minutes 420.0))
+      (insert (propertize "Backlog\n" 'type "tagsmatch" 'effort-minutes 180.0))
+      (insert (propertize "Log\n" 'type "clock" 'effort-minutes 60.0))
+      (let ((org-agenda-current-span 'day)
+            (org-starting-day (org-today)))
+        (let ((s (funcall today-fn)))
+          (should (equal s "Planned Today: 7:00 / 6:00 (117%, +1:00 over)"))
+          (should (eq (get-text-property 0 'face s) 'summarize-agenda-time-over))))
+      (let ((org-agenda-current-span 'day)
+            (org-starting-day (1+ (org-today))))
+        (should (equal (funcall today-fn)
+                       "Planned Day: 7:00 / 6:00 (117%, +1:00 over)")))
+      (let ((org-agenda-current-span 'week)
+            (org-starting-day (org-today)))
+        (should (null (funcall today-fn)))))
+    ;; Week view: 30:00 cap, local ISO week tag only (ignores inherited week tag).
+    (cl-letf (((symbol-function 'cashpw-time-current-week-tag)
+               (lambda () "2026w53")))
+      (with-temp-buffer
+        (insert (propertize "Local\n" 'effort-minutes 300.0 'tags '("2026w53")))
+        (insert (propertize "Inherited\n" 'effort-minutes 600.0
+                            'tags (list (propertize "2026w53" 'inherited t))))
+        (let ((s (funcall week-fn)))
+          (should (equal s "Planned This Week: 5:00 / 30:00 (17%)"))
+          (should (eq (get-text-property 0 'face s) 'summarize-agenda-time-ok)))))))
 
 (ert-deftest cashpw/org-todo-meta-wired-test ()
   "Verify `read-multi' retirement, `SPC m M' binding, and `cashpw-org-todo-meta' wiring."

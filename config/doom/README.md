@@ -52,20 +52,21 @@ public repository.
 
 Daily and weekly planning lives in [config-personal-org-agenda.org](config-personal-org-agenda.org)
 using ISO week tags (`YYYYwWW`, computed in [lisp/cashpw-time.el](lisp/cashpw-time.el))
-and a zero-I/O capacity header injected on `org-agenda-finalize-hook` that sums
-`effort-minutes` text properties directly from the agenda buffer:
+and a pinned `header-line-format` capacity indicator provided by
+`summarize-agenda-time-mode` (zero-I/O scan of `effort-minutes` at line start,
+highlighting overscheduled views in bold error face):
 
--   **Capacity limits**: `6.0h` daily (`cashpw-org-agenda-daily-capacity-hours`,
-    summing items scheduled on today's agenda) and `30.0h` weekly
-    (`cashpw-org-agenda-weekly-capacity-hours`, summing items tagged with the
+-   **Capacity limits**: `6:00` daily (summing open planning entries on today's
+    agenda) and `30:00` weekly (summing open entries tagged locally with the
     current ISO week).
 -   **Day view (`.today`)**: Opened with `SPC d d` or `SPC d p d`. Shows today's
-    schedule alongside `This Week's Priorities (YYYYwWW)` and prepends the daily
-    planned capacity header.
+    schedule alongside `This Week's Priorities (YYYYwWW)` with the daily
+    capacity indicator pinned in the header line.
 -   **Week planner (`.plan-week`)**: Opened with `SPC d p w`. Non-daily backlog
     board grouping open tasks into `This Week`, `Next Week`, `Future Weeks`, and
     `Backlog` (excluding `:unscheduled:`, `:everyday:`, `PROJ`, and already
-    scheduled or deadlined items) with the weekly planned capacity header.
+    scheduled or deadlined items) with the weekly capacity indicator pinned in
+    the header line.
 
 Backlog triage bindings in Org Agenda (`evil-org-agenda-mode-map`):
 
@@ -90,7 +91,7 @@ Backlog triage bindings in Org Agenda (`evil-org-agenda-mode-map`):
 ### Org-mode modules
 
 -   [config-personal-org.org](config-personal-org.org): Core Org-mode configuration, blog export keybindings, and Org sub-module includes.
--   [config-personal-org-agenda.org](config-personal-org-agenda.org): Org Agenda files, views, capacity headers, and schedules.
+-   [config-personal-org-agenda.org](config-personal-org-agenda.org): Org Agenda files, views, capacity indicators, and schedules.
 -   [config-personal-org-capture.org](config-personal-org-capture.org): Org capture templates.
 -   [config-personal-org-export.org](config-personal-org-export.org): Org export, Hugo blog export wiring, and citation setup.
 -   [config-personal-org-flashcards.org](config-personal-org-flashcards.org): Spaced repetition flashcard configuration.
