@@ -7,9 +7,10 @@ Load for scaling, spikes, bulk rewrites, P0-P3 triage, or recovery.
 -   Pre-code budget (Tier 2+): `Author` logs data shape, one-way contracts
     (`none`), deleted/absorbed code, new-abstraction rationale, and test seams
     at top of its `scratch/` report before editing.
--   Guides (`~/.config/ai/prompts/`): `prompts.md`, `reviews.md`,
-    `writing/docs.md`, `writing/for-agents.md`,
-    `~/.config/ai/doc-templates/ai-spec.org`
+-   Guides (`~/.config/ai/prompts/`): `investigation.md`, `prompts.md`,
+    `reviews.md`, `writing/docs.md`, `writing/non-technical.md`,
+    `writing/team-docs.md`, `writing/chat.md`, `writing/one-on-one-updates.md`,
+    `writing/for-agents.md`, `~/.config/ai/doc-templates/ai-spec.org`
     (`programming.md`/`writing_style.md` only when `rules/` are absent).
 -   Clean reviews: omit author scratch notes when dispatching `Critic`,
     `Simplifier`, or `Verifier` (see `SKILL.md`).

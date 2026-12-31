@@ -125,10 +125,10 @@ Stage recon, Gate 1 Alignment Brief, and bounds:
         divergences, permanent doc updates, and open issue states; output zero
         findings when clean).
 7.  Patch real defects, re-run `lint_prose --profile=<profile> --style-as-info`,
-    optionally run one strictly subtractive cold pass (cut dead weight only, add
-    zero claims/restructuring, default `NO_CHANGES`) with the loaded guide(s),
-    and present the draft plus open `[NEEDS HUMAN INPUT: ...]` /
-    `[UNVERIFIED: ...]` items.
+    run one strictly subtractive cold pass (cut dead weight only, add zero
+    claims/restructuring, `NO_CHANGES` when tight; skip `ai-spec.org`) with the
+    loaded guide(s), and present the draft plus open `[NEEDS HUMAN INPUT: ...]`
+    / `[UNVERIFIED: ...]` items.
 8.  Gate 2: write to the target Org file (or create/update tracker issues on
     `plan`/`retro`) only on explicit approval, and remind the Human Lead to link
     the doc from `overview.org` / `Overview` tab and root tracking issue.

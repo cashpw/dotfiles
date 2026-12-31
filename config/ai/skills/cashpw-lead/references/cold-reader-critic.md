@@ -1,14 +1,14 @@
 # `Cold Reader` structural check (prose)
 
 Run a `Cold Reader` in a fresh leaf subagent (`TypeName: "self"`,
-`Role: "Cold Reader"`, `Model: "inherit"`) before optional subtractive
-`Cold Editor`. Check structure, audience fit, and proof without editing or
-rewriting prose.
+`Role: "Cold Reader"`, `Model: "inherit"`) before subtractive `Cold Editor`.
+Check structure, audience fit, and proof without editing or rewriting prose.
 
 ## When to run
 
--   Run on human docs, evaluation summaries, multi-section updates, and partner
-    drafts that lack a dedicated doc-draft or doc-review critic.
+-   Run on human docs, evaluation summaries, multi-section updates, direct
+    user-facing artifacts, and partner drafts that lack a dedicated doc-draft or
+    doc-review critic.
 -   Skip for 1-2 line replies, `ai-spec.org`, and leaf subagents
     (`<subagent_reminder>` present).
 

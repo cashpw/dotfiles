@@ -38,8 +38,10 @@ verifying paths before citing. Route standalone code reviews, doc reviews
         to `Critic` or `Verifier` on shared boundaries), followed by an
         independent `Critic` or `Verifier`.
 -   Tier 3 (cross-cutting): run staged waves (discovery, critique and trim,
-    single-writer execution, cold `Simplifier`, `Verifier`); write user-facing
-    artifacts under `<appDataDir>/brain/<conversation-id>/` directly.
+    single-writer execution, cold `Simplifier`, `Verifier`):
+    -   Write user-facing artifacts under
+        `<appDataDir>/brain/<conversation-id>/` directly, running sustained
+        prose through `Cold Reader` then `Cold Editor` (skip `ai-spec.org`).
 -   Turn 2+ gate: route follow-up turns proposing a new change, plan, prompt,
     refactor, or fix through Tier 2+ gates (`Critic` and trim, cold
     `Simplifier`, `Verifier`).
@@ -126,11 +128,12 @@ paste full reports inline).
         `## Settled decisions and waivers`; slice files only; keep assertions;
         default `NO_CHANGES`) separate from additive `Critic` or `Verifier` on
         larger prod diffs.
-    -   Run at most one cold `Cold Editor` on finished human docs or prose
-        (`NO_CHANGES` if tight, zero repo reads; skip `ai-spec.org`).
+    -   Run at most one cold `Cold Editor` (`NO_CHANGES` when already tight,
+        zero repo reads) after factual `Critic` gaps close on sustained human
+        prose, including direct user-facing artifacts (skip `ai-spec.org`).
 -   Cold structure check: run [Cold Reader](references/cold-reader-critic.md) on
-    human docs, evaluation summaries, and multi-section drafts before optional
-    subtractive `Cold Editor` (skip `ai-spec.org`).
+    human docs, evaluation summaries, and multi-section drafts or artifacts
+    before subtractive `Cold Editor` (skip `ai-spec.org`).
 -   Verification: run `Verifier` (or reuse a live `Critic` or `Verifier` while
     its context stays focused on the same slice; spawn fresh once context
     crowds) to pass checks, verify zero weakened assertions, and check bare

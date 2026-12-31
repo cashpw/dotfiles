@@ -17,10 +17,12 @@
     context compaction recovery.
 -   Leaf subagents write to their assigned `scratch/` report, leave caller
     `goal.md` and `state.md` untouched, and skip `working-memory.md`.
--   On context compaction, re-read `scratch/goal.md`, `scratch/state.md`, and
-    active `SKILL.md` files:
-    -   Omit `GEMINI.md` and rules from compaction summaries, keeping only
-        narrative delta, open decisions, and `scratch/` paths.
+-   Re-read `scratch/goal.md`, `scratch/state.md`, and any active orchestration
+    skill or pinned guide paths listed in `scratch/state.md` immediately on
+    context compaction resume instead of waiting for a matching tool call:
+    -   Keep only narrative delta, open decisions, and `scratch/`, skill, or
+        guide file paths in compaction summaries; omit `GEMINI.md`, rules, and
+        paraphrased guide text.
 
 </working_memory_cue>
 

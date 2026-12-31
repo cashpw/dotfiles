@@ -25,7 +25,10 @@ untouched).
     design pivots in the same turn).
 -   `scratch/state.md`: checklist (`[ ]`/`[x]`/`[-]`), `Active Skill / Plan`,
     IDs, open vs. settled questions, ranked key files, links to `goal.md` and
-    `scratch/notes-*.md`, and next steps.
+    `scratch/notes-*.md`, and next steps:
+    -   Pin exact file paths for active orchestration skills and workflow or
+        domain guides; omit paraphrased guide summaries, because paraphrasing
+        suppresses full reloads after compaction.
 -   `scratch/notes-<topic>.md`: deep notes linked from `state.md` or `goal.md`;
     put user-facing plans and reports in
     `<appDataDir>/brain/<conversation-id>/<topic>.md`.
@@ -40,17 +43,23 @@ untouched).
 
 ## Compaction recovery
 
-Keep only narrative delta, open decisions, epistemic tags, and active `scratch/`
-or artifact paths in compaction summaries (omit `GEMINI.md`, rules, and file
-dumps). After compaction, prior reads and loaded skills are gone:
+<!-- Temporary scaffolding: delete once platform retention covers non-CLI skills and guides. -->
 
+Keep only narrative delta, open decisions, epistemic tags, active `scratch/` or
+artifact paths, and pinned skill or guide file paths in compaction summaries;
+omit `GEMINI.md`, rules, paraphrased guide text, and file dumps. After
+compaction, prior reads and loaded skills are gone:
+
+-   Re-read `scratch/goal.md`, `scratch/state.md`, linked `scratch/notes-*.md`,
+    and any active orchestration skill or pinned guide paths listed in
+    `scratch/state.md` immediately on resume instead of waiting for a matching
+    tool call, even if listed as already read:
+    -   Subagents re-read parent pointers and assigned outputs instead of caller
+        `goal.md` or `state.md`.
+-   Resolve any active skill named in user requests or `Active Skill / Plan`
+    (skip system commands) from the active skill list, or locate `name: <skill>`
+    under `~/.gemini/skills/` or `~/.config/ai/skills/` if its path is absent.
 -   Treat uncited claims as priors; verify paths, flags, and IDs before acting.
--   Re-read `scratch/goal.md`, `scratch/state.md`, and linked
-    `scratch/notes-*.md` first, even if listed as already read (subagents
-    re-read parent pointers and assigned outputs).
--   Re-read active `SKILL.md` files from user requests and `Active Skill / Plan`
-    (skip system commands); if absent from the active skill list, locate
-    `name: <skill>` under `~/.gemini/skills/` or `~/.config/ai/skills/`.
 -   Check saved logs only for dropped errors, decisions, or tool outputs absent
     from `goal.md` or `state.md` (stop after one search plus one follow-up read,
     or isolate multi-session lookups in a read-only leaf subagent); query live
