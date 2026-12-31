@@ -22,9 +22,11 @@ specs (`ai-spec.org`), and subagent or handoff briefs.
     -   Hold only scope, copy-paste commands, non-inferable cross-file traps
         (cause, failure, and rule), and conditional spoke links
         (`docs/<topic>.md`, subdirectory `AGENTS.md`, `skills/*/SKILL.md`).
--   State when an agent should open a spoke (for example: *"When editing tests,
-    read `docs/testing.md`"*), and explain each rule in one canonical owner
-    file.
+-   State when an agent should open a spoke inline at the triggering step (for
+    example: *"When editing tests, read `docs/testing.md`"*), and explain each
+    rule in one canonical owner file:
+    -   Keep spoke navigation flat at one hop.
+    -   Open directly jumpable spokes with a one-line pointer back to their hub.
 -   Link spokes via Markdown links or bare `@path` pointers (zero resting
     tokens) instead of `@[label](path)` includes:
     -   `@[label](path)` inlines raw text into the 24 KB cap.
@@ -32,6 +34,15 @@ specs (`ai-spec.org`), and subagent or handoff briefs.
         `model_decision` rules, nested chains, includes inside `SKILL.md`, and
         relative or repo-root includes inside global hubs (`GEMINI.md`) fail to
         expand or resolve against the wrong directory.
+-   Keep long-session recovery cues in `always_on` rules, because context
+    compaction evicts previously read skills and spokes.
+-   Place `model_decision` rules in top-level rule directories (not nested
+    subdirectories, which loaders can drop silently) with observable artifact
+    triggers.
+-   Enforce must-read guides at blocking pre-tool gates rather than generic
+    post-tool read hints:
+    -   Point deny messages at the canonical guide path for the active surface,
+        omitting paths not staged or readable in remote or isolated workers.
 
 ## Pin contracts and floors, leave discovery open
 

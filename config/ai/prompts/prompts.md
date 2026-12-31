@@ -23,18 +23,32 @@ embody the style it asks for.
 -   Optimize for clarity and interpretability over shaving bytes, staying
     cleanly under real platform caps instead of compressing rules into dense
     shorthand.
--   Keep top-level prompts and skill bodies focused:
-    -   Put triggering conditions ("Use when...", "Don't use for...") in skill
-        frontmatter without leaking CLI commands or flags.
+-   Put triggering conditions ("Use when...", "Don't use for...") in skill
+    frontmatter without leaking CLI commands or flags:
     -   Trigger on observable task shapes rather than subjective qualifiers
         (such as `"non-obvious"` or `"routine"`) that let agents rationalize
         skipping a guide.
-    -   Keep `SKILL.md` bodies under 24,000 bytes; move bulky examples, deep
-        schemas, or reference tables into separate files loaded only when needed
-        (such as the skill's own `references/` directory).
-    -   Never use `@[label](path)` includes inside `SKILL.md` or
-        `model_decision` rules, because the loader expands them only in
-        `always_on` rules and leaves them as literal text elsewhere.
+
+## Hub-and-spoke layout
+
+-   Keep linear guides and every-run templates inside the hub while the combined
+    body stays well below 24,000 bytes, so routine runs avoid an extra read turn
+    and skipped second-hop files.
+-   Split out only mutually exclusive execution modes, heavy conditional
+    branches (such as deep schemas, recovery trees, or reference tables), or
+    maintainer internals outside the runtime skill bundle (into `references/` or
+    `DESIGN.md`).
+-   Link each required spoke inline at the workflow step that triggers it rather
+    than only in a footer reference list.
+-   Keep spoke navigation flat at one hop (`hub -> spoke`, not
+    `hub -> spoke -> nested spoke`):
+    -   Open directly jumpable spokes with a one-line pointer back to the parent
+        hub.
+-   Use one canonical path convention so shared guides resolve on every surface,
+    omitting host-only paths in remote or isolated workers.
+-   Link spokes in `SKILL.md` or `model_decision` rules with Markdown links or
+    bare `@path` pointers instead of `@[label](path)` includes, which expand
+    only in `always_on` rules.
 
 ## What and why over how
 
