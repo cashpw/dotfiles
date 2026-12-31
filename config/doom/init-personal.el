@@ -246,7 +246,7 @@
  ;;(wanderlust +gmail)
 
  :app
- calendar
+ ;;calendar
  ;;emms
  everywhere
  ;;irc               ; how neckbeards socialize

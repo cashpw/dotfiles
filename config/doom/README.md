@@ -104,7 +104,7 @@ Backlog triage bindings in Org Agenda (`evil-org-agenda-mode-map`):
 -   [config-personal-app-asana.org](config-personal-app-asana.org): Asana integration.
 -   [config-personal-app-browser.org](config-personal-app-browser.org): Web browser integration.
 -   [config-personal-app-calc.org](config-personal-app-calc.org): Emacs Calculator settings.
--   [config-personal-app-calendar.org](config-personal-app-calendar.org): Calendar integration.
+-   [config-personal-app-calendar.org](config-personal-app-calendar.org): Emacs Calendar location settings.
 -   [config-personal-app-dictionary.org](config-personal-app-dictionary.org): Dictionary lookup tools.
 -   [config-personal-app-e-reader.org](config-personal-app-e-reader.org): Electronic book reading.
 -   [config-personal-app-ediff.org](config-personal-app-ediff.org): Ediff interactive diff settings.

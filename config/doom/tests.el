@@ -1744,25 +1744,6 @@ Defines the struct lazily at runtime so `tests.el' loads cleanly under
       (cashpw/org-show-notification propertized))
     (should (equal messages '("Task \"foo\": time out")))))
 
-(ert-deftest cashpw/org-gcal-fetch-preserves-flyspell-test ()
-  "Verify `cashpw/org-gcal-fetch' restores `flyspell-mode' only if previously on."
-  (with-temp-buffer
-    (let ((org-gcal-fetch-file-alist '(("id" . "/tmp/cal.org")))
-          (calls nil))
-      (cl-letf (((symbol-function 'org-gcal-sync-tokens-clear) #'ignore)
-                ((symbol-function 'org-gcal-fetch) #'ignore)
-                ((symbol-function 'deferred:sync!) #'ignore)
-                ((symbol-function 'flyspell-mode)
-                 (lambda (arg) (push arg calls))))
-        ;; When flyspell is off (for example under `cashpw-prose-harper-mode'), keep it off.
-        (let ((flyspell-mode nil))
-          (cashpw/org-gcal-fetch)
-          (should (null calls)))
-        ;; When flyspell is on, disable during fetch and restore afterward.
-        (let ((flyspell-mode t))
-          (cashpw/org-gcal-fetch)
-          (should (equal calls '(1 -1))))))))
-
 (ert-deftest cashpw/summarize-agenda-time-wired-test ()
   "Verify `summarize-agenda-time' wiring for `.today' and `.plan-week'."
   (require 'org-agenda)
@@ -1816,6 +1797,72 @@ Defines the struct lazily at runtime so `tests.el' loads cleanly under
         (let ((s (funcall week-fn)))
           (should (equal s "Planned This Week: 5:00 / 30:00 (17%)"))
           (should (eq (get-text-property 0 'face s) 'summarize-agenda-time-ok)))))))
+
+(ert-deftest cashpw/calendar-ics-wired-test ()
+  "Verify `calendar-ics.org' wiring and retired `org-gcal' glue."
+  ;; Retired `org-gcal' / `org-gcal-extras' runtime state should be absent.
+  (should-not (featurep 'org-gcal))
+  (should-not (featurep 'org-gcal-extras))
+  (should-not (fboundp 'cashpw/org-gcal-fetch))
+  (should-not (fboundp 'cashpw/path-calendar))
+  (should-not (boundp 'cashpw/path--personal-calendar))
+  (should-not (boundp 'cashpw/path--sleep-calendar))
+  (should-not (boundp 'org-gcal-client-id))
+  (should-not (boundp 'org-gcal-client-secret))
+  ;; Agenda files and clocktable list use `calendar-ics.org' without retired stubs.
+  (should (member cashpw/path--personal-calendar-ics
+                  (cashpw/org-agenda-files 'personal)))
+  (cl-letf (((symbol-function 'cashpw/notes-files-with-tag) (lambda (&rest _) nil))
+            ((symbol-function 'cashpw/notes-files-with-tags) (lambda (&rest _) nil))
+            ((symbol-function 'org-extras-files-archive-files) (lambda (&rest _) nil)))
+    (let ((clock-files (cashpw/org-clock--agenda-with-archives)))
+      (should (member cashpw/path--personal-calendar-ics clock-files))
+      (should-not (cl-some (lambda (f) (string-suffix-p "calendar-sleep.org" f))
+                           clock-files))
+      (should-not (cl-some (lambda (f) (string-suffix-p "calendar-personal.org" f))
+                           clock-files))))
+  ;; Custom agenda views build cleanly without void calendar helpers.
+  (should (listp (cashpw/org-agenda-view--today)))
+  (should (listp (cashpw/org-agenda-view--overdue)))
+  ;; Agenda icon marks `calendar-ics.org' and no longer matches `calendar-personal.org'.
+  (require 'org)
+  (with-temp-buffer
+    (org-mode)
+    (insert "* Event\n")
+    (goto-char (point-min))
+    (let ((buffer-file-name "/tmp/calendar-ics.org"))
+      (should (equal (cashpw/org-agenda-icon) "C "))))
+  (with-temp-buffer
+    (org-mode)
+    (insert "* Event\n")
+    (goto-char (point-min))
+    (let ((buffer-file-name "/tmp/calendar-personal.org"))
+      (should (equal (cashpw/org-agenda-icon) "  "))))
+  ;; `SPC o n c' opens Commonplace and `SPC o n C' opens `calendar-ics.org' with matching labels.
+  (let* ((notes-map (lookup-key doom-leader-map (kbd "o n")))
+         (commonplace-cmd (lookup-key doom-leader-map (kbd "o n c")))
+         (calendar-cmd (lookup-key doom-leader-map (kbd "o n C")))
+         (opened nil))
+    (should (keymapp notes-map))
+    (should (equal (car-safe (alist-get ?c (cdr notes-map))) "Commonplace"))
+    (should (equal (car-safe (alist-get ?C (cdr notes-map))) "Calendar"))
+    (should (commandp commonplace-cmd))
+    (should (commandp calendar-cmd))
+    (cl-letf (((symbol-function 'cashpw/open-file)
+               (lambda (path) (push path opened))))
+      (call-interactively commonplace-cmd)
+      (call-interactively calendar-cmd))
+    (should (equal (mapcar #'expand-file-name (nreverse opened))
+                   (list (expand-file-name "commonplace.org" cashpw/path--notes-dir)
+                         (expand-file-name cashpw/path--personal-calendar-ics)))))
+  ;; `cashpw/revert-common-files' targets `calendar-ics.org'.
+  (let ((reverted nil))
+    (cl-letf (((symbol-function 'cashpw/revert-file)
+               (lambda (path) (push path reverted)))
+              ((symbol-function 'org-extras-files-archive-files)
+               (lambda (&rest _) nil)))
+      (cashpw/revert-common-files))
+    (should (member cashpw/path--personal-calendar-ics reverted))))
 
 (ert-deftest cashpw/org-todo-meta-wired-test ()
   "Verify `read-multi' retirement, `SPC m M' binding, and `cashpw-org-todo-meta' wiring."

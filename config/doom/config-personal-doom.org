@@ -497,7 +497,7 @@ notmuch
 #+name: doom-app
 #+begin_src emacs-lisp
 :app
-calendar
+;;calendar
 ;;emms
 everywhere
 ;;irc               ; how neckbeards socialize

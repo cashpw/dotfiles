@@ -40,10 +40,6 @@
 ;; Fix error: "File mode specification error: (error Problem in magic-mode-alist with element ess-SAS-listing-mode-p)".
 ;; (use-package! ess-site)
 
-;; Set dummy values before requiring org-gcal to prevent warning message
-(defvar org-gcal-client-id "foo")
-(defvar org-gcal-client-secret "foo")
-
 (setq
  user-full-name "Cash Prokop-Weaver"
  user-mail-address "cashbweaver@gmail.com")
@@ -91,13 +87,6 @@
   "Return path to TODOs."
   cashpw/path--personal-todos)
 
-(defvar cashpw/path--personal-calendar
-  (s-lex-format "${cashpw/path--notes-dir}/calendar-personal.org")
-  "Personal calendar file.")
-(defun cashpw/path-calendar ()
-  "Return path to the personal calendar file."
-  cashpw/path--personal-calendar)
-
 (defvar cashpw/path--personal-asana
   (s-lex-format "${cashpw/path--notes-dir}/asana.org")
   "Personal calendar file.")
@@ -109,10 +98,6 @@
 (defvar cashpw/path--personal-calendar-ics
   (s-lex-format "${cashpw/path--notes-dir}/calendar-ics.org")
   "Personal ICS calendar file.")
-
-(defvar cashpw/path--sleep-calendar
-  (s-lex-format "${cashpw/path--notes-dir}/calendar-sleep.org")
-  "Sleep calendar file.")
 
 (defvar cashpw/path--reading-list
   (s-lex-format "${cashpw/path--notes-dir}/reading_list.org")
@@ -650,7 +635,7 @@ For example, if N is 4, return \"four\"."
              (member
               (expand-file-name file)
               (list
-               (expand-file-name (cashpw/path-calendar))
+               (expand-file-name cashpw/path--personal-calendar-ics)
                (expand-file-name (cashpw/path-todos))
                (expand-file-name cashpw/path--reading-list))))
          when
@@ -722,12 +707,13 @@ For example, if N is 4, return \"four\"."
    :n "b" #'cashpw-browser-select-url
    (:prefix
     ("n" . "Notes")
-    :desc "Calendar"
+    :desc "Commonplace"
     :n "c"
     (cmd!
      (cashpw/open-file
       (s-lex-format "${cashpw/path--notes-dir}/commonplace.org")))
-    :n "C" (cmd! (cashpw/open-file cashpw/path--personal-calendar))
+    :desc "Calendar"
+    :n "C" (cmd! (cashpw/open-file cashpw/path--personal-calendar-ics))
     :desc "Journal"
     :n "j"
     (cmd!
@@ -4144,7 +4130,7 @@ See: https://jethrokuan.github.io/org-roam-guide"
   (interactive)
   (let* ((files
           `(,(cashpw/path-todos)
-            ,(cashpw/path-calendar)))
+            ,cashpw/path--personal-calendar-ics))
          (files-with-archive
           (append
            files
@@ -6283,14 +6269,11 @@ Don't call directly. Use `cashpw/org-agenda-files'."
             `(,(cashpw/path-todos)
               ,cashpw/path--personal-asana
               ,cashpw/path--personal-vikunja
-              ,cashpw/path--personal-calendar-ics
-              ,(cashpw/path-calendar))))
+              ,cashpw/path--personal-calendar-ics)))
           ((equal context 'projects-with-todo)
            (cashpw/notes-files-with-tags "hastodo" "project"))
           ((equal context 'pets-with-todo)
            (cashpw/notes-files-with-tags "hastodo" "pet"))
-          ((equal context 'calendar)
-           '())
           ((equal context 'journal-this-year)
            (cashpw/org-agenda-files--journal-this-year))
           ((equal context 'journal-this-year-with-todo)
@@ -6312,7 +6295,6 @@ Don't call directly. Use `cashpw/org-agenda-files'."
    (seq-uniq
     (append
      (cashpw/org-agenda-files 'personal)
-     (cashpw/org-agenda-files 'calendar)
      (cashpw/org-agenda-files 'projects-with-todo)
      (cashpw/org-agenda-files 'pets-with-todo)
      (cashpw/org-agenda-files 'journal-this-year-with-todo)
@@ -6662,12 +6644,12 @@ Intended for use with `org-super-agenda' `:transformer'. "
     (let ((properties (org-entry-properties (point))))
       (concat
        (cond
-        ((when-let ((scheduled (alist-get "SCHEDULED" properties nil nil 'string=)))
+        ((when-let* ((scheduled (alist-get "SCHEDULED" properties nil nil #'string=)))
            (org-get-repeat scheduled))
          "⟳")
-        ((when-let* ((file-path (alist-get "FILE" properties nil nil 'string=))
-                     (file-name (f-filename file-path)))
-           (member file-name '("calendar-personal.org" "calendar-ics.org")))
+        ((when-let* ((file-path (alist-get "FILE" properties nil nil #'string=))
+                     (file-name (file-name-nondirectory file-path)))
+           (string= file-name "calendar-ics.org"))
          "C")
         (t
          " "))
@@ -6898,9 +6880,6 @@ WEEK-TAG must match YYYYwWW format if provided."
           :transformer (--> it
                             (cashpw/org-agenda--simplify-line it)
                             (cashpw/org-agenda--maybe-dim-headline it)))
-         (:discard
-          (:and (:file-path ,(cashpw/path-calendar)
-                 :scheduled past)))
          (:discard
           (:and (:file-path ,cashpw/path--personal-calendar-ics
                  :scheduled past)))
@@ -7527,9 +7506,7 @@ Category | Scheduled | Effort
            :deadline future
            :scheduled today
            :deadline today
-           :file-path ,(cashpw/path-calendar)))
-         (:discard
-          (:file-path ,cashpw/path--personal-calendar-ics))
+           :file-path ,cashpw/path--personal-calendar-ics))
          (:auto-map
           (lambda (item)
             (-when-let* ((marker
@@ -7626,9 +7603,7 @@ Category | Scheduled | Effort
 (defun cashpw/org-clock--agenda-with-archives ()
   "Return list of agenda files to use with clocktable."
   (append
-   `(,cashpw/path--sleep-calendar)
    (cashpw/org-agenda-files 'personal t)
-   (cashpw/org-agenda-files 'calendar t)
    (cashpw/org-agenda-files 'journal-this-year t)
    (cashpw/org-agenda-files 'people-private t)))
 
@@ -7922,7 +7897,7 @@ See `org-clock-special-range' for KEY."
    (or
     (member org-clock-heading '("Work"))
     (org-with-point-at org-clock-hd-marker
-      (not (string= (f-filename buffer-file-name) "calendar-personal.org"))))))
+      (not (string= (f-filename buffer-file-name) "calendar-ics.org"))))))
 
 (defun cashpw/feedback-loop-alert ()
   "Show feedback loop alert."
@@ -8039,578 +8014,6 @@ See `org-clock-special-range' for KEY."
 (use-package! org-habit-stats
   :custom
   (org-agenda-block-separator 9472))
-
-(use-package! org-gcal-extras)
-
-(defun cashpw/org-gcal--timestamp-from-event (event)
-  "Return an Org-mode timestamp from Google Calendar EVENT."
-  (let* ((start-time (plist-get (plist-get event :start)
-                                :dateTime))
-         (end-time (plist-get (plist-get event :end)
-                              :dateTime))
-         (start-day  (plist-get (plist-get event :start)
-                                :date))
-         (end-day  (plist-get (plist-get event :end)
-                              :date))
-         (start (if start-time
-                    (org-gcal--convert-time-to-local-timezone
-                     start-time
-                     org-gcal-local-timezone)
-                  start-day))
-         (end   (if end-time
-                    (org-gcal--convert-time-to-local-timezone
-                     end-time
-                     org-gcal-local-timezone)
-                  end-day))
-         (old-time-desc (org-gcal--get-time-and-desc))
-         (old-start (plist-get old-time-desc :start))
-         (old-end (plist-get old-time-desc :start))
-         (recurrence (plist-get event :recurrence)))
-    ;; Keep existing timestamps for parent recurring events.
-    (when (and recurrence old-start old-end)
-      (setq start old-start
-            end old-end))
-    (cashpw/org-gcal--timestamp start end)))
-
-(defun cashpw/org-gcal--timestamp (start end)
-  "Return an Org-mode timestamp from ISO START and END times."
-  (if (or (string= start end)
-          (org-gcal--alldayp start end))
-      (org-gcal--format-iso2org start)
-    (if (and (= (plist-get (org-gcal--parse-date start) :year)
-                (plist-get (org-gcal--parse-date end)   :year))
-             (= (plist-get (org-gcal--parse-date start) :mon)
-                (plist-get (org-gcal--parse-date end)   :mon))
-             (= (plist-get (org-gcal--parse-date start) :day)
-                (plist-get (org-gcal--parse-date end)   :day)))
-        (format "<%s-%s>"
-                (org-gcal--format-date start "%Y-%m-%d %a %H:%M")
-                (org-gcal--format-date end "%H:%M"))
-      (format "%s--%s"
-              (org-gcal--format-iso2org start)
-              (org-gcal--format-iso2org
-               (if (< 11 (length end))
-                   end
-                 (org-gcal--iso-previous-day end)))))))
-
-(defun cashpw/org-gcal--start (event)
-  "Return the scheduled start time for EVENT.
-
-Reference: `org-gcal--update-entry'."
-  (let* ((start (plist-get event :start))
-         (start-datetime (plist-get start :dateTime))
-         (start-date (plist-get start :date)))
-    (if start-datetime
-        (parse-iso8601-time-string start-datetime)
-      (date-to-time start-date))))
-
-(defun cashpw/org-gcal--end (event)
-  "Return the scheduled end time for EVENT.
-
-Reference: `org-gcal--update-entry'."
-  (let* ((end (plist-get event :end))
-         (end-datetime (plist-get end :dateTime))
-         (end-date (plist-get end :date)))
-    (if end-datetime
-        (parse-iso8601-time-string end-datetime)
-      (date-to-time end-date))))
-
-(defun cashpw/org-gcal--convert-description (_calendar-id _event _update-mode)
-  "Convert the 'org-gcal' drawer content to Org format using Pandoc."
-  (save-excursion
-    (org-up-heading-safe)
-    (let ((description (cashpw/org-get-drawer-contents "org-gcal")))
-      (if (string-empty-p (string-clean-whitespace description))
-          (cashpw/org-delete-drawer "org-gcal")
-        (let* ((from-language (cond
-                               ((or
-                                 (s-contains-p "## TODO" description)
-                                 (s-contains-p "- [ ] " description))
-                                "markdown")
-                               (t
-                                "html")))
-               (converted-description
-                (cashpw/pandoc-convert
-                 (format "%s" (cashpw/org-get-drawer-contents "org-gcal"))
-                 (format
-                  "%s-auto_identifiers"
-                  from-language)
-                 "org")))
-          (save-excursion
-            (org-up-heading-safe)
-            (save-restriction
-              (org-narrow-to-subtree)
-              (cashpw/org-delete-drawer "org-gcal")
-              (goto-char (point-max))
-              (insert converted-description))))))))
-
-(defcustom cashpw/org-gcal--summaries-to-exclude
-  '()
-  "List of event summaries, as regexps, (titles) which should be excluded during sync/fetch."
-  :type '(repeat string)
-  :group 'org-gcal)
-
-(defun cashpw/org-gcal--filter-summaries (item)
-  "Return non-nil if ITEM should be included."
-  (let ((summary (plist-get item :summary)))
-    (if (--any (string-match it summary)
-               cashpw/org-gcal--summaries-to-exclude)
-        nil
-      t)))
-
-(defun cashpw/org-gcal--get-attendee-by-email (event email)
-  "Return attendee object from EVENT matched by EMAIL.
-
-Return nil if no attendee exists with that EMAIL."
-  (--first (string= (plist-get it :email) email) (plist-get event :attendees)))
-
-(defun cashpw/org-gcal--attendees-include (attendees regexp)
-  "Return non-nil if at least one email in ATTENDEES matches REGEXP."
-  (let ((attendees (append attendees nil)))
-    (--any (let ((email (plist-get it :email)))
-             (string-match regexp email))
-           attendees)))
-
-(cl-assert (cashpw/org-gcal--attendees-include '[(:email "foo1@bar.com")
-                                                 (:email "foo2@bar.com")]
-                                               "foo1@bar.com")
-           "Should support vector of plists.")
-(cl-assert (cashpw/org-gcal--attendees-include '((:email "foo1@bar.com")
-                                                 (:email "foo2@bar.com"))
-                                               "foo1@bar.com"))
-(cl-assert (cashpw/org-gcal--attendees-include '((:email "foo1@bar.com")
-                                                 (:email "foo2@bar.com"))
-                                               "foo2@bar.com"))
-(cl-assert (cashpw/org-gcal--attendees-include '((:email "foo1@bar.com")
-                                                 (:email "foo2@bar.com")
-                                                 (:email "foo1@baz.com"))
-                                               "baz.com"))
-(cl-assert (not (cashpw/org-gcal--attendees-include '((:email "foo1@bar.com")
-                                                      (:email "foo2@bar.com"))
-                                                    "foo3@bar.com")))
-
-(defcustom cashpw/org-gcal-my-email user-mail-address
-  "Email address used to identify 1-on-1 calendar events."
-  :group 'cashpw
-  :type 'string)
-
-(defun cashpw/org-gcal--is-1-on-1 (event)
-  "Return non-nil if EVENT is a 1-on-1."
-  (let ((attendees (plist-get event :attendees))
-        (my-email cashpw/org-gcal-my-email)
-        (meeting-room-email-domain "resource.calendar.google.com"))
-    (cond
-     ((and (= (length attendees)
-              2)
-           (cashpw/org-gcal--attendees-include attendees
-                                               my-email))
-      t)
-     ((and (= (length attendees)
-              3)
-           (cashpw/org-gcal--attendees-include attendees
-                                               my-email)
-           (cashpw/org-gcal--attendees-include attendees
-                                               meeting-room-email-domain))
-      t)
-     ;; Other counts of attendees are not 1-on-1s
-     (t
-      nil))))
-
-(let ((cashpw/org-gcal-my-email "me@example.com"))
-  (cl-assert (not (cashpw/org-gcal--is-1-on-1 '(:attendees ((:email "foo@bar.com")))))
-             t
-             "A 1-on-1 requires at least two attendees.")
-  (cl-assert (not (cashpw/org-gcal--is-1-on-1 '(:attendees ((:email "foo1@bar.com")
-                                                            (:email "foo2@bar.com")))))
-             t
-             "A 1-on-1 must include my email.")
-  (cl-assert (cashpw/org-gcal--is-1-on-1 '(:attendees ((:email "foo1@bar.com")
-                                                       (:email "me@example.com"))))
-             t
-             "Should be a valid 1-on-1.")
-  (cl-assert (cashpw/org-gcal--is-1-on-1 '(:attendees ((:email "foo1@bar.com")
-                                                       (:email "me@example.com")
-                                                       (:email "baz@resource.calendar.google.com"))))
-             t
-             "Should be a valid 1-on-1 with a meeting room.")
-  (cl-assert (not (cashpw/org-gcal--is-1-on-1 '(:attendees ((:email "foo1@bar.com")
-                                                            (:email "foo2@bar.com")
-                                                            (:email "foo3@bar.com")
-                                                            (:email "foo4@bar.com")))))
-             t
-             "A 1-on-1 requires at most three attendees."))
-
-(defun cashpw/org-get-drawer-contents (drawer-name)
-  "Return the contents of DRAWER-NAME for the current Org entry."
-  (if (not (org-at-heading-p))
-      (error "Cannot get drawer contents because point is not at an org heading")
-    (save-excursion
-      (save-restriction
-        (org-narrow-to-element)
-        (re-search-forward
-         (format "^[ \t]*:%s:[ \t]*$" drawer-name)
-         (point-max)
-         'noerror)
-        (let ((element (org-element-at-point)))
-          (when (string= (org-element-property :drawer-name (org-element-at-point)) drawer-name)
-            (buffer-substring-no-properties (org-element-property :contents-begin element)
-                                            (org-element-property :contents-end element))))))))
-
-(defun cashpw/delete-lines-on-and-between (start-point end-point)
-  "Delete lines between START-POINT and END-POINT."
-  (delete-region
-   (progn
-     (goto-char start-point)
-     (beginning-of-line)
-     (point))
-   (progn
-     (goto-char end-point)
-     (next-line)
-     (beginning-of-line)
-     (point))))
-
-(defun cashpw/org-delete-drawer (drawer-name)
-  "Delete the DRAWER-NAME drawer for the current Org entry."
-  (save-excursion
-    (save-restriction
-      (org-narrow-to-subtree)
-      (cashpw/delete-lines-on-and-between
-       (re-search-forward
-        (format "^[ \t]*:%s:[ \t]*$" drawer-name)
-        (point-max))
-       (re-search-forward
-        (format ":END:")
-        (point-max))))))
-
-(defun cashpw/org-gcal--get-schedule-string (pom)
-  "Return schedule string for heading (calendar event) at POM."
-  (save-excursion
-    (goto-char pom)
-    (org-end-of-meta-data)
-    (when-let* ((element (org-element-at-point))
-                (drawer-name (org-element-property :drawer-name element)))
-      (when (string= drawer-name
-                     "org-gcal")
-        (buffer-substring-no-properties (org-element-property :contents-begin element)
-                                        (org-element-property :contents-end element))))))
-
-(defun cashpw/org-gcal--get-schedule-time (pom)
-  "Return scheduled time for heading at POM."
-  (when-let (time-string (cashpw/org-gcal--get-schedule-string pom))
-    (org-read-date t t time-string nil)))
-
-(defcustom cashpw/org-gcal--no-prep-reminder-summaries '()
-  "List of event summaries (titles), as regexps, for which we shouldn't create 'Prepare: ...' todos."
-  :type '(repeat string)
-  :group 'org-gcal)
-
-(defcustom cashpw/org-gcal-prepare-tag "prepare"
-  "Tag for identifying \"Prepare\" events."
-  :type 'string
-  :group 'org-gcal)
-
-(defun cashpw/org-gcal--create-prep-meeting (summary time)
-  "Insert a preparation event for SUMMARY at TIME."
-  (cashpw/org-insert-todo
-   (s-lex-format "Prepare: ${summary} :${cashpw/org-gcal-prepare-tag}:")
-   :priority 1
-   :effort "5m"
-   :start-time time
-   :include-hh-mm nil))
-
-(defun cashpw/org-gcal--maybe-create-prep-meeting
-    (_calendar-id event _update-mode)
-  "Insert a prep TODO if there are more than one attendees to the meeting EVENT.
-_CALENDAR-ID and _UPDATE-MODE are ignored."
-  (when (and (not (org-gcal-extras--processed-p))
-             (sequencep event) (> (length (plist-get event :attendees)) 1)
-             (--none-p
-              (string-match-p it (plist-get event :summary))
-              cashpw/org-gcal--no-prep-reminder-summaries))
-    (let* ((event-start-time (cashpw/org-gcal--start event))
-           (prepare-time
-            (cashpw-time--zero-out-hh-mm-ss
-             (cond
-              ((day-of-week-monday-p event-start-time)
-               ;; Prepare for Monday events on the preceding Friday
-               (org-time-subtract event-start-time (days-to-time 3)))
-              (t
-               ;; Prepare for all other events on the day before
-               (org-time-subtract event-start-time (days-to-time 1)))))))
-      (unless (and
-               (cashpw-time-past-p prepare-time)
-               (not (cashpw-time-today-p prepare-time)))
-        (cashpw/org-gcal--create-prep-meeting
-         (plist-get event :summary) prepare-time)))))
-
-(defun cashpw/org-gcal-remove-tagged-entries (tag)
-  "Remove all events tagged with TAG in current buffer."
-  (org-map-entries
-   (lambda ()
-     (org-cut-subtree)
-     (setq org-map-continue-from
-           (save-excursion
-             (beginning-of-line)
-             (point))))
-   (format "+%s" tag)))
-
-(defcustom cashpw/org-gcal--no-extract-todo-reminder-summaries
-  '("Walk" "Clean house")
-  "List of event summaries (titles), as regexps, for which we shouldn't create 'Extract todos: ...' todos."
-  :type '(repeat string)
-  :group 'org-gcal)
-
-(defcustom cashpw/org-gcal-extract-todos-tag "extract_todos"
-  "Tag for identifying \"Extract TODOs\" events."
-  :type 'string
-  :group 'org-gcal)
-
-
-(defun cashpw/org-gcal--create-todo-extract-reminder
-    (_calendar-id event _update-mode)
-  "Insert a reminder to extract TODOs following an EVENT.
-_CALENDAR-ID and _UPDATE-MODE are ignored."
-  (let* ((event-summary (plist-get event :summary))
-         (event-end-time (cashpw/org-gcal--end event)))
-    (cashpw/org-insert-todo
-     (s-lex-format "Extract TODOs: ${event-summary} :${cashpw/org-gcal-extract-todos-tag}:")
-     :priority 2
-     :effort "5m"
-     :start-time event-end-time
-     :include-hh-mm t)))
-
-(defun cashpw/org-gcal--maybe-create-todo-extract-reminder
-    (_calendar-id event _update-mode)
-  "Insert a 1-on-1 prep heading TODO if EVENT is for a 1-on-1 event.
-_CALENDAR-ID and _UPDATE-MODE are ignored."
-  (when (and (not (org-gcal-extras--processed-p))
-             (sequencep event) (>= (length (plist-get event :attendees)) 2)
-             (--none-p
-              (string-match-p it (plist-get event :summary))
-              cashpw/org-gcal--no-extract-todo-reminder-summaries))
-    (cashpw/org-gcal--create-todo-extract-reminder
-     _calendar-id event _update-mode)))
-
-(defun cashpw/org-gcal--maybe-handle-sleep (_calendar-id event _update-mode)
-  "Maybe handle a sleep EVENT.  _CALENDAR-ID and _UPDATE-MODE are ignored."
-  (if (member "processed" (org-get-tags))
-      (message "Skipping processed event.")
-    (when (and (sequencep event)
-               (string-match-p "^Sleep$" (plist-get event :summary)))
-      (let ((start-time
-             (org-gcal--parse-calendar-time-string
-              (plist-get (plist-get event :start) :dateTime)))
-            (end-time
-             (org-gcal--parse-calendar-time-string
-              (plist-get (plist-get event :end) :dateTime))))
-        (cashpw/org-clock-add-entry start-time end-time)))
-    ;; (let ((inhibit-message t)
-    ;;       (message-log-max nil)))
-    ))
-
-(defcustom cashpw/org-gcal--profile-personal
-  (make-org-gcal-profile
-   :fetch-file-alist `(("cashbweaver@gmail.com" . ,(cashpw/path-calendar)))
-   :client-id "878906466019-lfm5pph17736noimc9n8rth7vne1u566.apps.googleusercontent.com"
-   :client-secret (secret-get "org-gcal--personal" nil (cashpw/allow-missing-secret-p))
-   :after-update-entry-functions
-   '(org-gcal-extras--set-scheduled
-     org-gcal-extras--set-category
-     cashpw/org-gcal--maybe-create-todo-extract-reminder
-     cashpw/org-gcal--maybe-create-prep-meeting
-     ;; cashpw/org-gcal--convert-description
-     )
-   :fetch-event-filters '()
-   :summaries-to-skip
-   '("^Nap$"
-     "^Sleeping$"
-     "^Sleep$"
-     "^Slack$"
-     "^Flashcards$"
-     "^Drive "
-     "^Shower, etc$"
-     "^Chores$"
-     "^Work$"
-     "^End the day"
-     "^Fall asleep$")
-   :categories
-   (-flatten
-    (--map
-     (-flatten
-      (let ((category (car it))
-            (summaries (cdr it)))
-        (--map `(,it . ,category) summaries)))
-     '(("Personal>Health>Fitness>Cardio" .
-        ("Cardio"
-         "Run"
-         "Row"
-         "Walk"))
-       ("Personal>Health>Fitness>Strength" .
-        ("Shoulders"
-         "Back"
-         "Chest"
-         "Legs"
-         "Strength"))
-       ("Personal>Health>Fitness>Mobility" .
-        ("Stretch"
-         "Stretch: Hamstrings"
-         "Stretch: Hips"))
-       ("Finance" . ("Finances and net worth"))
-       ("Family>Pets" .
-        ("Empty cat boxes"
-         "Myth's inhaler"
-         "Feed cats"
-         "Train Finn"
-         "Clean pet water and food dishes"))
-       ("Family" . ("Call parents"
-                    "Call with Alian, Ethan, and Austin"))
-       ("Personal>Eat" . ("Lunch" "Dinner"))
-       ("Personal>Housework" .
-        ("Take out the trash"
-         "Tidy car"
-         "Get the mail"
-         "Clean house"
-         "Flip pillowcase"
-         "New bedsheets"
-         "New pillowcase"))
-       ("Personal>Health>Hygeine" . ("Shower" "Brush teeth" "Teeth" "Shave" "Acne"))
-       ("Personal>Hobby>Pottery" . ("Pottery" "Wheel Projects with Khaled"))
-       ("Personal>Learn" . ("Study" "Flashcards"))
-       ("Personal>Eat" . ("Huel shake"))
-       ("Personal>Sleep" . ("Sleep"))
-       ("Personal>Health>Mental". ("Therapy")))))
-   :on-activate
-   (lambda ()
-     (setq cashpw/org-gcal--no-prep-reminder-summaries
-           '("Walk" "Clean house" "Debrief"))))
-  "Personal profile for `org-gcal'."
-  :group 'cashpw
-  :type 'sexp)
-
-;; "amc7oe0cqlg989fda4akqjl2f8@group.calendar.google.com"
-(setq
- cashpw/org-gcal--profile-sleep
- (make-org-gcal-profile
-  :fetch-file-alist
-  `(("mu8kpccp2uqujvhkhh6iv8pla0@group.calendar.google.com"
-     .
-     ,cashpw/path--sleep-calendar))
-  :client-id "878906466019-a9891dnr9agpleamia0p46smrbsjghvc.apps.googleusercontent.com"
-  :client-secret (secret-get "org-gcal--personal" nil (cashpw/allow-missing-secret-p))
-  :after-update-entry-functions '(cashpw/org-gcal--remove-gcal-timestamp
-                                  cashpw/org-gcal--maybe-handle-sleep)
-  :categories
-  (-flatten
-   (--map
-    (-flatten
-     (let ((category (car it))
-           (summaries (cdr it)))
-       (--map `(,it . ,category) summaries)))
-    '(("Personal>Sleep" . ("Sleep")))))
-  :on-activate (lambda () (setq cashpw/org-gcal--no-prep-reminder-summaries '())))
- ;; "Personal sleep profile for `org-gcal'."
- ;; :group 'cashpw
- ;; :type 'sexp)
- )
-
-(defun cashpw/org-gcal--remove-gcal-timestamp (_calendar-id _event _update-mode)
-  "Wrapper for `org-gcal-extras--remove-gcal-timestamp' using _CALENDAR-ID, _EVENT, and _UPDATE-MODE."
-  (org-gcal-extras--remove-gcal-timestamp))
-
-(defun cashpw/org-gcal-fetch-sleep (n-days)
-  "Fetch the last N-DAYS of sleep calendar."
-  (interactive "nDays to fetch: ")
-  (let* ((previous-profile org-gcal--current-profile)
-         (org-gcal-up-days n-days)
-         (org-gcal-down-days 1)
-         (calendar-path (cdr (car org-gcal-fetch-file-alist)))
-         (org-agenda-files
-          ;; Set limited agenda files to improve performance
-          `(,calendar-path)))
-    (unwind-protect
-        (progn
-          (org-gcal-sync-tokens-clear)
-          (org-gcal-activate-profile cashpw/org-gcal--profile-sleep)
-          (deferred:sync! (org-gcal-fetch)))
-      (when previous-profile
-        (org-gcal-activate-profile previous-profile)))))
-
-(defun cashpw/org-gcal-fetch ()
-  "Clear calendar buffer and fetch events."
-  (interactive)
-
-  ;; Ignore these methods to improve performance. This is safe
-  ;; because I don't push any events to GCal
-  (let ((had-flyspell (bound-and-true-p flyspell-mode)))
-    (cl-letf (((symbol-function 'org-generid-id-update-id-locations) #'ignore)
-              ((symbol-function 'org-gcal-sync-buffer) #'ignore))
-      (when had-flyspell
-        (flyspell-mode -1))
-      (unwind-protect
-          (progn
-            (org-gcal-sync-tokens-clear)
-            (let* ((calendar-path (cdr (car org-gcal-fetch-file-alist)))
-                   (org-agenda-files
-                    ;; Set limited agenda files to improve performance
-                    `(,calendar-path)))
-              (deferred:sync! (org-gcal-fetch))))
-        (when had-flyspell
-          (flyspell-mode 1))))))
-
-(defun cashpw/org-remove-past-scheduled-events ()
-  "Remove events scheduled in the past from current buffer."
-  (org-map-entries
-   (lambda ()
-     ;; (message "Testing calendar event: %s" (org-entry-get nil "ITEM"))
-     (when (cashpw-time-past-p (org-get-scheduled-time (point)))
-       (org-cut-subtree)
-       (setq org-map-continue-from
-             (save-excursion
-               (beginning-of-line)
-               (point)))))))
-
-(defun cashpw/org-gcal-clear-and-fetch ()
-  "Clear calendar buffer and fetch events."
-  (interactive)
-  (org-gcal-activate-profile cashpw/org-gcal--profile-personal)
-  (let ((calendar-path (cdr (car org-gcal-fetch-file-alist))))
-    (with-current-buffer (find-file-noselect calendar-path)
-      (when (cashpw/buffer-contains-regexp-p ":LOGBOOK:")
-        (error
-         "Wait! Calendar contains un-archived LOGBOOK entries. Archive these, then try again."))
-      ;; Keep the buffer tidy
-      (cashpw/org-remove-past-scheduled-events)
-
-      ;; Delete extra TODOs. We'll re-create these in the fetch if they're still relevant.
-      (cashpw/org-gcal-remove-tagged-entries cashpw/org-gcal-extract-todos-tag)
-      (cashpw/org-gcal-remove-tagged-entries cashpw/org-gcal-prepare-tag))
-    (cashpw/org-gcal-fetch)))
-
-(when (cashpw/machine-p 'personal)
-  (add-hook 'cashpw/run-once-a-day-hooks #'cashpw/org-gcal-clear-and-fetch))
-
-(after! org-gcal-extras
-  (when-let ((gpg-key-id (secret-get "gpg-key-id" nil (cashpw/allow-missing-secret-p))))
-    (add-to-list 'plstore-encrypt-to gpg-key-id))
-  (org-gcal-activate-profile cashpw/org-gcal--profile-personal)
-  (use-package! org-gcal
-    :custom
-    (plstore-cache-passphrase-for-symmetric-encryption t)
-    (org-gcal-up-days 1)
-    (org-gcal-down-days 8)
-    (org-gcal-remove-cancelled-events t)
-    (org-gcal-remove-events-with-cancelled-todo t)
-    ;; See https://github.com/kidd/org-gcal.el/issues/172
-    (org-gcal-auto-archive nil)
-    (org-gcal-recurring-events-mode 'top-level)
-
-    :config
-    (setq epg-pinentry-mode 'loopback)
-    ;; https://github.com/dengste/org-caldav/issues/117
-    (setenv "GPG_AGENT_INFO")
-    ;; this avoids problem with hanging in "Contacting host: oauth2.googleapis.com:443"
-    ;; (fset 'epg-wait-for-status 'ignore)
-    (org-gcal-reload-client-id-secret)))
 
 (after! org-habit
   (setq

@@ -103,14 +103,6 @@ Activate some packages early to prevent errors.
 ;; (use-package! ess-site)
 #+end_src
 
-*** =org-gcal=
-
-#+begin_src emacs-lisp :tangle config-personal.el :results none
-;; Set dummy values before requiring org-gcal to prevent warning message
-(defvar org-gcal-client-id "foo")
-(defvar org-gcal-client-secret "foo")
-#+end_src
-
 ** User information
 
 #+begin_src emacs-lisp :tangle config-personal.el :results none
@@ -203,13 +195,6 @@ Provides custom Emacs Lisp functions and macros for date/time calculations, conv
   "Return path to TODOs."
   cashpw/path--personal-todos)
 
-(defvar cashpw/path--personal-calendar
-  (s-lex-format "${cashpw/path--notes-dir}/calendar-personal.org")
-  "Personal calendar file.")
-(defun cashpw/path-calendar ()
-  "Return path to the personal calendar file."
-  cashpw/path--personal-calendar)
-
 (defvar cashpw/path--personal-asana
   (s-lex-format "${cashpw/path--notes-dir}/asana.org")
   "Personal calendar file.")
@@ -221,10 +206,6 @@ Provides custom Emacs Lisp functions and macros for date/time calculations, conv
 (defvar cashpw/path--personal-calendar-ics
   (s-lex-format "${cashpw/path--notes-dir}/calendar-ics.org")
   "Personal ICS calendar file.")
-
-(defvar cashpw/path--sleep-calendar
-  (s-lex-format "${cashpw/path--notes-dir}/calendar-sleep.org")
-  "Sleep calendar file.")
 
 (defvar cashpw/path--reading-list
   (s-lex-format "${cashpw/path--notes-dir}/reading_list.org")
@@ -1203,7 +1184,7 @@ Packages for triggering desktop notifications and scheduled alerts.
              (member
               (expand-file-name file)
               (list
-               (expand-file-name (cashpw/path-calendar))
+               (expand-file-name cashpw/path--personal-calendar-ics)
                (expand-file-name (cashpw/path-todos))
                (expand-file-name cashpw/path--reading-list))))
          when
@@ -1275,12 +1256,13 @@ Packages for triggering desktop notifications and scheduled alerts.
    :n "b" #'cashpw-browser-select-url
    (:prefix
     ("n" . "Notes")
-    :desc "Calendar"
+    :desc "Commonplace"
     :n "c"
     (cmd!
      (cashpw/open-file
       (s-lex-format "${cashpw/path--notes-dir}/commonplace.org")))
-    :n "C" (cmd! (cashpw/open-file cashpw/path--personal-calendar))
+    :desc "Calendar"
+    :n "C" (cmd! (cashpw/open-file cashpw/path--personal-calendar-ics))
     :desc "Journal"
     :n "j"
     (cmd!
@@ -2676,7 +2658,6 @@ Renders GitHub-style weekly contribution matrices for habit and goal tracking. =
          "Strength"
          '("~/proj/notes/todos.org"
            "~/proj/notes/todos.org_archive"
-           "~/proj/notes/calendar-personal.org"
            "~/proj/notes/calendar-personal.org_archive")))))
   (* 100 (/ (* 1.0 completions-this-year) days-this-year)))
 #+end_src
@@ -2688,7 +2669,6 @@ Renders GitHub-style weekly contribution matrices for habit and goal tracking. =
   "Strength"
   '("~/proj/notes/todos.org"
     "~/proj/notes/todos.org_archive"
-    "~/proj/notes/calendar-personal.org"
     "~/proj/notes/calendar-personal.org_archive")))
 #+end_src
 
