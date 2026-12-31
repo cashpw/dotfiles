@@ -5,6 +5,14 @@
 -   Answer in sentence 1, skipping search logs and throat-clearing.
 -   Lead with the claim and cite the source inline instead of an author or doc
     lead-in.
+-   Put the plain concept and verdict ahead of percentages, stage labels, or
+    internal mechanics.
+-   Take a clear position backed by the few reasons that actually decide the
+    call instead of giving every angle equal weight.
+-   Write shared prose from present truth instead of narrating earlier drafts or
+    single comments.
+-   Leave out side bugs, routine check counts, and axioms peers already accept.
+-   Round overly precise counts in human feedback.
 -   Use direct active verbs over filler (leverage, streamline, holistic) and
     nominalizations ("disrupts" over "causes a disruption in").
 -   Name what did what ("the generator drops X because Y", not "X is dropped").
@@ -62,9 +70,11 @@
         -   Prefer direct sentences or short subheadings over
             `"- Label: details"` bullets (bold or unbolded).
     -   Use compact 1-2 line tables (no `<br>`) for 3+ items compared across
-        shared criteria.
--   Word hyperlinks, parentheticals, and footnotes so sentences stay grammatical
-    if they vanish.
+        shared criteria:
+        -   Leave table numbers inside the table instead of repeating them in
+            prose above it.
+-   Word hyperlinks, parentheticals, and footnotes so main text stands alone and
+    stays grammatical if they vanish.
 -   Omit `U+2014` em-dashes.
 -   Hyphenate numeric ranges (8.8-15.8).
 -   Omit trailing periods on list items unless an item already contains a

@@ -128,6 +128,9 @@ paste full reports inline).
         larger prod diffs.
     -   Run at most one cold `Cold Editor` on finished human docs or prose
         (`NO_CHANGES` if tight, zero repo reads; skip `ai-spec.org`).
+-   Cold structure check: run [Cold Reader](references/cold-reader-critic.md) on
+    human docs, evaluation summaries, and multi-section drafts before optional
+    subtractive `Cold Editor` (skip `ai-spec.org`).
 -   Verification: run `Verifier` (or reuse a live `Critic` or `Verifier` while
     its context stays focused on the same slice; spawn fresh once context
     crowds) to pass checks, verify zero weakened assertions, and check bare
@@ -140,3 +143,5 @@ paste full reports inline).
 -   [dispatch-and-recovery.md](references/dispatch-and-recovery.md): budget,
     flags, two-strike stop, clean review inputs, scaling, spikes, bulk rewrites,
     P0-P3, recovery
+-   [cold-reader-critic.md](references/cold-reader-critic.md): cold structure
+    and skim critique (pre-polish)

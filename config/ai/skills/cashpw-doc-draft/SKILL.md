@@ -103,8 +103,9 @@ Stage recon, Gate 1 Alignment Brief, and bounds:
     raw sources.
 4.  Gate 1: share a concise Alignment Brief in chat covering the stage items
     above (saving `design` `T1`-`T8` verdicts to
-    `<appDataDir>/brain/<conversation-id>/scratch/<slug>-triage.md`) and wait
-    for approval.
+    `<appDataDir>/brain/<conversation-id>/scratch/<slug>-triage.md`) plus
+    readers and approvers, likely skeptic objections or proof expectations, and
+    any needed 1:1 pre-clearing; wait for approval.
 5.  Batch-draft the full doc to
     `<appDataDir>/brain/<conversation-id>/scratch/<slug>-draft.org` in one pass
     (section-by-section only if requested). Run `lint_prose --profile=<profile>`
@@ -112,12 +113,17 @@ Stage recon, Gate 1 Alignment Brief, and bounds:
     deterministic findings first.
 6.  Run one fresh `Critic` (`TypeName: "self"`, `Role: "Critic"`,
     `Model: "inherit"`) with the draft, template, guide(s), and
-    `scratch/<slug>-triage.md` (`design`) to check raw-source accuracy, stage
-    bounds, scope banner, cross-section repetition, and stage invariants
-    (`design`: `T1`-`T8` omissions, unverified skip adjectives, speculative
-    scope, helper-list bloat; `plan`: milestone ID and P50-P90 consistency;
-    `retro`: dates, divergences, permanent doc updates, and open issue states;
-    output zero findings when clean).
+    `scratch/<slug>-triage.md` (`design`) to check:
+    -   Cold skim of openings, headings, and tables (main point, ask, and
+        audience clear alone), plus anything that hurts skimmability, hides key
+        points, or writes from earlier drafts instead of present truth (for
+        example: paragraph walls or table numbers repeated in prose).
+    -   Raw-source accuracy, stage bounds, scope banner, cross-section
+        repetition, and stage invariants (`design`: `T1`-`T8` omissions,
+        unverified skip adjectives, speculative scope, helper-list bloat;
+        `plan`: milestone ID and P50-P90 consistency; `retro`: dates,
+        divergences, permanent doc updates, and open issue states; output zero
+        findings when clean).
 7.  Patch real defects, re-run `lint_prose --profile=<profile> --style-as-info`,
     optionally run one strictly subtractive cold pass (cut dead weight only, add
     zero claims/restructuring, default `NO_CHANGES`) with the loaded guide(s),

@@ -22,6 +22,14 @@ between meetings.
 -   Link out to an issue comment, 1-2 pager, or paste link for depth instead of
     pasting logs, multi-paragraph essays, Markdown headers, nested bullets, or
     `<details>` tags (which most chat clients do not render).
+-   Explain how linked code or a config works in 1 sentence before dropping a
+    link to another team's codebase.
+-   Answer the obvious skeptical question briefly when announcing a rollout or
+    hold (for example: why a partial client rollout holds before ramping
+    further).
+-   Keep technical Q&A and decisions in public channels instead of DMs:
+    -   Move circling debates to a quick sync or a doc.
+    -   Copy settled decisions onto the owning issue or doc.
 
 ### Example: teammate question
 

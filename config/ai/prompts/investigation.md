@@ -2,9 +2,11 @@
 
 Use this guide in interactive sessions when debugging any bug or unexpected
 behavior (even when a local fix looks obvious), scoping ambiguous requests,
-weighing design trade-offs, reviewing code or plans, or changing shared
-contracts, state, or configs. Skip for typos, formatting, mechanical renames,
-direct Q&A, and leaf subagents unless their brief asks for it.
+weighing design trade-offs, reviewing code or plans, changing shared contracts,
+state, or configs, drafting shared prose (such as docs, updates, or partner
+comments), or making hard-to-undo decisions. Skip for typos, formatting,
+mechanical renames, direct Q&A, and leaf subagents unless their brief asks for
+it.
 
 ## Questions to broaden the frame
 
@@ -163,6 +165,39 @@ a fragile area:
         concrete options (including status quo or deletion when viable), naming
         what you verified vs. what stays unknown:
         -   Leave untouched files out of the diff unless scope expands or splits
+
+## Framing drafts and decisions
+
+### Pre-draft reader check
+
+Confirm audience and scope before writing shared prose, asking only what is
+unclear:
+
+-   Who is reading and who must approve or act
+-   What they need to decide or do after reading
+-   What checkable proof or baseline they expect
+-   What side bugs, internal mechanics, or routine checks stay out
+
+### Brief pushback
+
+Ask brief, focused peer questions scaled to how hard the choice is to undo when
+you spot a real gap before drafting or building. Starting examples (look beyond
+these for any other load-bearing framing or audience gap):
+
+-   A premise or option that conflicts with the top stated priority or serving
+    surface
+-   Missing checkable proof or a likely skeptic objection
+-   A format mismatch where a lighter option fits better (for example: a short
+    chat summary before writing a long doc)
+
+Keep pushback disciplined:
+
+-   Skip flattery and fake devil's advocate takes
+-   Stay silent when the framing is already solid, and follow the user's call
+    cleanly once settled
+-   On high-stakes updates only, flag once when a human move comes first (such
+    as pre-clearing a skeptical leader 1:1 or breaking bad news privately before
+    a group update)
 
 ## Examples: narrow vs. broader judgment
 

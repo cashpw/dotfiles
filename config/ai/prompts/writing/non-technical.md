@@ -2,8 +2,8 @@
 
 Use this guide when writing for product managers (PMs), engineering managers
 (EMs), technical program managers (TPMs), and directors across rich-text docs,
-1-2 pagers, project or milestone tracking issues, status updates, and leadership
-chat pings.
+1-2 pagers, project or milestone tracking issues, status updates, emails
+(launches, slips, escalations), slide decks, and leadership chat pings.
 
 ## Reader focus and outcomes
 
@@ -61,6 +61,26 @@ meetings gets the ask, status, metrics, and trade-offs in under 60 seconds.
 -   Keep decisive numbers inline, and move supporting links, deep dives, or
     agent details to a bottom section or a separate rich-text doc or tab (one
     topic per block).
+
+## Emails (launches, slips, and escalations)
+
+-   Send a direct update as soon as a date or scope shifts:
+    -   State what changed, the cause, and the user or schedule impact.
+    -   Lay out the realistic options (for example: adjusting scope, timeline,
+        or staffing) and name the one you recommend.
+-   Lead launch notes with user-visible changes instead of internal server terms
+    or rollout mechanics.
+-   Add if/else decision branches in async threads when they save a round of
+    follow-up emails.
+
+## Slide decks
+
+-   Order decision decks around the problem, impact, options, and
+    recommendation, putting the ask on slide 1.
+-   Write takeaway titles ("Caching cuts P99 latency by 40ms") over topic labels
+    ("Latency analysis").
+-   Keep live presenter slides sparse, moving rejected options, deep data, and
+    background to speaker notes, a read-ahead doc, or an appendix.
 
 ## Example: decision and escalation memo
 

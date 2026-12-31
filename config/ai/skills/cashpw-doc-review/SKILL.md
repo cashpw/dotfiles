@@ -63,8 +63,13 @@ template and audience guide. Output zero findings on clean checks.
 -   Verify call paths, defaults, schema bounds, helpers, flags, and metrics
     against live implementation code; flag stale links, renamed symbols, or
     missing `[UNVERIFIED: ...]` / `[NEEDS HUMAN INPUT: ...]`.
--   Read the opening summary cold without inline code names to verify the plain
-    causal chain stands alone without link-chasing.
+-   Skim only the opening paragraphs, headings, and tables cold (without inline
+    code names) to verify a busy reader gets the main point, ask, audience, and
+    plain causal chain without link-chasing.
+-   Flag anything that hurts skimmability, buries core claims, or argues from
+    earlier drafts or one reviewer's comment instead of present truth (for
+    example: paragraph walls, table numbers repeated in prose, or load-bearing
+    footnotes).
 -   Flag cross-section repetition, walls of bold bullets, and `ai-spec.org`
     leaks into human docs (belongs only under `* For agents` in `overview.org`).
 

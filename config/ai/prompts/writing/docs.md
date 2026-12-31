@@ -30,8 +30,10 @@ evidence rules live in `rules/writing-style.md`; keep AI working specs
 
 ### Common 1-2 pager shapes
 
-1.  Idea or finding share: headline takeaway, plain-English mechanism and
-    evidence, implications, next step (skip trade-off tables if no decision).
+1.  Idea, finding, or evaluation share: plain concept and verdict, compact proof
+    table separating measured results from unknowns, implications, next step
+    (skip trade-off tables if no decision; offer a short chat summary when a doc
+    is overkill).
 2.  Question or input gathering: context, constraints, numbered questions with
     initial lean and named owners, decision forum, deadline.
 3.  Proposal or decision memo: ask and deadline up top, problem and stakes,
@@ -57,6 +59,14 @@ evidence rules live in `rules/writing-style.md`; keep AI working specs
     -   Kitchen-sink hedging (keep 2-3 load-bearing risks).
     -   Conflating build-time, control-plane, and runtime checks.
     -   Writing for the wrong audience.
+
+### Example: concept and verdict before mechanics and numbers
+
+-   Bad: "Stage 2 of the reranker pipeline moved offline recall from 64.2% to
+    67.8% across 14 buckets while keeping Stage 1 latency flat."
+-   Good: "The new ranker surfaces better fallback routes without slowing
+    responses. Offline recall improved across all regions (see table below);
+    live mobile latency is still unmeasured."
 
 ### Example: plain roles with one public boundary
 
@@ -171,6 +181,26 @@ Use a 2D Org table when rules vary across two dimensions:
     >     edits or policy-fetch failures. Send two probes: without an auth token
     >     (expect HTTP 403) and with a token (expect HTTP 200 routed to the
     >     backend).
+
+## Partner document comments
+
+-   Use short paragraphs with blank lines and flat lists, because rich-text
+    document comments do not render Markdown tables, headings, or `<details>`
+    blocks.
+-   Update the shared document directly from present truth when a comment
+    changes shared facts or wording, then reply briefly in the thread.
+-   Answer one reviewer's narrow question in the comment thread instead of
+    bending shared prose to fit their framing.
+-   Leave substantive partner threads open so the partner can confirm and close
+    them.
+
+### Example: evergreen doc edit vs. comment-reactive edit
+
+-   Bad: "As Jordan asked in the comments, we updated the Stage 2 timeout from
+    5s to 10s so the earlier retry issue no longer applies."
+-   Good: Edit the shared doc to state "Requests time out after 10s to cover
+    cold backend retries," and reply in the thread: "Updated the timeout section
+    to 10s and noted the cold retry case."
 
 ## Mechanical linting and factual boundaries
 

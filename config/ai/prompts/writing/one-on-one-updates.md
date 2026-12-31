@@ -42,6 +42,12 @@ decisions up front) alongside eyes-only supplemental prep notes.
     <date>" in shared notes only after an unusual gap (OOO, holidays).
 -   State exact rollout stage, reviewer or decision owner, and timing; include
     Blockers only when actively blocked or waiting, naming who owns unblocking.
+-   Use "Topics & asks" to raise upward risks, priority tensions, and trade-offs
+    instead of pure status lists:
+    -   Keep candid talking points in Supplemental notes when the shared bullet
+        should stay neutral.
+-   State the current hold condition and target window instead of listing
+    intermediate release or calendar dates.
 -   Use concrete state ("ramped to 10%", "ready to ramp") and plain review
     phrasing ("out for review", "merged") over vague health labels ("on track"),
     unrequested timelines, or review jargon ("mailed").

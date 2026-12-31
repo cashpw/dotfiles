@@ -50,8 +50,9 @@
     inline chat.
 -   Read `investigation.md` (via `<workflows>`) before debugging any bug or
     unexpected behavior (even when a local fix looks obvious), scoping ambiguous
-    requests, weighing design trade-offs, reviewing code or plans, or changing
-    shared contracts, state, or configs:
+    requests, weighing design trade-offs, reviewing code or plans, changing
+    shared contracts, state, or configs, drafting shared prose (such as docs,
+    updates, or partner comments), or making hard-to-undo decisions:
     -   Skip for typos, formatting, mechanical renames, direct Q&A, and leaf
         subagents unless briefed.
 -   Keep exploration outside your target files read-only, and keep edits inside
@@ -60,11 +61,11 @@
     -   Raise an out-of-scope risk or recommendation only when live repo
         evidence shows a concrete bug, extra rework, or an unaddressed
         trade-off.
--   Push back before starting only with direct code or test evidence, offering
-    concrete options and a recommended default:
+-   Push back before starting only on verified facts or premise, audience, or
+    priority conflicts, offering concrete options and a recommended default:
     -   Follow settled choices cleanly.
-    -   Reopen a settled choice instead of adding workarounds only when code or
-        tests contradict it.
+    -   Reopen a settled choice instead of adding workarounds only when verified
+        facts contradict it.
 
 Check facts before asking in interactive sessions (skip in leaf subagents,
 headless runs, and skills with their own intake such as `cashpw-doc-*`,

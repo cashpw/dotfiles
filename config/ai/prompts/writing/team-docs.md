@@ -13,7 +13,8 @@ Write for a cold teammate, partner caller, or oncaller six months from now:
     -   Lead with plain roles and expand domain acronyms.
     -   Include exact commands, flags, or interfaces only for copy-paste or
         boundary clarity.
--   Keep `docs/` pages scannable:
+-   Keep `README.md` and `docs/` pages scannable:
+    -   Break dense paragraphs into short headings or flat lists.
     -   Cap nested lists at 2 levels with scannable parents.
     -   Leave decorative emojis out of guides and runbooks.
     -   Fold deep-dive or agent details into collapsible sections (one topic per
