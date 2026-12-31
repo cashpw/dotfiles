@@ -27,7 +27,23 @@ TERM=dumb ~/.config/emacs/bin/doom -! --pager cat doctor
 ## Testing Lisp libraries (`lisp/*-test.el`) and tangled config (`tests.el`)
 
 ```bash
-B="$(ls -d ~/.config/emacs/.local/straight/build-*/ | tail -n 1)" && emacs --batch -Q -L ~/proj/dotfiles/config/doom/lisp -L "${B}org" -L "${B}org-fc" -L "${B}persist" -L "${B}hydra" -L "${B}ox-hugo" -L "${B}tomelr" -L "${B}dash" -L "${B}s" -L "${B}f" -L "${B}compat" -L "${B}citeproc" -L "${B}parsebib" -L "${B}queue" -L "${B}string-inflection" -L "${B}request" -L "${B}jsonrpc" -L "${B}eglot" -L "${B}refactor" -L "${B}flymake" -L "${B}visual-fill-column" -l cashpw-agent-notes-test -l cashpw-blog-test -l cashpw-browser-test -l cashpw-display-guards-test -l cashpw-fc-test -l cashpw-fc-ui-test -l cashpw-hang-debug-test -l cashpw-org-todo-meta-test -l cashpw-projectile-titles-test -l cashpw-prose-test -l cashpw-time-test -l cashpw-weather-test -f ert-run-tests-batch-and-exit
+(
+  B="$(ls -d ~/.config/emacs/.local/straight/build-*/ | tail -n 1)"
+  set --
+  for f in ~/proj/dotfiles/config/doom/lisp/*-test.el; do
+    [ -e "$f" ] || continue
+    set -- "$@" -l "$(basename "$f" .el)"
+  done
+  emacs --batch -Q \
+    -L ~/proj/dotfiles/config/doom/lisp \
+    -L "${B}org" -L "${B}org-fc" -L "${B}persist" -L "${B}hydra" \
+    -L "${B}ox-hugo" -L "${B}tomelr" -L "${B}dash" -L "${B}s" -L "${B}f" \
+    -L "${B}compat" -L "${B}citeproc" -L "${B}parsebib" -L "${B}queue" \
+    -L "${B}string-inflection" -L "${B}request" \
+    -L "${B}jsonrpc" -L "${B}eglot" -L "${B}refactor" -L "${B}flymake" \
+    -L "${B}visual-fill-column" \
+    "$@" -f ert-run-tests-batch-and-exit
+)
 ```
 
 To run the tangled `tests.el` suite against an isolated headless daemon:
@@ -42,8 +58,8 @@ emacsclient --socket-name "$SOCK" --eval '(progn (load (expand-file-name "~/proj
 ## Organization and lazy-loading
 
 -   **Selective 2-tier literate structure**: Group related configuration in conceptual `config-personal-*.org` modules included from `config-personal.org`. Split out a dedicated per-package `.org` file only when a package exceeds ~250-300 lines or owns a standalone workflow (for example `gptel`, `org-super-agenda`, `notmuch`, `elfeed`); avoid creating dozens of tiny per-package files.
--   **Extract complex Elisp into `lisp/`**: Move non-trivial custom logic and helpers out of `.org` into standalone `lisp/cashpw-*.el` libraries with matching `lisp/cashpw-*-test.el` ERT suites (following `cashpw-blog.el` and `cashpw-agent-notes.el`), keeping `.org` files thin and declarative.
--   **Keep `README.md` in sync**: Whenever adding, renaming, or splitting a module or `lisp/` file, update the bulleted file overview (`- <file>: short conceptual description`) in [README.md](README.md).
+-   **Extract cohesive Elisp into `lisp/`**: Prefer encapsulating custom logic into dedicated standalone `lisp/cashpw-*.el` libraries with matching `lisp/cashpw-*-test.el` ERT suites (small single-purpose libraries like `cashpw-isbn.el` and `cashpw-biblio.el` are encouraged alongside larger modules like `cashpw-blog.el`), keeping `.org` files thin and declarative. Keep external `require`s lazy and inject personal secrets or paths via `defcustom` so `-Q` ERT suites stay fast without extra `-L` flags; wire interactive entrypoints with `:commands` and non-interactive helpers with `:autoload`.
+-   **Keep `README.md` and `lisp/README.md` in sync**: Whenever adding, renaming, or splitting a module or `lisp/` file, update the overviews in [README.md](README.md) and [lisp/README.md](lisp/README.md).
 -   **Defer `use-package!` blocks where natural**: `use-package-always-defer` is `nil` here, so add `:after`, `:commands`, `:hook`, `:mode`, or `:defer t` on standalone non-core packages. Prioritize config fluency, legibility, and runtime performance over aggressive startup-time micro-optimizations (Emacs runs as a daemon), and keep interactive `SPC` entrypoints at top level with explicit `require` inside the command.
 
 ## Optional local overlay

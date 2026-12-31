@@ -48,10 +48,6 @@
 
 (package! persist)
 
-(package! isbn
-  :recipe (:host github
-           :repo "cashpw/isbn.el"))
-
 (package! titlecase)
 
 (package! whisper

@@ -1023,7 +1023,7 @@ See [[*Mail][Mail]].
    :n "i" #'cashpw/eww-download-image-add-to-gallery)
 
   (:localleader
-   :n "@" #'cashpw/zotra-add-entry-from-eww
+   :n "@" #'cashpw-biblio-zotra-add-entry-from-eww
    :desc "jump to hedaing" "." #'+eww/jump-to-heading-on-page))
 
   (map!
@@ -1035,7 +1035,7 @@ See [[*Mail][Mail]].
   (:prefix
    ("@" . "Citation")
    :n "a" #'zotra-add-entry
-   :n "b" #'cashpw/google-books-select-isbn-and-add-citation
+   :n "b" #'cashpw-biblio-google-books-add-citation
    :n "@" #'org-cite-insert)
   (:prefix ("b") :n "RET" #'org-table-copy-down)
   (:prefix
@@ -1268,9 +1268,7 @@ See [[*Mail][Mail]].
    :n "O" #'cashpw/org-roam-open-ref
    (:prefix
     ("o")
-    :n "r" #'citar-org-roam-ref-add
-    ;; #'cashpw/org-roam-add-citation-as-ref
-    )
+    :n "r" #'citar-org-roam-ref-add)
    (:prefix ("l" . "link") :n "q" #'cashpw/org-roam-insert-tag-link))
   (:prefix
    ("q" . "tag")

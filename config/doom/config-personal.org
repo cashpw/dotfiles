@@ -273,27 +273,6 @@ CALLBACK should accept one argument, the output string."
            (funcall callback (s-trim output))))))))
 #+end_src
 
-*** =cashpw/string-normalize-length=
-
-#+begin_src emacs-lisp :tangle config-personal.el :results none
-(defun cashpw/string-normalize-length
-    (str max-length &optional truncation-char padding-char)
-  "Return a version of STR of length MAX-LENGTH.
-If STR is shorter than MAX-LENGTH, pad it out with PADDING-CHAR.
-
-If STR is equal to MAX-LENGTH, return as-is.
-
-If STR is longer than MAX-LENGTH, return a substring of MAX-LENGTH with the last char replaced with elipsis, or TRUNCATION-CHAR."
-  (unless (stringp str) (user-error "Expected a string"))
-  (cond
-   ((> (length str) max-length)
-    (concat (substring str 0 (1- max-length)) (or truncation-char "…")))
-   ((< (length str) max-length)
-    (string-pad str max-length padding-char))
-   (t
-    str)))
-#+end_src
-
 *** =grep=
 
 #+begin_src emacs-lisp :tangle config-personal.el :results none
@@ -868,31 +847,6 @@ Persists Emacs Lisp variable values across sessions.
 
 #+begin_src emacs-lisp :tangle config-personal.el :results none
 (use-package! persist)
-#+end_src
-
-*** =isbn=
-
-Utilities for fetching and formatting ISBN numbers via Google Books.
-
-**** Package
-
-#+begin_src emacs-lisp :tangle packages-personal.el
-(package! isbn
-  :recipe (:host github
-           :repo "cashpw/isbn.el"))
-#+end_src
-
-**** Config
-
-#+begin_src emacs-lisp :tangle config-personal.el :results none
-(use-package!
-    isbn
-  :config
-  (defun cashpw/isbn-select-from-buffer ()
-    "Return selected isbn from buffer."
-    (let* ((isbn-10s (isbn-10-get-all-in-buffer))
-           (isbn-13s (isbn-13-get-all-in-buffer)))
-      (completing-read "ISBN: " (append isbn-10s isbn-13s) nil t))))
 #+end_src
 
 *** =titlecase=

@@ -436,23 +436,6 @@ TODO_AUTHOR, [cite:@${citekey}]
    :node (org-roam-node-create :title title)
    :props '(:finalize find-file)))
 
-(defun cashpw/format-cited-author-for-org-roam (raw-authors)
-  "Format RAW-AUTHORS for use in Org-roam by converting 'Surname, Firstname' to 'Firstname Surname'."
-  (if (not (s-contains? "," raw-authors))
-      raw-authors
-    (cond
-     ( ;; e.g. "Doe, Jane and Doe, John"
-      (s-contains? " and " raw-authors)
-      (s-join
-       " and "
-       (mapcar
-        (lambda (author)
-          (s-join " " (reverse (s-split ", " author))))
-        (s-split " and " raw-authors 'omit-nulls))))
-     ( ;; e.g. "Doe, Jane"
-      t
-      (s-join " " (reverse (s-split ", " raw-authors 'omit-nulls)))))))
-
 (defun cashpw/org-roam-node-from-cite ()
   "Create a roam node based on bibliography citation.
 
@@ -460,11 +443,11 @@ See: https://jethrokuan.github.io/org-roam-guide"
   (interactive)
   (let* ((entry (citar-select-ref))
          (author
-          (cashpw/format-cited-author-for-org-roam
-           (citar-format--entry
-            (citar-format--parse "${author editor journal}") entry)))
-         (citation-title
-          (citar-format--entry (citar-format--parse "${title}") entry))
+          (let ((names (citar-get-display-value '("author" "editor") entry)))
+            (if (string-empty-p names)
+                (citar-get-display-value '("journaltitle" "journal") entry)
+              (cashpw-biblio-format-authors names " and "))))
+         (citation-title (citar-get-display-value '("title") entry))
          (default-title
           (cond
            ((string-empty-p citation-title)
@@ -741,15 +724,9 @@ The list starts with Monday and ends with Sunday."
 * Roam Packages
 
 
-** =zotra=, bibliography
+** Bibliography
 
-#+begin_quote
-This emacs library provides functions to fetch bibliographic information in different formats (e.g. bibtex) using website urls or search identifiers (e.g. DOI). It also provides functions to fetch attachments (e.g. PDF files) associated with a url.
-
-This is done using [[https://www.zotero.org/support/translators][ZOtero TRAnslators]], but without using the Zotero client.
-
-[[github:mpedramfar/zotra][mpedramfar/zotra]]
-#+end_quote
+Bibliography ingestion, ISBN extraction, BibTeX autokeys, and Citar display formatting live in =lisp/cashpw-isbn.el= (covered by =lisp/cashpw-isbn-test.el=) and =lisp/cashpw-biblio.el= (covered by =lisp/cashpw-biblio-test.el=). Doom installs =citar= and =citar-org-roam= via =:tools biblio=; =zotra= fetches BibLaTeX entries via Zotero translators ([[github:mpedramfar/zotra][mpedramfar/zotra]]).
 
 *** Package
 
@@ -760,675 +737,136 @@ This is done using [[https://www.zotero.org/support/translators][ZOtero TRAnslat
 *** Config
 
 #+begin_src emacs-lisp :tangle config-personal.el :results none
-(use-package!
-    zotra
+;; Set `citar-bibliography' before `oc' or `citar' load so Doom's `:tools biblio'
+;; wires `org-cite-global-bibliography' reliably regardless of load order.
+(setq citar-bibliography cashpw/bibliographies)
+
+(after! oc
+  (setq org-cite-global-bibliography cashpw/bibliographies))
+
+(use-package! cashpw-biblio
+  :load-path (lambda () (expand-file-name "lisp" doom-user-dir))
+  :commands (cashpw-biblio-bibtex-clean-entry
+             cashpw-biblio-zotra-add-entry-from-eww
+             cashpw-biblio-google-books-add-citation)
+  :autoload (cashpw-biblio-format-authors
+             cashpw-biblio-bibtex-autokey-get-year
+             cashpw-biblio-bibtex-generate-autokey
+             cashpw-biblio-zotra-redirect-youtube)
   :custom
-  ;; (zotra-backend 'zotra-server)
-  ;; (zotra-local-server-directory (expand-file-name "~/.local/share/zotra-server"))
+  (cashpw-biblio-google-books-api-key
+   (lambda ()
+     (require 'secret)
+     (secret-get "google-books" nil (cashpw/allow-missing-secret-p)))))
+
+(after! bibtex
+  (setq
+   bibtex-entry-format '(opts-or-alts numerical-fields)
+   bibtex-autokey-edit-before-use nil
+   bibtex-autokey-year-length 4
+   bibtex-autokey-name-year-separator ""
+   bibtex-autokey-year-title-separator ""
+   bibtex-autokey-titleword-separator ""
+   bibtex-autokey-titlewords 5
+   bibtex-autokey-titlewords-stretch 1
+   bibtex-autokey-titleword-length 'infty
+   bibtex-autokey-titleword-ignore
+   '("A" "An" "On" "The" "Eine?" "Der" "Die" "Das"
+     ".*[^[:upper:][:lower:]0-9].*")
+   bibtex-autokey-name-case-convert-function #'identity
+   bibtex-autokey-titleword-case-convert-function #'capitalize)
+  ;; Register Zotero/personal entry types before activating BibLaTeX dialect
+  ;; so `bibtex-entry-alist' and entry-head regexps pick them up.
+  (dolist (alias '(("Video" "Video" "Misc")
+                   ("Movie" "Movie" "Misc")
+                   ("Artwork" "Artwork" "Misc")
+                   ("Audio" "Audio" "Misc")))
+    (add-to-list 'bibtex-biblatex-entry-alist alias t))
+  (bibtex-set-dialect 'biblatex)
+  (setq-hook! 'bibtex-mode-hook
+    indent-tabs-mode nil
+    apheleia-inhibit t)
+  (advice-add 'bibtex-autokey-get-year
+              :override #'cashpw-biblio-bibtex-autokey-get-year)
+  (advice-add 'bibtex-generate-autokey
+              :override #'cashpw-biblio-bibtex-generate-autokey))
+
+(use-package! zotra
+  :commands (zotra-add-entry)
+  :custom
   (zotra-backend 'translation-server)
-  (zotra-local-server-directory (expand-file-name "~/third-party/translation-server"))
+  (zotra-local-server-directory
+   (expand-file-name "~/third-party/translation-server"))
   (zotra-url-retrieve-timeout 30)
   (zotra-use-curl t)
   (zotra-default-bibliography cashpw/path--notes-bibliography)
-  (zotra-after-get-bibtex-entry-hook nil)
+  (zotra-after-get-bibtex-entry-hook '(cashpw-biblio-bibtex-clean-entry))
   (zotra-default-entry-format "biblatex")
-  ;; (zotra-default-entry-format "zotero")
-
-  (bibtex-dialect 'biblatex)
-  (bibtex-entry-format
-   '(opts-or-alts
-     ;; required-fields
-     numerical-fields))
-  (bibtex-autokey-edit-before-use nil)
-  (bibtex-autokey-year-length 4)
-  (bibtex-autokey-name-year-separator "")
-  (bibtex-autokey-year-title-separator "")
-  (bibtex-autokey-titleword-separator "")
-  (bibtex-autokey-titlewords 5)
-  (bibtex-autokey-titlewords-stretch 1)
-  (bibtex-autokey-titleword-length 'infty)
-  (bibtex-autokey-titleword-ignore
-   '("A"
-     "An"
-     "On"
-     "The"
-     "Eine?"
-     "Der"
-     "Die"
-     "Das"
-     ".*[^[:upper:][:lower:]0-9].*"))
-  (bibtex-autokey-name-case-convert-function #'identity)
-  (bibtex-autokey-titleword-case-convert-function
-   (lambda (str) (titlecase--string str nil)))
-
-  (bibtex-biblatex-entry-alist
-   ;; Compare in biblatex documentation:
-   ;; Sec. 2.1.1  Regular types (required and optional fields)
-   ;; Sec. 2.2.5  Field Aliases
-   ;; Appendix A  Default Crossref setup
-   '(("Article" "Article in Journal"
-      (("author") ("title")
-       ("journaltitle" nil nil 3) ("journal" nil nil -3)
-       ("date" nil nil 1) ("year" nil nil -1))
-      nil
-      (("translator") ("annotator") ("commentator") ("subtitle") ("titleaddon")
-       ("editor") ("editora") ("editorb") ("editorc") ("journalsubtitle")
-       ("journaltitleaddon") ("issuetitle") ("issuesubtitle") ("issuetitleaddon")
-       ("language") ("origlanguage") ("series") ("volume") ("number") ("eid")
-       ("issue") ("month") ("pages") ("version") ("note") ("issn")
-       ("addendum") ("pubstate") ("doi")
-       ("eprint") ("eprintclass" nil nil 4) ("primaryclass" nil nil -4)
-       ("eprinttype" nil nil 5) ("archiveprefix" nil nil -5)
-       ("url") ("urldate")))
-     ("Book" "Single-Volume Book"
-      (("author") ("title")
-       ("date" nil nil 1) ("year" nil nil -1))
-      nil
-      (("editor") ("editora") ("editorb") ("editorc")
-       ("translator") ("annotator") ("commentator")
-       ("introduction") ("foreword") ("afterword") ("subtitle") ("titleaddon")
-       ("maintitle") ("mainsubtitle") ("maintitleaddon")
-       ("language") ("origlanguage") ("volume") ("part") ("edition") ("volumes")
-       ("series") ("number") ("note") ("publisher")
-       ("location" nil nil 2) ("address" nil nil -2) ("isbn") ("eid")
-       ("chapter") ("pages") ("pagetotal") ("addendum") ("pubstate") ("doi")
-       ("eprint") ("eprintclass" nil nil 4) ("primaryclass" nil nil -4)
-       ("eprinttype" nil nil 5) ("archiveprefix" nil nil -5)
-       ("url") ("urldate")))
-     ("MVBook" "Multi-Volume Book"
-      (("author") ("title")
-       ("date" nil nil 1) ("year" nil nil -1))
-      nil
-      (("editor") ("editora") ("editorb") ("editorc")
-       ("translator") ("annotator") ("commentator")
-       ("introduction") ("foreword") ("afterword") ("subtitle")
-       ("titleaddon") ("language") ("origlanguage") ("edition") ("volumes")
-       ("series") ("number") ("note") ("publisher")
-       ("location" nil nil 2) ("address" nil nil -2)
-       ("isbn") ("pagetotal") ("addendum") ("pubstate") ("doi")
-       ("eprint") ("eprintclass" nil nil 4) ("primaryclass" nil nil -4)
-       ("eprinttype" nil nil 5) ("archiveprefix" nil nil -5)
-       ("url") ("urldate")))
-     ("InBook" "Chapter or Pages in a Book"
-      (("title") ("date" nil nil 1) ("year" nil nil -1))
-      (("author") ("booktitle"))
-      (("bookauthor") ("editor") ("editora") ("editorb") ("editorc")
-       ("translator") ("annotator") ("commentator") ("introduction") ("foreword")
-       ("afterword") ("subtitle") ("titleaddon") ("maintitle") ("mainsubtitle")
-       ("maintitleaddon") ("booksubtitle") ("booktitleaddon")
-       ("language") ("origlanguage") ("volume") ("part") ("edition") ("volumes")
-       ("series") ("number") ("note") ("publisher")
-       ("location" nil nil 2) ("address" nil nil -2) ("isbn") ("eid")
-       ("chapter") ("pages") ("addendum") ("pubstate") ("doi")
-       ("eprint") ("eprintclass" nil nil 4) ("primaryclass" nil nil -4)
-       ("eprinttype" nil nil 5) ("archiveprefix" nil nil -5)
-       ("url") ("urldate")))
-     ("BookInBook" "Book in Collection" ; same as @inbook
-      (("title") ("date" nil nil 1) ("year" nil nil -1))
-      (("author") ("booktitle"))
-      (("bookauthor") ("editor") ("editora") ("editorb") ("editorc")
-       ("translator") ("annotator") ("commentator") ("introduction") ("foreword")
-       ("afterword") ("subtitle") ("titleaddon") ("maintitle") ("mainsubtitle")
-       ("maintitleaddon") ("booksubtitle") ("booktitleaddon")
-       ("language") ("origlanguage") ("volume") ("part") ("edition") ("volumes")
-       ("series") ("number") ("note") ("publisher")
-       ("location" nil nil 2) ("address" nil nil -2) ("isbn") ("eid")
-       ("chapter") ("pages") ("addendum") ("pubstate") ("doi")
-       ("eprint") ("eprintclass" nil nil 4) ("primaryclass" nil nil -4)
-       ("eprinttype" nil nil 5) ("archiveprefix" nil nil -5)
-       ("url") ("urldate")))
-     ("SuppBook" "Supplemental Material in a Book" ; same as @inbook
-      (("title") ("date" nil nil 1) ("year" nil nil -1))
-      (("author") ("booktitle"))
-      (("bookauthor") ("editor") ("editora") ("editorb") ("editorc")
-       ("translator") ("annotator") ("commentator") ("introduction") ("foreword")
-       ("afterword") ("subtitle") ("titleaddon") ("maintitle") ("mainsubtitle")
-       ("maintitleaddon") ("booksubtitle") ("booktitleaddon")
-       ("language") ("origlanguage") ("volume") ("part") ("edition") ("volumes")
-       ("series") ("number") ("note") ("publisher")
-       ("location" nil nil 2) ("address" nil nil -2) ("isbn") ("eid")
-       ("chapter") ("pages") ("addendum") ("pubstate") ("doi")
-       ("eprint")("eprintclass" nil nil 4) ("primaryclass" nil nil -4)
-       ("eprinttype" nil nil 5) ("archiveprefix" nil nil -5)
-       ("url") ("urldate")))
-     ("Booklet" "Booklet (Bound, but no Publisher)"
-      (("author" nil nil 0) ("editor" nil nil 0) ("title")
-       ("date" nil nil 1) ("year" nil nil -1))
-      nil
-      (("subtitle") ("titleaddon") ("language") ("howpublished") ("type")
-       ("note") ("location" nil nil 2) ("address" nil nil -2)
-       ("eid") ("chapter") ("pages") ("pagetotal")
-       ("addendum") ("pubstate") ("doi")
-       ("eprint") ("eprintclass" nil nil 4) ("primaryclass" nil nil -4)
-       ("eprinttype" nil nil 5) ("archiveprefix" nil nil -5)
-       ("url") ("urldate")))
-     ("Collection" "Single-Volume Collection"
-      (("editor") ("title")
-       ("date" nil nil 1) ("year" nil nil -1))
-      nil
-      (("editora") ("editorb") ("editorc") ("translator") ("annotator")
-       ("commentator") ("introduction") ("foreword") ("afterword")
-       ("subtitle") ("titleaddon") ("maintitle") ("mainsubtitle")
-       ("maintitleaddon") ("language") ("origlanguage") ("volume")
-       ("part") ("edition") ("volumes") ("series") ("number") ("note")
-       ("publisher") ("location" nil nil 2) ("address" nil nil -2)
-       ("isbn") ("eid") ("chapter") ("pages")
-       ("pagetotal") ("addendum") ("pubstate") ("doi")
-       ("eprint") ("eprintclass" nil nil 4) ("primaryclass" nil nil -4)
-       ("eprinttype" nil nil 5) ("archiveprefix" nil nil -5)
-       ("url") ("urldate")))
-     ("MVCollection" "Multi-Volume Collection"
-      (("editor") ("title")
-       ("date" nil nil 1) ("year" nil nil -1))
-      nil
-      (("editora") ("editorb") ("editorc") ("translator") ("annotator")
-       ("commentator") ("introduction") ("foreword") ("afterword")
-       ("subtitle") ("titleaddon") ("language") ("origlanguage") ("edition")
-       ("volumes") ("series") ("number") ("note") ("publisher")
-       ("location" nil nil 2) ("address" nil nil -2)
-       ("isbn") ("pagetotal") ("addendum") ("pubstate") ("doi")
-       ("eprint") ("eprintclass" nil nil 4) ("primaryclass" nil nil -4)
-       ("eprinttype" nil nil 5) ("archiveprefix" nil nil -5)
-       ("url") ("urldate")))
-     ("InCollection" "Article in a Collection"
-      (("author") ("title")
-       ("date" nil nil 1) ("year" nil nil -1))
-      (("booktitle"))
-      (("editor") ("editora") ("editorb") ("editorc") ("translator")
-       ("annotator") ("commentator") ("introduction") ("foreword") ("afterword")
-       ("subtitle") ("titleaddon") ("maintitle") ("mainsubtitle")
-       ("maintitleaddon") ("booksubtitle") ("booktitleaddon")
-       ("language") ("origlanguage") ("volume") ("part") ("edition")
-       ("volumes") ("series") ("number") ("note") ("publisher")
-       ("location" nil nil 2) ("address" nil nil -2)
-       ("isbn") ("eid") ("chapter") ("pages") ("addendum") ("pubstate") ("doi")
-       ("eprint") ("eprintclass" nil nil 4) ("primaryclass" nil nil -4)
-       ("eprinttype" nil nil 5) ("archiveprefix" nil nil -5)
-       ("url") ("urldate")))
-     ("SuppCollection" "Supplemental Material in a Collection" ; same as @incollection
-      (("author") ("title")
-       ("date" nil nil 1) ("year" nil nil -1))
-      (("booktitle"))
-      (("editor") ("editora") ("editorb") ("editorc") ("translator")
-       ("annotator") ("commentator") ("introduction") ("foreword") ("afterword")
-       ("subtitle") ("titleaddon") ("maintitle") ("mainsubtitle")
-       ("maintitleaddon") ("booksubtitle") ("booktitleaddon")
-       ("language") ("origlanguage") ("volume") ("part") ("edition")
-       ("volumes") ("series") ("number") ("note") ("publisher")
-       ("location" nil nil 2) ("address" nil nil -2)
-       ("isbn") ("eid") ("chapter") ("pages") ("addendum") ("pubstate") ("doi")
-       ("eprint") ("eprintclass" nil nil 4) ("primaryclass" nil nil -4)
-       ("eprinttype" nil nil 5) ("archiveprefix" nil nil -5)
-       ("url") ("urldate")))
-     ("Dataset" "Data Set"
-      (("author" nil nil 0) ("editor" nil nil 0) ("title")
-       ("date" nil nil 1) ("year" nil nil -1))
-      nil
-      (("subtitle") ("titleaddon") ("language") ("edition") ("type") ("series")
-       ("number") ("version") ("note") ("organization") ("publisher")
-       ("location" nil nil 2) ("address" nil nil -2)
-       ("addendum") ("pubstate") ("doi")
-       ("eprint") ("eprintclass" nil nil 4) ("primaryclass" nil nil -4)
-       ("eprinttype" nil nil 5) ("archiveprefix" nil nil -5)
-       ("url") ("urldate")))
-     ("Manual" "Technical Manual"
-      (("author" nil nil 0) ("editor" nil nil 0) ("title")
-       ("date" nil nil 1) ("year" nil nil -1))
-      nil
-      (("subtitle") ("titleaddon") ("language") ("edition")
-       ("type") ("series") ("number") ("version") ("note")
-       ("organization") ("publisher")
-       ("location" nil nil 2) ("address" nil nil -2)
-       ("isbn") ("eid") ("chapter")
-       ("pages") ("pagetotal") ("addendum") ("pubstate") ("doi")
-       ("eprint") ("eprintclass" nil nil 4) ("primaryclass" nil nil -4)
-       ("eprinttype" nil nil 5) ("archiveprefix" nil nil -5)
-       ("url") ("urldate")))
-
-     ("Misc" "Miscellaneous"
-      (("author" nil nil 0) ("editor" nil nil 0) ("title")
-       ("date" nil nil 1) ("year" nil nil -1))
-      nil
-      (("subtitle") ("titleaddon") ("language") ("howpublished") ("type")
-       ("version") ("note") ("organization")
-       ("location" nil nil 2) ("address" nil nil -2)
-       ("month") ("addendum") ("pubstate") ("doi")
-       ("eprint") ("eprintclass" nil nil 4) ("primaryclass" nil nil -4)
-       ("eprinttype" nil nil 5) ("archiveprefix" nil nil -5)
-       ("url") ("urldate")))
-     ("Online" "Online Resource"
-      (("author" nil nil 0) ("editor" nil nil 0) ("title")
-       ("date" nil nil 1) ("year" nil nil -1)
-       ("doi" nil nil 2) ("eprint" nil nil 2) ("url" nil nil 2))
-      nil
-      (("subtitle") ("titleaddon") ("language") ("version") ("note")
-       ("organization") ("month") ("addendum")
-       ("pubstate") ("eprintclass" nil nil 4) ("primaryclass" nil nil -4)
-       ("eprinttype" nil nil 5) ("archiveprefix" nil nil -5) ("urldate")))
-     ("Patent" "Patent"
-      (("author") ("title") ("number")
-       ("date" nil nil 1) ("year" nil nil -1))
-      nil
-      (("holder") ("subtitle") ("titleaddon") ("type") ("version")
-       ("location" nil nil 2) ("address" nil nil -2)
-       ("note") ("month") ("addendum") ("pubstate") ("doi")
-       ("eprint") ("eprintclass" nil nil 4) ("primaryclass" nil nil -4)
-       ("eprinttype" nil nil 5) ("archiveprefix" nil nil -5)
-       ("url") ("urldate")))
-     ("Periodical" "Complete Issue of a Periodical"
-      (("editor") ("title")
-       ("date" nil nil 1) ("year" nil nil -1))
-      nil
-      (("editora") ("editorb") ("editorc") ("subtitle") ("titleaddon")
-       ("issuetitle") ("issuesubtitle") ("issuetitleaddon") ("language")
-       ("series") ("volume") ("number") ("issue")
-       ("month") ("note") ("issn") ("addendum") ("pubstate") ("doi")
-       ("eprint") ("eprintclass" nil nil 4) ("primaryclass" nil nil -4)
-       ("eprinttype" nil nil 5) ("archiveprefix" nil nil -5)
-       ("url") ("urldate")))
-     ("SuppPeriodical" "Supplemental Material in a Periodical" ; same as @article
-      (("author") ("title")
-       ("journaltitle" nil nil 3) ("journal" nil nil -3)
-       ("date" nil nil 1) ("year" nil nil -1))
-      nil
-      (("translator") ("annotator") ("commentator") ("subtitle") ("titleaddon")
-       ("editor") ("editora") ("editorb") ("editorc") ("journalsubtitle")
-       ("journaltitleaddon") ("issuetitle") ("issuesubtitle") ("issuetitleaddon")
-       ("language") ("origlanguage") ("series") ("volume") ("number") ("eid")
-       ("issue") ("month") ("pages") ("version") ("note") ("issn")
-       ("addendum") ("pubstate") ("doi")
-       ("eprint") ("eprintclass" nil nil 4) ("primaryclass" nil nil -4)
-       ("eprinttype" nil nil 5) ("archiveprefix" nil nil -5)
-       ("url") ("urldate")))
-     ("Proceedings" "Single-Volume Conference Proceedings"
-      (("title") ("date" nil nil 1) ("year" nil nil -1))
-      nil
-      (("editor") ("subtitle") ("titleaddon") ("maintitle") ("mainsubtitle")
-       ("maintitleaddon") ("eventtitle") ("eventtitleaddon") ("eventdate")
-       ("venue") ("language") ("volume") ("part") ("volumes") ("series")
-       ("number") ("note") ("organization") ("publisher")
-       ("location" nil nil 2) ("address" nil nil -2) ("month")
-       ("isbn") ("eid") ("chapter") ("pages") ("pagetotal") ("addendum")
-       ("pubstate") ("doi")
-       ("eprint") ("eprintclass" nil nil 4) ("primaryclass" nil nil -4)
-       ("eprinttype" nil nil 5) ("archiveprefix" nil nil -5)
-       ("url") ("urldate")))
-     ("MVProceedings" "Multi-Volume Conference Proceedings"
-      (("title") ("date" nil nil 1) ("year" nil nil -1))
-      nil
-      (("editor") ("subtitle") ("titleaddon") ("eventtitle") ("eventtitleaddon")
-       ("eventdate") ("venue") ("language") ("volumes") ("series") ("number")
-       ("note") ("organization") ("publisher")
-       ("location" nil nil 2) ("address" nil nil -2) ("month")
-       ("isbn") ("pagetotal") ("addendum") ("pubstate") ("doi")
-       ("eprint") ("eprintclass" nil nil 4) ("primaryclass" nil nil -4)
-       ("eprinttype" nil nil 5) ("archiveprefix" nil nil -5)
-       ("url") ("urldate")))
-     ("InProceedings" "Article in Conference Proceedings"
-      (("author") ("title")
-       ("date" nil nil 1) ("year" nil nil -1))
-      (("booktitle"))
-      (("editor") ("subtitle") ("titleaddon") ("maintitle") ("mainsubtitle")
-       ("maintitleaddon") ("booksubtitle") ("booktitleaddon")
-       ("eventtitle") ("eventtitleaddon") ("eventdate") ("venue") ("language")
-       ("volume") ("part") ("volumes") ("series") ("number") ("note")
-       ("organization") ("publisher")
-       ("location" nil nil 2) ("address" nil nil -2) ("month") ("isbn") ("eid")
-       ("chapter") ("pages") ("addendum") ("pubstate") ("doi")
-       ("eprint") ("eprintclass" nil nil 4) ("primaryclass" nil nil -4)
-       ("eprinttype" nil nil 5) ("archiveprefix" nil nil -5)
-       ("url") ("urldate")))
-     ("Conference" "Article in Conference Proceedings" ; same as InProceedings
-      (("author")
-       ("title" "Title of the article in proceedings (BibTeX converts it to lowercase)"))
-      (("booktitle" "Name of the conference proceedings")
-       ("year"))
-      (("editor")
-       ("volume" "Volume of the conference proceedings in the series")
-       ("number" "Number of the conference proceedings in a small series (overwritten by volume)")
-       ("series" "Series in which the conference proceedings appeared")
-       ("pages" "Pages in the conference proceedings")
-       ("month") ("address")
-       ("organization" "Sponsoring organization of the conference")
-       ("publisher" "Publishing company, its location")
-       ("note")))
-     ("Reference" "Single-Volume Work of Reference" ; same as @collection
-      (("editor") ("title") ("date" nil nil 1) ("year" nil nil -1))
-      nil
-      (("editora") ("editorb") ("editorc") ("translator") ("annotator")
-       ("commentator") ("introduction") ("foreword") ("afterword")
-       ("subtitle") ("titleaddon") ("maintitle") ("mainsubtitle")
-       ("maintitleaddon") ("language") ("origlanguage") ("volume")
-       ("part") ("edition") ("volumes") ("series") ("number") ("note")
-       ("publisher") ("location" nil nil 2) ("address" nil nil -2)
-       ("isbn") ("eid") ("chapter") ("pages")
-       ("pagetotal") ("addendum") ("pubstate") ("doi")
-       ("eprint") ("eprintclass" nil nil 4) ("primaryclass" nil nil -4)
-       ("eprinttype" nil nil 5) ("archiveprefix" nil nil -5)
-       ("url") ("urldate")))
-     ("MVReference" "Multi-Volume Work of Reference" ; same as @mvcollection
-      (("editor") ("title") ("date" nil nil 1) ("year" nil nil -1))
-      nil
-      (("editora") ("editorb") ("editorc") ("translator") ("annotator")
-       ("commentator") ("introduction") ("foreword") ("afterword")
-       ("subtitle") ("titleaddon") ("language") ("origlanguage") ("edition")
-       ("volumes") ("series") ("number") ("note") ("publisher")
-       ("location" nil nil 2) ("address" nil nil -2)
-       ("isbn") ("pagetotal") ("addendum") ("pubstate") ("doi")
-       ("eprint") ("eprintclass" nil nil 4) ("primaryclass" nil nil -4)
-       ("eprinttype" nil nil 5) ("archiveprefix" nil nil -5)
-       ("url") ("urldate")))
-     ("InReference" "Article in a Work of Reference" ; same as @incollection
-      (("author") ("title") ("date" nil nil 1) ("year" nil nil -1))
-      (("booktitle"))
-      (("editor") ("editora") ("editorb") ("editorc") ("translator")
-       ("annotator") ("commentator") ("introduction") ("foreword") ("afterword")
-       ("subtitle") ("titleaddon") ("maintitle") ("mainsubtitle")
-       ("maintitleaddon") ("booksubtitle") ("booktitleaddon")
-       ("language") ("origlanguage") ("volume") ("part") ("edition")
-       ("volumes") ("series") ("number") ("note") ("publisher")
-       ("location" nil nil 2) ("address" nil nil -2)
-       ("isbn") ("eid") ("chapter") ("pages") ("addendum") ("pubstate") ("doi")
-       ("eprint") ("eprintclass" nil nil 4) ("primaryclass" nil nil -4)
-       ("eprinttype" nil nil 5) ("archiveprefix" nil nil -5)
-       ("url") ("urldate")))
-     ("Report" "Technical or Research Report"
-      (("author") ("title") ("type")
-       ("institution" nil nil 6) ("school" nil nil -6)
-       ("date" nil nil 1) ("year" nil nil -1))
-      nil
-      (("subtitle") ("titleaddon") ("language") ("number") ("version") ("note")
-       ("location" nil nil 2) ("address" nil nil -2)
-       ("month") ("isrn") ("eid") ("chapter") ("pages")
-       ("pagetotal") ("addendum") ("pubstate") ("doi")
-       ("eprint") ("eprintclass" nil nil 4) ("primaryclass" nil nil -4)
-       ("eprinttype" nil nil 5) ("archiveprefix" nil nil -5)
-       ("url") ("urldate")))
-     ("Software" "Computer Software"    ; Same as @misc.
-      (("author" nil nil 0) ("editor" nil nil 0) ("title")
-       ("date" nil nil 1) ("year" nil nil -1))
-      nil
-      (("subtitle") ("titleaddon") ("language") ("howpublished") ("type")
-       ("version") ("note") ("organization")
-       ("location" nil nil 2) ("address" nil nil -2)
-       ("month") ("addendum") ("pubstate") ("doi")
-       ("eprint") ("eprintclass" nil nil 4) ("primaryclass" nil nil -4)
-       ("eprinttype" nil nil 5) ("archiveprefix" nil nil -5)
-       ("url") ("urldate")))
-     ("Thesis" "PhD or Master's Thesis"
-      (("author") ("title") ("type")
-       ("institution" nil nil 6) ("school" nil nil -6)
-       ("date" nil nil 1) ("year" nil nil -1))
-      nil
-      (("subtitle") ("titleaddon") ("language") ("note")
-       ("location" nil nil 2) ("address" nil nil -2)
-       ("month") ("isbn") ("eid") ("chapter") ("pages") ("pagetotal")
-       ("addendum") ("pubstate") ("doi")
-       ("eprint") ("eprintclass" nil nil 4) ("primaryclass" nil nil -4)
-       ("eprinttype" nil nil 5) ("archiveprefix" nil nil -5)
-       ("url") ("urldate")))
-     ("PhdThesis" "PhD Thesis"
-      (("author")
-       ("title" "Title of the PhD thesis")
-       ("school" "School where the PhD thesis was written")
-       ("year"))
-      nil
-      (("type" "Type of the PhD thesis")
-       ("address" "Address of the school (if not part of field \"school\") or country")
-       ("month") ("note")))
-     ("MastersThesis" "Master's Thesis"
-      (("author")
-       ("title" "Title of the master's thesis (BibTeX converts it to lowercase)")
-       ("school" "School where the master's thesis was written")
-       ("year"))
-      nil
-      (("type" "Type of the master's thesis (if other than \"Master's thesis\")")
-       ("address" "Address of the school (if not part of field \"school\") or country")
-       ("month") ("note")))
-     ("TechReport" "Technical Report"
-      (("author")
-       ("title" "Title of the technical report (BibTeX converts it to lowercase)")
-       ("institution" "Sponsoring institution of the report")
-       ("year"))
-      nil
-      (("type" "Type of the report (if other than \"technical report\")")
-       ("number" "Number of the technical report")
-       ("address") ("month") ("note")))
-     ("Unpublished" "Unpublished"
-      (("author") ("title") ("date" nil nil 1) ("year" nil nil -1))
-      nil
-      (("subtitle") ("titleaddon") ("type") ("eventtitle") ("eventtitleaddon")
-       ("eventdate") ("venue") ("language") ("howpublished") ("note")
-       ("location" nil nil 2) ("address" nil nil -2)
-       ("isbn") ("month") ("addendum") ("pubstate") ("doi")
-       ("eprint") ("eprintclass" nil nil 4) ("primaryclass" nil nil -4)
-       ("eprinttype" nil nil 5) ("archiveprefix" nil nil -5)
-       ("url") ("urldate")))
-
-     ;; My additions
-     ;; Video is unsupported but used by Zotero and is treated as miscellaneous. I've copied Misc and renamed it to Video.
-     ("Video" "Video"
-      (("author" nil nil 0) ("editor" nil nil 0) ("title")
-       ("date" nil nil 1) ("year" nil nil -1))
-      nil
-      (("subtitle") ("titleaddon") ("language") ("howpublished") ("type")
-       ("version") ("note") ("organization")
-       ("location" nil nil 2) ("address" nil nil -2)
-       ("month") ("addendum") ("pubstate") ("doi")
-       ("eprint") ("eprintclass" nil nil 4) ("primaryclass" nil nil -4)
-       ("eprinttype" nil nil 5) ("archiveprefix" nil nil -5)
-       ("url") ("urldate")))
-     ;; Movie is unsupported but used by Zotero and is treated as miscellaneous. I've copied Misc and renamed it to Movie.
-     ("Movie" "Movie"
-      (("author" nil nil 0) ("editor" nil nil 0) ("title")
-       ("date" nil nil 1) ("year" nil nil -1))
-      nil
-      (("subtitle") ("titleaddon") ("language") ("howpublished") ("type")
-       ("version") ("note") ("organization")
-       ("location" nil nil 2) ("address" nil nil -2)
-       ("month") ("addendum") ("pubstate") ("doi")
-       ("eprint") ("eprintclass" nil nil 4) ("primaryclass" nil nil -4)
-       ("eprinttype" nil nil 5) ("archiveprefix" nil nil -5)
-       ("url") ("urldate")))))
-
-
-
   :config
-  (add-hook
-   'zotra-after-get-bibtex-entry-hook #'cashpw/bibtex-clean-entry-override-key)
-  (setq-hook! 'bibtex-mode-hook apheleia-inhibit t))
+  (add-hook 'zotra-url-redirect-functions #'cashpw-biblio-zotra-redirect-youtube))
 
-(defun cashpw/replace-tabs-with-two-spaces ()
-  "Replace all tabs in buffer with two spaces."
-  (interactive)
-  (cashpw/replace-regexp-in-buffer "\t" "  "))
+(after! citar
+  (setq citar-bibliography cashpw/bibliographies
+        citar-notes-paths (list cashpw/path--notes-dir)
+        citar-templates
+        (cons '(main . "${author editor:30%fn}     ${date year issued:4}     ${title:48}")
+              (assq-delete-all 'main (copy-alist citar-templates))))
+  (add-to-list 'citar-display-transform-functions
+               '(fn . (cashpw-biblio-format-authors))))
+#+end_src
 
-(defun cashpw/bibtex-clean-entry-override-key ()
-  "Invoke `bibtex-clean-entry' with key override."
-  (interactive)
-  (bibtex-clean-entry (bibtex-generate-autokey))
-  (cashpw/replace-tabs-with-two-spaces))
+*** Tests
 
-(defun cashpw/bibtex--read-and-set-required-fields (buffer point-or-marker)
-  "Prompt user to set missing required fields in BUFFER at POINT-OR-MARKER."
-  (save-excursion
-    (let ((window
-           (select-window
-            (display-buffer-in-side-window buffer '((side . bottom))))))
-      (with-current-buffer (window-buffer window)
-        (goto-char point-or-marker)
-        (when (looking-at bibtex-entry-maybe-empty-head)
-          (with-restriction (point)
-              (save-excursion
-                (evil-jump-item)
-                (1+ (point)))
-            (bibtex-entry-update)
-            (while (let ((case-fold-search nil))
-                     (search-forward-regexp "^\s*\\([a-z]\\|ALT\\)" nil t))
-              (let* ((field
-                      (replace-regexp-in-string
-                       "^\s*\\([^\s]*\\).*" "\\1" (org-current-line-string)))
-                     (new-value
-                      (read-string (format "%s (leave empty to skip): " field)))
-                     (new-line
-                      (when new-value
-                        (replace-regexp-in-string
-                         "{}"
-                         (format "{%s}" new-value)
-                         (org-current-line-string)))))
-                (when new-line
-                  (delete-line)
-                  (insert new-line)
-                  (newline))))
-            (bibtex-format-entry))))
-      (+workspace/close-window-or-workspace))))
-
-;; Add 'urldate'
-(defun cashpw/bibtex-autokey-get-year ()
-  "Return year field contents as a string obeying `bibtex-autokey-year-length'."
-  (let* ((str (bibtex-autokey-get-field '("date" "year" "urldate"))) ; possibly ""
-         (year (or (and (iso8601-valid-p str)
-                        (let ((year (decoded-time-year (iso8601-parse str))))
-                          (and year (number-to-string year))))
-                   ;; BibTeX permits a year field "(about 1984)", where only
-                   ;; the last four nonpunctuation characters must be numerals.
-                   (and (string-match "\\([0-9][0-9][0-9][0-9]\\)[^[:alnum:]]*\\'" str)
-                        (match-string 1 str))
-                   (user-error "Year or date field `%s' invalid" str))))
-    (substring year (max 0 (- (length year) bibtex-autokey-year-length)))))
-(advice-add 'bibtex-autokey-get-year :override #'cashpw/bibtex-autokey-get-year)
-
-(defun cashpw/bibtex-generate-autokey ()
-  "Return a key for the current bibtex entry.
-
-The key is in the form: (authors|journal)_title_year."
-  (when
-      ;; Missing required fields
-      (or (string-empty-p (bibtex-autokey-get-names))
-          (not
-           (ignore-errors
-             (bibtex-autokey-get-year))))
-    (cashpw/bibtex--read-and-set-required-fields (current-buffer) (point)))
-  (let* ((journal (bibtex-autokey-get-field "journal"))
-         (names (bibtex-autokey-get-names))
-         (title (bibtex-autokey-get-title))
-         (year
-          (or (ignore-errors
-                (bibtex-autokey-get-year))
-              ""))
-         (key
-          (substring (concat
-                      (cond
-                       ((not (string-empty-p names))
-                        (s-lex-format "${names}_"))
-                       ((not (string-empty-p journal))
-                        (s-lex-format "${journal}_")))
-                      (if (string-empty-p title)
-                          ""
-                        (s-lex-format "${title}_"))
-                      (if (string-empty-p year)
-                          ""
-                        (s-lex-format "${year}_")))
-                     0 -1)))
-    (cashpw/log "key: %s" key)
-    (if bibtex-autokey-before-presentation-function
-        (funcall bibtex-autokey-before-presentation-function key)
-      key)))
-
-(advice-add 'bibtex-generate-autokey :override #'cashpw/bibtex-generate-autokey)
-
-(defun cashpw/zotra-add-entry-from-url (url)
-  "Add an entry for the current page's URL."
-  (interactive)
-  (let
-      ((rewriters
-        (list
-         (cons
-          "https:\\/\\/www.youtube.com\\/supported_browsers\\?next_url=\\(.*\\)"
-          (lambda () (url-unhex-string (match-string 1 url)))))))
-    (zotra-add-entry
-     (if-let ((rewriter (--first (string-match (car it) url) rewriters)))
-         (funcall (cdr rewriter))
-       url))))
-
-(defun cashpw/zotra-add-entry-from-eww ()
-  "Add an entry for the current eww buffer."
-  (interactive)
-  (let ((url (plist-get eww-data :url)))
-    (cond
-     ((string-match-p "isbnsearch\\.org" url)
-      (zotra-add-entry (cashpw/isbn-select-from-buffer)))
-     (t
-      (cashpw/zotra-add-entry-from-url url)))))
-
-(after!
-  json
-  (defun cashpw/google-books--list (query key success)
-    "Return results of Google Books QUERY with api KEY.
-Invokes SUCCESS on success."
-    (request
-      "https://www.googleapis.com/books/v1/volumes"
-      :params
-      `(("key" . ,key)
-        ("q" . , query)
-        ("orderBy" . "relevance")
-        ("maxResults" . 40))
-      :parser 'json-read
-      :success success
-      :error
-      (cl-function
-       (lambda (&key error-thrown &allow-other-keys)
-         (message "Google Books error: %S" error-thrown))))))
-
-(defun cashpw/google-books-select-isbn-and-add-citation (query)
-  "Select ISBN from Google Books matching QUERY and add citation."
-  (interactive "MQuery: ")
-  (cashpw/google-books--list
-   query (secret-get "google-books" nil (cashpw/allow-missing-secret-p))
-   (cl-function
-    (lambda (&key data &allow-other-keys)
-      (let ((options
-             (--filter
-              (cdr it)
-              (--map
-               (when-let ((volume-info (alist-get 'volumeInfo it)))
-                 (cons
-                  (let ((title
-                         (cashpw/string-normalize-length
-                          (or (alist-get 'title volume-info) "") 80))
-                        (authors
-                         (cashpw/string-normalize-length
-                          (string-join (alist-get 'authors volume-info) ",") 30))
-                        (description
-                         (cashpw/string-normalize-length
-                          (or (alist-get 'description volume-info) "") 30)))
-                    (s-lex-format "${title} ${authors} ${description}"))
-                  (let ((isbns
-                         (--map
-                          (cdr (car (cdr it)))
-                          (--filter
-                           (s-starts-with-p "ISBN_" (cdr (car it)))
-                           (append
-                            (alist-get
-                             'industryIdentifiers volume-info)
-                            nil)))))
-                    isbns)))
-               (alist-get 'items data)))))
-        (let* ((corfu-sort-function #'identity)
-               (vertico-sort-override-function #'identity)
-               (isbns
-                (alist-get (completing-read "Volume: " options
-                                            nil
-                                            'require-match)
-                           options
-                           nil nil #'string=)))
-          (cashpw/log-debug "Found %d ISBNs: %s" (length isbns) isbns)
-          (unless (-first
-                   (lambda (isbn)
-                     (cashpw/log-debug "Attempting to add ISBN %s" isbn)
-                     (zotra-add-entry isbn))
-                   isbns)
-            (message "Failed to add citation for ISBNs %s" isbns))))))))
+#+begin_src emacs-lisp :tangle tests.el :results none
+(ert-deftest cashpw/biblio-wired-test ()
+  "Verify `isbn' retirement and `cashpw-isbn'/`cashpw-biblio'/Citar/BibTeX wiring."
+  (should-not (featurep 'isbn))
+  (should-not (fboundp 'cashpw/isbn-select-from-buffer))
+  (should-not (fboundp 'cashpw/format-cited-author-for-org-roam))
+  (should-not (fboundp 'cashpw/citar-full-names))
+  (should-not (fboundp 'cashpw/org-roam-add-citation-as-ref))
+  (should-not (fboundp 'cashpw/string-normalize-length))
+  (should (commandp #'cashpw-biblio-bibtex-clean-entry))
+  (should (commandp #'cashpw-biblio-zotra-add-entry-from-eww))
+  (should (commandp #'cashpw-biblio-google-books-add-citation))
+  (should-not (commandp #'cashpw-biblio-format-authors))
+  (require 'eww)
+  (should (eq (lookup-key (evil-get-auxiliary-keymap eww-mode-map 'normal)
+                          (kbd (concat doom-localleader-key " @")))
+              #'cashpw-biblio-zotra-add-entry-from-eww))
+  (require 'org)
+  (should (eq (lookup-key (evil-get-auxiliary-keymap org-mode-map 'normal)
+                          (kbd (concat doom-localleader-key " @ b")))
+              #'cashpw-biblio-google-books-add-citation))
+  (require 'oc)
+  (should (equal org-cite-global-bibliography cashpw/bibliographies))
+  (require 'citar)
+  (should (equal citar-bibliography cashpw/bibliographies))
+  (should (equal citar-notes-paths (list cashpw/path--notes-dir)))
+  (should (equal (alist-get 'fn citar-display-transform-functions)
+                 '(cashpw-biblio-format-authors)))
+  (should (alist-get 'sn citar-display-transform-functions))
+  (should (alist-get 'etal citar-display-transform-functions))
+  (should (string-search "%fn" (alist-get 'main citar-templates)))
+  (should (alist-get 'suffix citar-templates))
+  (should (alist-get 'preview citar-templates))
+  (should (alist-get 'note citar-templates))
+  (require 'bibtex)
+  (should (eq bibtex-dialect 'biblatex))
+  (should (eq bibtex-autokey-titleword-case-convert-function #'capitalize))
+  (dolist (entry-type '("Video" "Movie" "Artwork" "Audio"))
+    (should (assoc-string entry-type (bibtex-entry-alist 'biblatex) t)))
+  (should (advice-member-p #'cashpw-biblio-bibtex-autokey-get-year
+                           'bibtex-autokey-get-year))
+  (should (advice-member-p #'cashpw-biblio-bibtex-generate-autokey
+                           'bibtex-generate-autokey))
+  (require 'zotra)
+  (should (equal zotra-after-get-bibtex-entry-hook
+                 '(cashpw-biblio-bibtex-clean-entry)))
+  (should (memq #'cashpw-biblio-zotra-redirect-youtube
+                zotra-url-redirect-functions))
+  (should (memq #'zotra-url-redirect--arxiv
+                zotra-url-redirect-functions)))
 #+end_src
 
 ** =org-rolodex=
@@ -1501,14 +939,6 @@ Plain-text Org contact format, query, completion, and validation, with optional 
     (should (equal org-rolodex-files (list cashpw/path--notes-dir)))
     (should (eq org-rolodex-source-function #'org-rolodex-source-org-mem))))
 #+end_src
-
-** =citar=
-
-Doom emacs installs =citar= through the =biblio= [[id:d78d8b13-7ed7-470d-b4c4-9c44880fa29d][Tool]].
-
-** =citar-org-roam=
-
-Doom emacs installs =citar-org-roam= through the =biblio= [[id:d78d8b13-7ed7-470d-b4c4-9c44880fa29d][Tool]].
 
 ** =doct-org-roam=
 
@@ -1754,18 +1184,6 @@ TODO: move to org-mode section"
            do (org-set-property
                property
                value)))
-#+end_src
-
-*** Citations
-
-#+begin_src emacs-lisp :tangle config-personal.el :results none
-(defun cashpw/org-roam-add-citation-as-ref ()
-  "Based on `citar-org-roam-ref-add."
-  (interactive)
-  (let ((citation (with-temp-buffer
-                    (org-cite-insert nil)
-                    (buffer-string))))
-    (org-roam-ref-add citation)))
 #+end_src
 
 *** Files by tag
@@ -2398,51 +1816,4 @@ visiting it via `find-file-noselect'."
       (cashpw/notes--add-public-font-lock-keywords)
     (cashpw/notes--remove-public-font-lock-keywords))
   (font-lock-fontify-buffer))
-#+end_src
-
-
-
-* TODO Citations
-
-** Config
-
-#+begin_src emacs-lisp :tangle config-personal.el :results none
-(after! citar
-  :when (modulep! :completion vertico)
-  :config
-  (setq
-   citar-bibliography cashpw/bibliographies
-   citar-symbols `((file ,(nerd-icons-faicon "nf-fa-file_o" :face 'nerd-icons-green :v-adjust -0.1) . " ")
-                   (note ,(nerd-icons-faicon "nf-fa-sticky_note_o" :face 'nerd-icons-blue :v-adjust -0.3) . " ")
-                   (link ,(nerd-icons-octicon "nf-oct-link" :face 'nerd-icons-orange :v-adjust 0.01) . " "))
-   citar-symbol-separator "  "
-   citar-notes-paths `(,cashpw/path--notes-dir))
-
-  (defun cashpw/citar-full-names (names)
-    "Transform NAMES like LastName, FirstName to FirstName LastName.
-
-Reference: https://gist.github.com/bdarcus/a41ffd7070b849e09dfdd34511d1665d"
-    (when (stringp names)
-      (mapconcat
-       (lambda (name)
-         (if (eq 1 (length name))
-             (split-string name " ")
-           (let ((split-name (split-string name ", ")))
-             (cl-concatenate 'string (nth 1 split-name) " " (nth 0 split-name)))))
-       (split-string names " and ") ", ")))
-  (setq citar-display-transform-functions
-        '((("author" "editor") . cashpw/citar-full-names))))
-
-;; (use-package! citar-org)
-#+end_src
-
-#+begin_src emacs-lisp :tangle config-personal.el :results none
-(use-package! oc
-  :after org citar
-  :config
-  (setq
-   org-cite-global-bibliography cashpw/bibliographies
-   org-cite-insert-processor 'citar
-   org-cite-follow-processor 'citar
-   org-cite-activate-processor 'citar))
 #+end_src
