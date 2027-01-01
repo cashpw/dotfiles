@@ -24,8 +24,13 @@ if [ "$FORCE" -ne 1 ] && [ -z "${WAYLAND_DISPLAY:-}${DISPLAY:-}" ]; then
     exit 0
 fi
 
-if [ -r /proc/cpuinfo ] && ! grep -q avx2 /proc/cpuinfo; then
-    echo "WARNING: CPU does not support AVX2. Voxtype binary may crash."
+VARIANT="onnx-avx2"
+if [ -r /proc/cpuinfo ]; then
+    if grep -q avx512f /proc/cpuinfo; then
+        VARIANT="onnx-avx512"
+    elif ! grep -q avx2 /proc/cpuinfo; then
+        echo "WARNING: CPU does not support AVX2. Voxtype binary may crash."
+    fi
 fi
 
 # Input group check (required for Vox internal hotkeys)
@@ -41,15 +46,15 @@ TARGET_BIN="$TARGET_DIR/voxtype"
 mkdir -p "$TARGET_DIR"
 
 if [ ! -f "$TARGET_BIN" ] || [ "$FORCE" -eq 1 ]; then
-    echo "Searching for latest stable Voxtype Linux AVX2 binary..."
+    echo "Searching for latest stable Voxtype Linux ${VARIANT} binary..."
     DOWNLOAD_URL=$(curl -fsSL https://api.github.com/repos/peteonrails/voxtype/releases/latest | \
-      grep -o 'https://github.com/peteonrails/voxtype/releases/download/[^"]*linux-x86_64-avx2' | \
+      grep -o "https://github.com/peteonrails/voxtype/releases/download/[^\"]*linux-x86_64-${VARIANT}" | \
       head -n 1 || true)
 
     if [ -z "$DOWNLOAD_URL" ]; then
-        VERSION="1.3.2"
+        VERSION="1.0.0"
         echo "Failed to find a suitable release dynamically. Falling back to v${VERSION}."
-        DOWNLOAD_URL="https://github.com/peteonrails/voxtype/releases/download/v${VERSION}/voxtype-${VERSION}-linux-x86_64-avx2"
+        DOWNLOAD_URL="https://github.com/peteonrails/voxtype/releases/download/v${VERSION}/voxtype-${VERSION}-linux-x86_64-${VARIANT}"
     fi
 
     echo "Downloading Voxtype from: $DOWNLOAD_URL"
@@ -62,10 +67,9 @@ fi
 
 if [ "$DOWNLOAD_MODELS" -eq 1 ]; then
     echo "Checking/Downloading VoxType models..."
-    "$TARGET_BIN" setup --download --model medium.en --quiet --no-post-install
-    "$TARGET_BIN" setup --download --model base.en --quiet --no-post-install
+    "$TARGET_BIN" setup --download --model parakeet-tdt-0.6b-v3-int8 --quiet --no-post-install
     "$TARGET_BIN" setup --quiet vad
     echo "VoxType models setup complete."
 else
-    echo "Skipping ~1.6 GB Whisper model download (re-run with --with-models to fetch)."
+    echo "Skipping model download (re-run with --with-models to fetch)."
 fi

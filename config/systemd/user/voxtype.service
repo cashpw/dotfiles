@@ -14,7 +14,8 @@ Restart=on-failure
 RestartSec=5
 RestartPreventExitStatus=203
 
-# Ensure we have access to the display
+# Ensure we have access to the display and user-local binaries (e.g. agy)
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin
 Environment=XDG_RUNTIME_DIR=%t
 PassEnvironment=WAYLAND_DISPLAY XDG_RUNTIME_DIR DISPLAY
 

@@ -115,7 +115,8 @@ block = "battery"
 [[block]]
 block = "custom"
 command = "bash ~/.config/i3status-rs/voxtype_status.sh"
-interval = 1
+watch_files = ["/run/user/1000/voxtype/state"]
+interval = 30
 json = true
 
 [[block]]

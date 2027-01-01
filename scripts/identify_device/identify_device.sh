@@ -28,3 +28,16 @@ function is_work_desktop {
 function is_work_cloudtop {
   ! is_macos && is_work_machine && inxi --machine | grep -Eq "Type.*Kvm"
 }
+
+function is_personal_framework13 {
+  if [ -f /sys/class/dmi/id/sys_vendor ] && [ -f /sys/class/dmi/id/product_name ]; then
+    local vendor
+    local product
+    vendor=$(cat /sys/class/dmi/id/sys_vendor)
+    product=$(cat /sys/class/dmi/id/product_name)
+    if [[ "$vendor" =~ "Framework" ]] && [[ "$product" =~ "Laptop 13" ]]; then
+      return 0
+    fi
+  fi
+  return 1
+}

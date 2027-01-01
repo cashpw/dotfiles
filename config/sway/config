@@ -322,11 +322,12 @@ bindsym $mod+b mode "$mode_brightness"
 # bindsym $mod+b mode "$mode_brightness"
 
 # Screenshots
-set $mode_screenshot Screenshot: (s) snipit, (c) clipboard, (o) OCR
+set $mode_screenshot Screenshot: (s) snipit, (c) clipboard, (S) save, (o) OCR
 mode "$mode_screenshot" {
   bindsym s exec --no-startup-id bash ~/.scripts/screenshot/snipit.sh, mode "default"
   bindsym o exec --no-startup-id bash ~/.scripts/ocr/copy.sh, mode "default"
   bindsym c exec --no-startup-id bash ~/.scripts/screenshot/clipboard.sh, mode "default"
+  bindsym Shift+s exec --no-startup-id bash ~/.scripts/screenshot/save.sh, mode "default"
 
   # back to normal: Enter or Escape
   bindsym Return mode "default"
@@ -454,7 +455,7 @@ bindsym $mod+e exec $HOME/.scripts-work/sway-focus-emacs.sh
 
 # Systemd/DBus integration
 exec dbus-update-activation-environment --systemd WAYLAND_DISPLAY DISPLAY XDG_CURRENT_DESKTOP=sway
-exec systemctl --user start graphical-session.target
+exec systemctl --user start sway-session.target
 
 exec input-remapper-control --command autoload
 exec kitty
@@ -466,8 +467,8 @@ exec fcitx5 -d -r
 #
 # Why symbol names: Using readable keyboard symbol names (bindsym) avoids numeric code lookups
 # and directly maps personal and work trigger buttons across hardware setups.
-# Why release flag: Using release mode prevents recording loops when holding keys, but note that
-# releasing Right Control after multi-key application shortcuts will trigger a toggle.
+# Why --no-repeat without --release: Fires immediately on key press for lower start latency while
+# still preventing repeat loops when holding a dedicated dictation key.
 #
 # Target symbol definitions:
 # - Control_R: Right Control button (Personal system layout trigger)
@@ -475,7 +476,7 @@ exec fcitx5 -d -r
 # - Super_R: Right Meta / Super button (Work external Kinesis keyboard trigger)
 # - Menu: Menu button (Compact keyboard layout fallback trigger)
 # ================================================
-bindsym --no-repeat --release Control_R exec --no-startup-id "~/.local/bin/voxtype record toggle"
-bindsym --no-repeat --release Alt_R exec --no-startup-id "~/.local/bin/voxtype record toggle"
-bindsym --no-repeat --release Super_R exec --no-startup-id "~/.local/bin/voxtype record toggle"
-bindsym --no-repeat --release Menu exec --no-startup-id "~/.local/bin/voxtype record toggle"
+bindsym --no-repeat Control_R exec --no-startup-id "~/.local/bin/voxtype record toggle"
+bindsym --no-repeat Alt_R exec --no-startup-id "~/.local/bin/voxtype record toggle"
+bindsym --no-repeat Super_R exec --no-startup-id "~/.local/bin/voxtype record toggle"
+bindsym --no-repeat Menu exec --no-startup-id "~/.local/bin/voxtype record toggle"
