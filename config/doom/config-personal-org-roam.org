@@ -183,37 +183,37 @@ ${title}
 ,#+filetags: :decision:
 
 ,* TODO Background
-,* TODO Decison
+,* TODO
 
 The current, overall, decision taking all considerations into account.
 
 ,* PROJ Consideration [%<%Y-%m-%d %a>]
 
-,* TODO Do I have enough ([[id:bceac98c-163f-4208-8ef5-75f98640553b][40-70%]]) information?
+,** TODO Do I have enough ([[id:bceac98c-163f-4208-8ef5-75f98640553b][40-70%]]) information?
 
-,* TODO Options
+,** TODO Options
 
 1. Option 1
 2. Option 2
 3. Option 3
 
-,* TODO Comparison
+,** TODO Comparison
 
 |             | Option 1 | Option 2 | Option 3 |
 |-------------+----------+----------+----------|
-| Dimension 1 | 🟩 Great | 🟨 Good  | 🟥 Bad   |
+| Dimension 1 | 🟢 Great | 🟨 Good  | 🟥 Bad   |
 | Dimension 2 | 🟥 Bad   | 🟨 Good  | 🟥 Good  |
 
-,* TODO Conclusion
+,** TODO Conclusion
 
 Option 2
 
 ,* PROJ Admin
-,* TODO Review
+,** TODO Review
 SCHEDULED: %(org-insert-time-stamp (org-read-date nil t \"Friday\") nil nil nil nil \" ++1m\")
 
 Review current state of the project and update any tracking documentation.
-,* TODO Communicate
+,** TODO Communicate
 SCHEDULED: %(org-insert-time-stamp (org-read-date nil t \"Friday\") nil nil nil nil \" ++1m\")
 
 Communicate project status, blockers, etc, to relevant stakeholders.
@@ -594,7 +594,7 @@ SCHEDULED: <%<%Y-%m-%d %a 19:30>>
 :Effort:   15m
 :END:
 
-,*** Thought records
+,** Thought records
 
 ,* TODO [#2] Gratitude
 SCHEDULED: <%<%Y-%m-%d %a 19:30>>
@@ -610,10 +610,9 @@ SCHEDULED: <%<%Y-%m-%d %a 19:30>>
 ,** 1. Daily Clock Report Verification
 ,#+BEGIN: clocktable-by-category :files-fn org-agenda-files :block \"%<%Y-%m-%d>\" :merge-duplicate-headlines t
 ,#+END:
-
 ,** 2. What went well today?
 ,** 3. What were the bottlenecks, distractions, or mistakes?
-,** 4. Lessons learned & daily course corrections:
+,** 4. Lessons learned & daily course corrections
 
 ,* Flashcards :noexport:")))
     ("w" "week" plain "%?"
