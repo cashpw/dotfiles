@@ -8388,6 +8388,13 @@ to a bare link (e.g., [[path]])."
 
    :n "n" #'org-noter-insert-note
    :n "N" #'org-noter-insert-precise-note
+   :desc "Quote (precise)" :n "Q" #'cashpw/org-noter-insert-selected-text-inside-note-content)
+  (map!
+   :map nov-mode-map
+   :localleader
+
+   :n "n" #'org-noter-insert-note
+   :n "N" #'org-noter-insert-precise-note
    :desc "Quote (precise)" :n "Q" #'cashpw/org-noter-insert-selected-text-inside-note-content))
 
 (unless (or (cashpw/machine-p 'personal-phone)
