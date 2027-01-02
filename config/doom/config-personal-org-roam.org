@@ -486,6 +486,7 @@ See: https://jethrokuan.github.io/org-roam-guide"
   (interactive)
   (let* ((files
           `(,(cashpw/path-todos)
+            ,cashpw/path--personal-vikunja
             ,cashpw/path--personal-calendar-ics))
          (files-with-archive
           (append

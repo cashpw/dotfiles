@@ -12,7 +12,7 @@ testing commands.
 | :--- | :--- |
 | [config.org](config.org) | Base loader tangling `init.el`, `config.el`, and `packages.el`, plus optional `~/.config/doom-local/` overlay loading. |
 | [config-personal.org](config-personal.org) | Top-level personal literate config (`~/.config/doom` -> `~/proj/dotfiles/config/doom`) including all `config-personal-*.org` modules and tangling `config-personal.el`, `init-personal.el`, `packages-personal.el`, and `tests.el`. |
-| [lisp/README.md](lisp/README.md) | Custom standalone Elisp libraries (`cashpw-agent-notes.el`, `cashpw-biblio.el`, `cashpw-blog.el`, `cashpw-browser.el`, `cashpw-display-guards.el`, `cashpw-fc.el`, `cashpw-fc-ui.el`, `cashpw-hang-debug.el`, `cashpw-isbn.el`, `cashpw-org-todo-meta.el`, `cashpw-projectile-titles.el`, `cashpw-prose.el`, `cashpw-time.el`, `cashpw-weather.el`) and Emacs Regression Testing (ERT) suites. |
+| [lisp/README.md](lisp/README.md) | Custom standalone Elisp libraries (`cashpw-agent-notes.el`, `cashpw-biblio.el`, `cashpw-blog.el`, `cashpw-browser.el`, `cashpw-display-guards.el`, `cashpw-fc.el`, `cashpw-fc-ui.el`, `cashpw-hang-debug.el`, `cashpw-isbn.el`, `cashpw-org-todo-meta.el`, `cashpw-projectile-titles.el`, `cashpw-prose.el`, `cashpw-time.el`) and Emacs Regression Testing (ERT) suites. |
 | [docs/publishing.md](docs/publishing.md) | End-to-end `cashpw.com` blog authoring, export, preview, and deploy runbook. |
 | [docs/debugging.md](docs/debugging.md) | Headless daemon verification, Org Agenda buffer safety, `use-package!` troubleshooting, and Emacs hang capture and recovery. |
 | [AGENTS.md](AGENTS.md) | Agent invariants, tangle/sync/test commands, and cross-repo transclusion anchor guard. |
@@ -101,7 +101,6 @@ Backlog triage bindings in Org Agenda (`evil-org-agenda-mode-map`):
 
 ### Applications
 
--   [config-personal-app-asana.org](config-personal-app-asana.org): Asana integration.
 -   [config-personal-app-browser.org](config-personal-app-browser.org): Web browser integration.
 -   [config-personal-app-calc.org](config-personal-app-calc.org): Emacs Calculator settings.
 -   [config-personal-app-calendar.org](config-personal-app-calendar.org): Emacs Calendar location settings.

@@ -30,7 +30,6 @@ Sub-configuration files included into this literate config (tangled together via
   - [[file:config-personal-org-roam.org][Org-roam and Notes]]
   - [[file:config-personal-org-todo.org][Org TODOs]]
 - Applications:
-  - [[file:config-personal-app-asana.org][Asana]]
   - [[file:config-personal-app-browser.org][Browser]]
   - [[file:config-personal-app-calc.org][Calculator]]
   - [[file:config-personal-app-calendar.org][Calendar]]
@@ -194,10 +193,6 @@ Provides custom Emacs Lisp functions and macros for date/time calculations, conv
 (defun cashpw/path-todos ()
   "Return path to TODOs."
   cashpw/path--personal-todos)
-
-(defvar cashpw/path--personal-asana
-  (s-lex-format "${cashpw/path--notes-dir}/asana.org")
-  "Personal calendar file.")
 
 (defvar cashpw/path--personal-vikunja
   (s-lex-format "${cashpw/path--notes-dir}/todos-vikunja.org")
@@ -500,49 +495,6 @@ Reference: https://emacs.stackexchange.com/a/24658/37010"
 (defun cashpw/dim (text)
   "Dim color/brightness of TEXT."
   (propertize text 'face 'shadow))
-#+end_src
-
-*** =cashpw/run-once-a-day=
-
-Built-in =midnight-mode= only fires while Emacs is running across midnight and does not remember past runs across restarts or suspended laptops. Storing =cashpw/run-once-a-day--last-run= on disk via =persist= and polling hourly ensures daily maintenance hooks run once per calendar day even after downtime.
-
-#+begin_src emacs-lisp :tangle config-personal.el :results none
-(after!
-  persist
-  (make-directory (expand-file-name "cashpw" persist--directory-location) t)
-  (defvar cashpw/run-once-a-day-hooks '()
-    "Functions to be run once a day.")
-  (defvar cashpw/run-once-a-day-timer nil
-    "Functions to be run once a day.")
-
-  (persist-defvar
-    cashpw/run-once-a-day--last-run
-    (time-subtract (current-time) (days-to-time 1))
-    "Last time we ran the once-a-day functions.")
-
-  (defun cashpw/run-once-a-day ()
-    "Invoke hooks once per day."
-    (if (and cashpw/run-once-a-day--last-run
-             (not
-              (time-less-p
-               cashpw/run-once-a-day--last-run
-               (cashpw-time-today-at-hh-mm 0 1))))
-        (cashpw/log
-         "[once-a-day] Skipping; already run today at %s"
-         (format-time-string "%F %T%Z" cashpw/run-once-a-day--last-run))
-      (cashpw/log "[once-a-day] Running")
-      (cashpw/run-once-a-day--runner)))
-
-  (defun cashpw/run-once-a-day--runner ()
-    "Invoke hooks."
-    (run-hooks 'cashpw/run-once-a-day-hooks)
-    (setq cashpw/run-once-a-day--last-run (current-time)))
-
-  (add-hook
-   'cashpw/personal-config-loaded-hooks
-   (lambda ()
-     (setq cashpw/run-once-a-day-timer
-           (run-with-timer nil (* 60 60) #'cashpw/run-once-a-day)))))
 #+end_src
 
 *** =number-to-words=
@@ -1077,6 +1029,10 @@ Packages for triggering desktop notifications and scheduled alerts.
    :n "i" (cmd! (org-agenda nil ".inbox"))
    :desc "Overdue"
    :n "o" (cmd! (org-agenda nil ".overdue"))
+   :desc "Sync"
+   :n "s" #'org-relay-sync-all-async
+   :desc "Sync status"
+   :n "S" #'org-relay-status
    (:prefix
     ("g" . "Gallery")
     :desc "Current buffer"
@@ -1139,6 +1095,7 @@ Packages for triggering desktop notifications and scheduled alerts.
               (expand-file-name file)
               (list
                (expand-file-name cashpw/path--personal-calendar-ics)
+               (expand-file-name cashpw/path--personal-vikunja)
                (expand-file-name (cashpw/path-todos))
                (expand-file-name cashpw/path--reading-list))))
          when
@@ -1223,7 +1180,9 @@ Packages for triggering desktop notifications and scheduled alerts.
      (cashpw/open-file
       (s-lex-format "${cashpw/path--notes-dir}/journal-2024.org")))
     :desc "Todos"
-    :n "t" (cmd! (cashpw/open-file (cashpw/path-todos)))))
+    :n "t" (cmd! (cashpw/open-file (cashpw/path-todos)))
+    :desc "Vikunja"
+    :n "v" (cmd! (cashpw/open-file cashpw/path--personal-vikunja))))
   (:prefix
    ("n")
    :desc "add note"
@@ -1290,46 +1249,6 @@ Packages for triggering desktop notifications and scheduled alerts.
  auto-save-visited-interval 60)
 
 (auto-save-visited-mode)
-#+end_src
-
-** Location
-
-#+begin_src emacs-lisp :tangle config-personal.el :results none
-(defconst cashpw/location-latitude 47.5
-  "Current latitude.")
-(defconst cashpw/location-longitude -121.8
-  "Current latitude.")
-(defconst cashpw/location-name "North Bend, WA"
-  "Human-readable name for current location.")
-#+end_src
-
-** Weather
-
-Packages and scripts for retrieving forecasts and scheduling environmental tasks (for example: window management).
-
-*** Config
-
-Automates passive home climate management via =lisp/cashpw-weather.el=: each morning, =cashpw/run-once-a-day-hooks= fetches the local hourly forecast and inserts Org TODOs reminding me to close windows when outdoor temperatures rise past 68°F and reopen them once temperatures drop below the 74°F evening cooling threshold.
-
-#+begin_src emacs-lisp :tangle config-personal.el :results none
-(use-package! cashpw-weather
-  :load-path (lambda () (expand-file-name "lisp" doom-user-dir))
-  :demand t
-  :custom
-  (cashpw-weather-google-api-key (secret-get "google-weather" nil (cashpw/allow-missing-secret-p)))
-  (cashpw-weather-todos-file cashpw/path--personal-todos)
-  (cashpw-weather-latitude cashpw/location-latitude)
-  (cashpw-weather-longitude cashpw/location-longitude)
-  :config
-  (setq
-   cashpw-weather-close-window-threshold-temp 68
-   cashpw-weather-open-window-threshold-temp 74)
-  (when (cashpw/machine-p 'personal)
-    (add-hook
-     'cashpw/run-once-a-day-hooks
-     (lambda () (cashpw-weather-insert-todays-open-close-window-todos
-                 cashpw-weather-open-window-threshold-temp
-                 cashpw-weather-close-window-threshold-temp)))))
 #+end_src
 
 ** Holidays
@@ -1672,11 +1591,6 @@ Integrations for Large Language Models to assist with writing and coding.
 
 #+INCLUDE: config-personal-ai.org
 * Applications
-** Asana
-
-Integration with Asana for managing tasks and projects directly from Emacs.
-
-#+INCLUDE: config-personal-app-asana.org
 ** Dictionary
 
 #+INCLUDE: config-personal-app-dictionary.org

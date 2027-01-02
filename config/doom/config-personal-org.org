@@ -811,9 +811,42 @@ Calendar v3 backend plugins.
 *** Config
 
 #+begin_src emacs-lisp :tangle config-personal.el :results none
+(defcustom cashpw/org-relay-enable-personal-sources
+  (or (cashpw/machine-p 'personal)
+      (eq system-type 'darwin))
+  "When non-nil, register personal `org-relay' sources (`vikunja', `gcal-ics')."
+  :type 'boolean
+  :group 'org-relay)
+
+(defun cashpw/org-relay--refresh-visible-agendas (reports)
+  "Refresh visible Org Agenda buffers when REPORTS applied any changes."
+  (when (and (not (active-minibuffer-window))
+             (cl-some (lambda (r) (plist-get r :applied)) reports))
+    (dolist (buf (buffer-list))
+      (when (and (buffer-live-p buf)
+                 (get-buffer-window buf t))
+        (with-current-buffer buf
+          (when (derived-mode-p 'org-agenda-mode)
+            (let ((p (if (and (> (point) (point-min)) (eobp))
+                         (1- (point))
+                       (point))))
+              (when (or (get-text-property p 'org-redo-cmd)
+                        (get-text-property p 'org-series-redo-cmd))
+                (let ((inhibit-message t))
+                  (org-agenda-redo))))))))))
+
+(defun cashpw/org-relay--enable-auto-sync ()
+  "Enable `org-relay-auto-sync-mode', disabling startup catch-up on named test daemons."
+  (when (and (stringp (daemonp))
+             (not (equal (daemonp) "server")))
+    (setq org-relay-auto-startup-catch-up nil))
+  (org-relay-auto-sync-mode 1))
+
 (use-package! org-relay
   :commands (org-relay-sync-all
+             org-relay-sync-all-async
              org-relay-sync-source
+             org-relay-sync-source-async
              org-relay-dry-run
              org-relay-sync-item-at-point
              org-relay-sync-item-at-point-maybe
@@ -823,56 +856,21 @@ Calendar v3 backend plugins.
   :hook (org-trigger . org-relay-sync-item-at-point-maybe)
   :config
   (require 'org-relay-org-mem)
-  (setq org-relay-locator (org-relay-locator-org-mem)))
+  (setq org-relay-locator (org-relay-locator-org-mem)
+        org-relay-save-buffers :unmodified)
+  (add-hook 'org-relay-after-sync-functions
+            #'cashpw/org-relay--refresh-visible-agendas
+            20))
 
-(use-package! org-relay-vikunja
-  :after org-relay
-  :config
-  (setq org-relay-sources
-        (cons
-         (org-relay-source-create
-          :name 'vikunja
-          :backend (org-relay-vikunja-create
-                    :url "https://todo.cashpw.com"
-                    :token (lambda ()
-                             (or (secret-get "vikunja" nil
-                                             (cashpw/allow-missing-secret-p))
-                                 (user-error
-                                  "Missing Vikunja secret in ~/.config/secrets/vikunja")))
-                    ;; Exclude Pets (6), Daily & Routine (9), Light clean (10), Heavy clean (11).
-                    :filter "done = false && project not in 6, 9, 10, 11"
-                    :date-timezone "America/Los_Angeles")
-          :import-filter
-          (lambda (item ctx)
-            (and (org-relay-default-import-filter item ctx)
-                 (let ((path (org-relay-container-path
-                              (org-relay-item-container-id item) ctx)))
-                   (not (or (equal (seq-take path 2) '("Prokop-Weavers" "Pets"))
-                            (and (equal (seq-take path 2)
-                                        '("Prokop-Weavers" "Cleaning & Maintenance"))
-                                 (member (nth 2 path)
-                                         '("Daily & Routine"
-                                           "Light clean"
-                                           "Heavy clean"))))))))
-          :target (lambda (item ctx)
-                    (list :file cashpw/path--personal-vikunja
-                          :outline-path (org-relay-container-path
-                                         (org-relay-item-container-id item) ctx)
-                          :create-missing t))
-          :default-container (lambda (entry ctx)
-                               (or (org-relay-container-by-path
-                                    (org-relay-entry-outline-path entry) ctx)
-                                   (org-relay-container-by-path '("Inbox") ctx)))
-          :map '(:priority ((5 . 0) (4 . 1) (3 . 2) (2 . 3) (1 . 4))
-                 :todo-read (("TODO" . :open)
-                             ("INPROGRESS" . :in-progress)
-                             ("BLOCKED" . :open)
-                             ("DONE" . :done)
-                             ("KILL" . :cancelled)
-                             ("CANCELLED" . :cancelled))
-                 :todo-write ((:open . "TODO")
-                              (:done . "DONE"))))
-         (cl-remove 'vikunja org-relay-sources :key #'org-relay-source-name))))
+(use-package! org-relay-auto
+  :commands (org-relay-auto-sync-mode
+             org-relay-status
+             org-relay-auto-resume)
+  :custom
+  (org-relay-auto-agenda-catch-up t))
+
+(unless (cashpw/machine-p 'personal-phone)
+  (add-hook 'after-init-hook #'cashpw/org-relay--enable-auto-sync))
 
 (defvar cashpw/org-relay-ics--summaries-to-skip
   '("^Nap$"
@@ -924,44 +922,96 @@ Calendar v3 backend plugins.
            append (mapcar (lambda (s) (cons s category)) summaries))
   "Alist mapping exact calendar event summaries to Org `CATEGORY' values.")
 
-(use-package! org-relay-ics
-  :after org-relay
-  :config
-  (setq org-relay-sources
-        (cons
-         (org-relay-source-create
-          :name 'gcal-ics
-          :backend (org-relay-ics-create
-                    :url (lambda ()
-                           (or (secret-get "gcal-ics" nil
-                                           (cashpw/allow-missing-secret-p))
-                               (user-error
-                                "Missing Google Calendar ICS secret in ~/.config/secrets/gcal-ics")))
-                    :days-back 1
-                    :days-forward 8)
-          :import-filter
-          (lambda (item ctx)
-            (and (org-relay-default-import-filter item ctx)
-                 (let ((title (or (org-relay-item-title item) "")))
-                   (not (cl-some (lambda (re) (string-match-p re title))
-                                 cashpw/org-relay-ics--summaries-to-skip)))))
-          :item->patch
-          (lambda (item entry fields ctx)
-            (let ((patch (org-relay-default-item->patch item entry fields ctx)))
-              (when (and patch (memq 'title fields))
-                (when-let* ((cat (alist-get (org-relay-item-title item)
-                                            cashpw/org-relay-ics--categories
-                                            nil nil #'string=)))
-                  (setq patch
-                        (plist-put patch :properties
-                                   (cons (cons "CATEGORY" cat)
-                                         (cl-remove "CATEGORY"
-                                                    (plist-get patch :properties)
-                                                    :key #'car :test #'string=))))))
-              patch))
-          :target cashpw/path--personal-calendar-ics
-          :conflict-policy :prefer-remote)
-         (cl-remove 'gcal-ics org-relay-sources :key #'org-relay-source-name))))
+(defun cashpw/org-relay--register-personal-sources ()
+  "Register personal `org-relay' sources when `cashpw/org-relay-enable-personal-sources' is non-nil."
+  (when cashpw/org-relay-enable-personal-sources
+    (require 'org-relay-vikunja)
+    (setq org-relay-sources
+          (cons
+           (org-relay-source-create
+            :name 'vikunja
+            :sync-interval 900
+            :backend (org-relay-vikunja-create
+                      :url "https://todo.cashpw.com"
+                      :token (lambda ()
+                               (or (secret-get "vikunja" nil
+                                               (cashpw/allow-missing-secret-p))
+                                   (user-error
+                                    "Missing Vikunja secret in ~/.config/secrets/vikunja")))
+                      ;; Exclude Pets (6), Daily & Routine (9), Light clean (10), Heavy clean (11).
+                      :filter "done = false && project not in 6, 9, 10, 11"
+                      :date-timezone "America/Los_Angeles")
+            :import-filter
+            (lambda (item ctx)
+              (and (org-relay-default-import-filter item ctx)
+                   (let ((path (org-relay-container-path
+                                (org-relay-item-container-id item) ctx)))
+                     (not (or (equal (seq-take path 2) '("Prokop-Weavers" "Pets"))
+                              (and (equal (seq-take path 2)
+                                          '("Prokop-Weavers" "Cleaning & Maintenance"))
+                                   (member (nth 2 path)
+                                           '("Daily & Routine"
+                                             "Light clean"
+                                             "Heavy clean"))))))))
+            :target (lambda (item ctx)
+                      (list :file cashpw/path--personal-vikunja
+                            :outline-path (org-relay-container-path
+                                           (org-relay-item-container-id item) ctx)
+                            :create-missing t))
+            :default-container (lambda (entry ctx)
+                                 (or (org-relay-container-by-path
+                                      (org-relay-entry-outline-path entry) ctx)
+                                     (org-relay-container-by-path '("Inbox") ctx)))
+            :map '(:priority ((5 . 0) (4 . 1) (3 . 2) (2 . 3) (1 . 4))
+                   :todo-read (("TODO" . :open)
+                               ("INPROGRESS" . :in-progress)
+                               ("BLOCKED" . :open)
+                               ("DONE" . :done)
+                               ("KILL" . :cancelled)
+                               ("CANCELLED" . :cancelled))
+                   :todo-write ((:open . "TODO")
+                                (:done . "DONE"))))
+           (cl-remove 'vikunja org-relay-sources :key #'org-relay-source-name)))
+    (require 'org-relay-ics)
+    (setq org-relay-sources
+          (cons
+           (org-relay-source-create
+            :name 'gcal-ics
+            :sync-interval 1800
+            :backend (org-relay-ics-create
+                      :url (lambda ()
+                             (or (secret-get "gcal-ics" nil
+                                             (cashpw/allow-missing-secret-p))
+                                 (user-error
+                                  "Missing Google Calendar ICS secret in ~/.config/secrets/gcal-ics")))
+                      :days-back 1
+                      :days-forward 8)
+            :import-filter
+            (lambda (item ctx)
+              (and (org-relay-default-import-filter item ctx)
+                   (let ((title (or (org-relay-item-title item) "")))
+                     (not (cl-some (lambda (re) (string-match-p re title))
+                                   cashpw/org-relay-ics--summaries-to-skip)))))
+            :item->patch
+            (lambda (item entry fields ctx)
+              (let ((patch (org-relay-default-item->patch item entry fields ctx)))
+                (when (and patch (memq 'title fields))
+                  (when-let* ((cat (alist-get (org-relay-item-title item)
+                                              cashpw/org-relay-ics--categories
+                                              nil nil #'string=)))
+                    (setq patch
+                          (plist-put patch :properties
+                                     (cons (cons "CATEGORY" cat)
+                                           (cl-remove "CATEGORY"
+                                                      (plist-get patch :properties)
+                                                      :key #'car :test #'string=))))))
+                patch))
+            :target cashpw/path--personal-calendar-ics
+            :conflict-policy :prefer-remote)
+           (cl-remove 'gcal-ics org-relay-sources :key #'org-relay-source-name)))))
+
+(after! org-relay
+  (cashpw/org-relay--register-personal-sources))
 #+end_src
 
 #+INCLUDE: config-personal-org-roam.org

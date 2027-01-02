@@ -87,10 +87,6 @@
   "Return path to TODOs."
   cashpw/path--personal-todos)
 
-(defvar cashpw/path--personal-asana
-  (s-lex-format "${cashpw/path--notes-dir}/asana.org")
-  "Personal calendar file.")
-
 (defvar cashpw/path--personal-vikunja
   (s-lex-format "${cashpw/path--notes-dir}/todos-vikunja.org")
   "Personal Vikunja TODOs file.")
@@ -310,43 +306,6 @@ Reference: https://emacs.stackexchange.com/a/24658/37010"
   "Dim color/brightness of TEXT."
   (propertize text 'face 'shadow))
 
-(after!
-  persist
-  (make-directory (expand-file-name "cashpw" persist--directory-location) t)
-  (defvar cashpw/run-once-a-day-hooks '()
-    "Functions to be run once a day.")
-  (defvar cashpw/run-once-a-day-timer nil
-    "Functions to be run once a day.")
-
-  (persist-defvar
-    cashpw/run-once-a-day--last-run
-    (time-subtract (current-time) (days-to-time 1))
-    "Last time we ran the once-a-day functions.")
-
-  (defun cashpw/run-once-a-day ()
-    "Invoke hooks once per day."
-    (if (and cashpw/run-once-a-day--last-run
-             (not
-              (time-less-p
-               cashpw/run-once-a-day--last-run
-               (cashpw-time-today-at-hh-mm 0 1))))
-        (cashpw/log
-         "[once-a-day] Skipping; already run today at %s"
-         (format-time-string "%F %T%Z" cashpw/run-once-a-day--last-run))
-      (cashpw/log "[once-a-day] Running")
-      (cashpw/run-once-a-day--runner)))
-
-  (defun cashpw/run-once-a-day--runner ()
-    "Invoke hooks."
-    (run-hooks 'cashpw/run-once-a-day-hooks)
-    (setq cashpw/run-once-a-day--last-run (current-time)))
-
-  (add-hook
-   'cashpw/personal-config-loaded-hooks
-   (lambda ()
-     (setq cashpw/run-once-a-day-timer
-           (run-with-timer nil (* 60 60) #'cashpw/run-once-a-day)))))
-
 (defun number-to-words-clisp (n)
   "Return the cardinal English number representation of N.
 
@@ -548,6 +507,10 @@ For example, if N is 4, return \"four\"."
    :n "i" (cmd! (org-agenda nil ".inbox"))
    :desc "Overdue"
    :n "o" (cmd! (org-agenda nil ".overdue"))
+   :desc "Sync"
+   :n "s" #'org-relay-sync-all-async
+   :desc "Sync status"
+   :n "S" #'org-relay-status
    (:prefix
     ("g" . "Gallery")
     :desc "Current buffer"
@@ -610,6 +573,7 @@ For example, if N is 4, return \"four\"."
               (expand-file-name file)
               (list
                (expand-file-name cashpw/path--personal-calendar-ics)
+               (expand-file-name cashpw/path--personal-vikunja)
                (expand-file-name (cashpw/path-todos))
                (expand-file-name cashpw/path--reading-list))))
          when
@@ -694,7 +658,9 @@ For example, if N is 4, return \"four\"."
      (cashpw/open-file
       (s-lex-format "${cashpw/path--notes-dir}/journal-2024.org")))
     :desc "Todos"
-    :n "t" (cmd! (cashpw/open-file (cashpw/path-todos)))))
+    :n "t" (cmd! (cashpw/open-file (cashpw/path-todos)))
+    :desc "Vikunja"
+    :n "v" (cmd! (cashpw/open-file cashpw/path--personal-vikunja))))
   (:prefix
    ("n")
    :desc "add note"
@@ -757,32 +723,6 @@ For example, if N is 4, return \"four\"."
  auto-save-visited-interval 60)
 
 (auto-save-visited-mode)
-
-(defconst cashpw/location-latitude 47.5
-  "Current latitude.")
-(defconst cashpw/location-longitude -121.8
-  "Current latitude.")
-(defconst cashpw/location-name "North Bend, WA"
-  "Human-readable name for current location.")
-
-(use-package! cashpw-weather
-  :load-path (lambda () (expand-file-name "lisp" doom-user-dir))
-  :demand t
-  :custom
-  (cashpw-weather-google-api-key (secret-get "google-weather" nil (cashpw/allow-missing-secret-p)))
-  (cashpw-weather-todos-file cashpw/path--personal-todos)
-  (cashpw-weather-latitude cashpw/location-latitude)
-  (cashpw-weather-longitude cashpw/location-longitude)
-  :config
-  (setq
-   cashpw-weather-close-window-threshold-temp 68
-   cashpw-weather-open-window-threshold-temp 74)
-  (when (cashpw/machine-p 'personal)
-    (add-hook
-     'cashpw/run-once-a-day-hooks
-     (lambda () (cashpw-weather-insert-todays-open-close-window-todos
-                 cashpw-weather-open-window-threshold-temp
-                 cashpw-weather-close-window-threshold-temp)))))
 
 (defvar cashpw/holiday-mothers-day
   '(holiday-float
@@ -1713,106 +1653,6 @@ Executes `gptel-context-remove' on the selection."
     (let* ((selection (completing-read "Remove context: " candidates nil t))
            (target (cdr (assoc selection candidates))))
       (gptel-context-remove target))))
-
-(use-package!
-    asana
-  :custom
-  (asana-tasks-org-file cashpw/path--personal-asana)
-  (asana-sync-stories nil)
-  (asana-schedule-pattern 'schedule-due)
-  :config
-  (setq
-   asana-token (secret-get "asana" nil (cashpw/allow-missing-secret-p)))
-   (when (cashpw/machine-p 'personal)
-     (add-hook 'cashpw/run-once-a-day-hooks #'asana-org-sync-tasks))
-
-  (setq
-   cashpw/asana-categories-by-task-name '()
-   cashpw/asana-categories-by-project-section-name
-   '((:project "Prokop-Weavers" :section "Pets" :category "Family>Pets")
-     (:project
-      "Prokop-Weavers"
-      :section "Cleaning and maintenance"
-      :category "Personal>Housework")))
-
-  (defun cashpw/asana-task-complete (task-gid)
-    "Complete an Asana task by TASK-GID."
-    (request
-      (format "https://app.asana.com/api/1.0/tasks/%s" task-gid)
-      ;; :sync t
-      :type "PUT"
-      :data (json-encode `((data (completed . t))))
-      :headers
-      `(("Content-Type" . "application/json")
-        ("Authorization" . ,(concat "Bearer " (asana-get-token))))
-      :parser 'json-read
-      :success
-      (cl-function
-       (lambda (&key data &allow-other-keys)
-         (lambda (data)
-           (let ((task-name (map-elt data 'name)))
-             (if (equal t (assoc 'completed data))
-                 (message "`%s' completed." task-name)
-               (message "Unknown error: couldn't complete `%s': %s"
-                        task-name
-                        data))))))
-      :error
-      (cl-function
-       (lambda (&key error-thrown &allow-other-keys)
-         (message "Asana error: %S" error-thrown)))))
-  (advice-add 'asana-task-complete :override #'cashpw/asana-task-complete)
-
-  (defun cashpw/asana--set-priority (_)
-    "Set priority after syncing tasks."
-    (quiet! (org-priority org-priority-default)))
-  (add-hook 'asana-after-insert-task-hook #'cashpw/asana--set-priority)
-
-  (defun cashpw/asana--set-category (task)
-    "Set Org CATEGORY property for TASK after syncing."
-    (cashpw/log-debug "task: %s" task)
-    (when-let*
-        ((task-name (map-elt task 'name))
-         (category
-          (or
-           (when-let*
-               ((project-name
-                 (-->
-                  (car (map-elt task 'memberships))
-                  (map-elt it 'project)
-                  (map-elt it 'name)))
-                (section-name
-                 (-->
-                  (car (map-elt task 'memberships))
-                  (map-elt it 'section)
-                  (map-elt it 'name)))
-                (match
-                 (--first
-                  (and (progn
-                         (cashpw/log-debug
-                          "Trying to match project (%s;%s) and section (%s;%s)"
-                          project-name
-                          (plist-get it :project)
-                          section-name
-                          (plist-get it :section))
-                         t)
-                       (string-match-p (plist-get it :project) project-name)
-                       (string-match-p (plist-get it :section) section-name))
-                  cashpw/asana-categories-by-project-section-name)))
-             (plist-get match :category))
-           (when-let* ((match
-                        (--first
-                         (string-match-p (car it) task-name)
-                         cashpw/asana-categories-by-task-name)))
-             (cdr match)))))
-      (org-set-property "CATEGORY" category)))
-  (add-hook 'asana-after-insert-task-hook #'cashpw/asana--set-category))
-
-(defun hash-table-contains-p (key table)
-  "Return non-nil if TABLE contains KEY.
-
-Reference: https://lists.gnu.org/archive/html/emacs-devel/2018-02/msg00439.html"
-  (let ((x '(:hash-table-contains-p)))
-    (not (eq x (gethash key table x)))))
 
 (setq
  +lookup-open-url-fn #'eww)
@@ -3503,9 +3343,42 @@ The hierarchy is represented by '>'. For example, the input
 (use-package! org-tufte-mode
   :commands (org-tufte-mode org-tufte-refresh))
 
+(defcustom cashpw/org-relay-enable-personal-sources
+  (or (cashpw/machine-p 'personal)
+      (eq system-type 'darwin))
+  "When non-nil, register personal `org-relay' sources (`vikunja', `gcal-ics')."
+  :type 'boolean
+  :group 'org-relay)
+
+(defun cashpw/org-relay--refresh-visible-agendas (reports)
+  "Refresh visible Org Agenda buffers when REPORTS applied any changes."
+  (when (and (not (active-minibuffer-window))
+             (cl-some (lambda (r) (plist-get r :applied)) reports))
+    (dolist (buf (buffer-list))
+      (when (and (buffer-live-p buf)
+                 (get-buffer-window buf t))
+        (with-current-buffer buf
+          (when (derived-mode-p 'org-agenda-mode)
+            (let ((p (if (and (> (point) (point-min)) (eobp))
+                         (1- (point))
+                       (point))))
+              (when (or (get-text-property p 'org-redo-cmd)
+                        (get-text-property p 'org-series-redo-cmd))
+                (let ((inhibit-message t))
+                  (org-agenda-redo))))))))))
+
+(defun cashpw/org-relay--enable-auto-sync ()
+  "Enable `org-relay-auto-sync-mode', disabling startup catch-up on named test daemons."
+  (when (and (stringp (daemonp))
+             (not (equal (daemonp) "server")))
+    (setq org-relay-auto-startup-catch-up nil))
+  (org-relay-auto-sync-mode 1))
+
 (use-package! org-relay
   :commands (org-relay-sync-all
+             org-relay-sync-all-async
              org-relay-sync-source
+             org-relay-sync-source-async
              org-relay-dry-run
              org-relay-sync-item-at-point
              org-relay-sync-item-at-point-maybe
@@ -3515,56 +3388,21 @@ The hierarchy is represented by '>'. For example, the input
   :hook (org-trigger . org-relay-sync-item-at-point-maybe)
   :config
   (require 'org-relay-org-mem)
-  (setq org-relay-locator (org-relay-locator-org-mem)))
+  (setq org-relay-locator (org-relay-locator-org-mem)
+        org-relay-save-buffers :unmodified)
+  (add-hook 'org-relay-after-sync-functions
+            #'cashpw/org-relay--refresh-visible-agendas
+            20))
 
-(use-package! org-relay-vikunja
-  :after org-relay
-  :config
-  (setq org-relay-sources
-        (cons
-         (org-relay-source-create
-          :name 'vikunja
-          :backend (org-relay-vikunja-create
-                    :url "https://todo.cashpw.com"
-                    :token (lambda ()
-                             (or (secret-get "vikunja" nil
-                                             (cashpw/allow-missing-secret-p))
-                                 (user-error
-                                  "Missing Vikunja secret in ~/.config/secrets/vikunja")))
-                    ;; Exclude Pets (6), Daily & Routine (9), Light clean (10), Heavy clean (11).
-                    :filter "done = false && project not in 6, 9, 10, 11"
-                    :date-timezone "America/Los_Angeles")
-          :import-filter
-          (lambda (item ctx)
-            (and (org-relay-default-import-filter item ctx)
-                 (let ((path (org-relay-container-path
-                              (org-relay-item-container-id item) ctx)))
-                   (not (or (equal (seq-take path 2) '("Prokop-Weavers" "Pets"))
-                            (and (equal (seq-take path 2)
-                                        '("Prokop-Weavers" "Cleaning & Maintenance"))
-                                 (member (nth 2 path)
-                                         '("Daily & Routine"
-                                           "Light clean"
-                                           "Heavy clean"))))))))
-          :target (lambda (item ctx)
-                    (list :file cashpw/path--personal-vikunja
-                          :outline-path (org-relay-container-path
-                                         (org-relay-item-container-id item) ctx)
-                          :create-missing t))
-          :default-container (lambda (entry ctx)
-                               (or (org-relay-container-by-path
-                                    (org-relay-entry-outline-path entry) ctx)
-                                   (org-relay-container-by-path '("Inbox") ctx)))
-          :map '(:priority ((5 . 0) (4 . 1) (3 . 2) (2 . 3) (1 . 4))
-                 :todo-read (("TODO" . :open)
-                             ("INPROGRESS" . :in-progress)
-                             ("BLOCKED" . :open)
-                             ("DONE" . :done)
-                             ("KILL" . :cancelled)
-                             ("CANCELLED" . :cancelled))
-                 :todo-write ((:open . "TODO")
-                              (:done . "DONE"))))
-         (cl-remove 'vikunja org-relay-sources :key #'org-relay-source-name))))
+(use-package! org-relay-auto
+  :commands (org-relay-auto-sync-mode
+             org-relay-status
+             org-relay-auto-resume)
+  :custom
+  (org-relay-auto-agenda-catch-up t))
+
+(unless (cashpw/machine-p 'personal-phone)
+  (add-hook 'after-init-hook #'cashpw/org-relay--enable-auto-sync))
 
 (defvar cashpw/org-relay-ics--summaries-to-skip
   '("^Nap$"
@@ -3616,44 +3454,96 @@ The hierarchy is represented by '>'. For example, the input
            append (mapcar (lambda (s) (cons s category)) summaries))
   "Alist mapping exact calendar event summaries to Org `CATEGORY' values.")
 
-(use-package! org-relay-ics
-  :after org-relay
-  :config
-  (setq org-relay-sources
-        (cons
-         (org-relay-source-create
-          :name 'gcal-ics
-          :backend (org-relay-ics-create
-                    :url (lambda ()
-                           (or (secret-get "gcal-ics" nil
-                                           (cashpw/allow-missing-secret-p))
-                               (user-error
-                                "Missing Google Calendar ICS secret in ~/.config/secrets/gcal-ics")))
-                    :days-back 1
-                    :days-forward 8)
-          :import-filter
-          (lambda (item ctx)
-            (and (org-relay-default-import-filter item ctx)
-                 (let ((title (or (org-relay-item-title item) "")))
-                   (not (cl-some (lambda (re) (string-match-p re title))
-                                 cashpw/org-relay-ics--summaries-to-skip)))))
-          :item->patch
-          (lambda (item entry fields ctx)
-            (let ((patch (org-relay-default-item->patch item entry fields ctx)))
-              (when (and patch (memq 'title fields))
-                (when-let* ((cat (alist-get (org-relay-item-title item)
-                                            cashpw/org-relay-ics--categories
-                                            nil nil #'string=)))
-                  (setq patch
-                        (plist-put patch :properties
-                                   (cons (cons "CATEGORY" cat)
-                                         (cl-remove "CATEGORY"
-                                                    (plist-get patch :properties)
-                                                    :key #'car :test #'string=))))))
-              patch))
-          :target cashpw/path--personal-calendar-ics
-          :conflict-policy :prefer-remote)
-         (cl-remove 'gcal-ics org-relay-sources :key #'org-relay-source-name))))
+(defun cashpw/org-relay--register-personal-sources ()
+  "Register personal `org-relay' sources when `cashpw/org-relay-enable-personal-sources' is non-nil."
+  (when cashpw/org-relay-enable-personal-sources
+    (require 'org-relay-vikunja)
+    (setq org-relay-sources
+          (cons
+           (org-relay-source-create
+            :name 'vikunja
+            :sync-interval 900
+            :backend (org-relay-vikunja-create
+                      :url "https://todo.cashpw.com"
+                      :token (lambda ()
+                               (or (secret-get "vikunja" nil
+                                               (cashpw/allow-missing-secret-p))
+                                   (user-error
+                                    "Missing Vikunja secret in ~/.config/secrets/vikunja")))
+                      ;; Exclude Pets (6), Daily & Routine (9), Light clean (10), Heavy clean (11).
+                      :filter "done = false && project not in 6, 9, 10, 11"
+                      :date-timezone "America/Los_Angeles")
+            :import-filter
+            (lambda (item ctx)
+              (and (org-relay-default-import-filter item ctx)
+                   (let ((path (org-relay-container-path
+                                (org-relay-item-container-id item) ctx)))
+                     (not (or (equal (seq-take path 2) '("Prokop-Weavers" "Pets"))
+                              (and (equal (seq-take path 2)
+                                          '("Prokop-Weavers" "Cleaning & Maintenance"))
+                                   (member (nth 2 path)
+                                           '("Daily & Routine"
+                                             "Light clean"
+                                             "Heavy clean"))))))))
+            :target (lambda (item ctx)
+                      (list :file cashpw/path--personal-vikunja
+                            :outline-path (org-relay-container-path
+                                           (org-relay-item-container-id item) ctx)
+                            :create-missing t))
+            :default-container (lambda (entry ctx)
+                                 (or (org-relay-container-by-path
+                                      (org-relay-entry-outline-path entry) ctx)
+                                     (org-relay-container-by-path '("Inbox") ctx)))
+            :map '(:priority ((5 . 0) (4 . 1) (3 . 2) (2 . 3) (1 . 4))
+                   :todo-read (("TODO" . :open)
+                               ("INPROGRESS" . :in-progress)
+                               ("BLOCKED" . :open)
+                               ("DONE" . :done)
+                               ("KILL" . :cancelled)
+                               ("CANCELLED" . :cancelled))
+                   :todo-write ((:open . "TODO")
+                                (:done . "DONE"))))
+           (cl-remove 'vikunja org-relay-sources :key #'org-relay-source-name)))
+    (require 'org-relay-ics)
+    (setq org-relay-sources
+          (cons
+           (org-relay-source-create
+            :name 'gcal-ics
+            :sync-interval 1800
+            :backend (org-relay-ics-create
+                      :url (lambda ()
+                             (or (secret-get "gcal-ics" nil
+                                             (cashpw/allow-missing-secret-p))
+                                 (user-error
+                                  "Missing Google Calendar ICS secret in ~/.config/secrets/gcal-ics")))
+                      :days-back 1
+                      :days-forward 8)
+            :import-filter
+            (lambda (item ctx)
+              (and (org-relay-default-import-filter item ctx)
+                   (let ((title (or (org-relay-item-title item) "")))
+                     (not (cl-some (lambda (re) (string-match-p re title))
+                                   cashpw/org-relay-ics--summaries-to-skip)))))
+            :item->patch
+            (lambda (item entry fields ctx)
+              (let ((patch (org-relay-default-item->patch item entry fields ctx)))
+                (when (and patch (memq 'title fields))
+                  (when-let* ((cat (alist-get (org-relay-item-title item)
+                                              cashpw/org-relay-ics--categories
+                                              nil nil #'string=)))
+                    (setq patch
+                          (plist-put patch :properties
+                                     (cons (cons "CATEGORY" cat)
+                                           (cl-remove "CATEGORY"
+                                                      (plist-get patch :properties)
+                                                      :key #'car :test #'string=))))))
+                patch))
+            :target cashpw/path--personal-calendar-ics
+            :conflict-policy :prefer-remote)
+           (cl-remove 'gcal-ics org-relay-sources :key #'org-relay-source-name)))))
+
+(after! org-relay
+  (cashpw/org-relay--register-personal-sources))
 
 (after! org
   (defun cashpw/org--enable-insert-in-note-buffer ()
@@ -4087,6 +3977,7 @@ See: https://jethrokuan.github.io/org-roam-guide"
   (interactive)
   (let* ((files
           `(,(cashpw/path-todos)
+            ,cashpw/path--personal-vikunja
             ,cashpw/path--personal-calendar-ics))
          (files-with-archive
           (append
@@ -5272,10 +5163,8 @@ Reference: https://github.com/weirdNox/org-noter/issues/88#issuecomment-70034614
   :tag "Org-mode on done.")
 
 (defun run-on-todo-state-change--DONE ()
-  "Clock out and complete linked Asana task for DONE."
-  (org-clock-out-if-current)
-  (when-let* ((asana-id (org-entry-get nil "ASANA_ID")))
-    (asana-task-complete (string-trim-left asana-id ".+-"))))
+  "Clock out when marking a heading DONE."
+  (org-clock-out-if-current))
 
 (defcustom cashpw/org-mode-on-done--property-name "CASHPW_ON_DONE"
   "Property name to indicate how to handle DONE event."
@@ -5585,7 +5474,6 @@ Don't call directly. Use `cashpw/org-agenda-files'."
           ((equal context 'personal)
            (append
             `(,(cashpw/path-todos)
-              ,cashpw/path--personal-asana
               ,cashpw/path--personal-vikunja
               ,cashpw/path--personal-calendar-ics)))
           ((equal context 'projects-with-todo)
@@ -7251,36 +7139,7 @@ See `org-clock-special-range' for KEY."
         org-log-into-drawer t
         org-log-repeat t))
 
-(after!
-  org
-  (defun cashpw/org-refile (oldfun &optional arg default-buffer rfloc msg)
-    "Refile advice with custom functionality."
-    (interactive "P")
-    (cond
-     ((org-extras-get-property (point) "ASANA_ID")
-      ;; Asana TODOs are special in that their source of truth is Asana. If I'm re-filing it, then I'm moving the source of truth into my notes. I want to (1) refile it and (2) remove it from asana.
-      (let ((org-refile-keep t)
-            (asana-id (org-extras-get-property (point) "ASANA_ID"))
-            (asana-url (org-extras-get-property (point) "ASANA_URL")))
-        ;; Remove Asana metadata from the TODO before we copy it
-        (org-delete-property "ASANA_ID")
-        (org-delete-property "ASANA_URL")
-        (org-delete-property "WORKSPACE")
-        (org-delete-property "ASSIGNEE")
-        (org-deadline '(4))
-
-        (funcall oldfun arg default-buffer rfloc msg)
-
-        ;; Restore Asana metadata so we can delete the TODO from Asana
-        (org-set-property "ASANA_ID" asana-id)
-        (org-set-property "ASANA_URL" asana-url)
-
-        ;; DONE is set up to remove the TODO in Asana
-        (org-todo "DONE")))
-     (t
-      (funcall oldfun arg default-buffer rfloc msg))))
-  (advice-add 'org-refile :around #'cashpw/org-refile)
-
+(after! org
   (defun cashpw/org--set-refile-targets ()
     "Refresh refile targets."
     (setq
@@ -7348,38 +7207,6 @@ See `org-clock-special-range' for KEY."
   :after org-agenda
   :config
   (summarize-agenda-time-mode 1))
-
-(cl-defun cashpw/org-insert-todo
-    (text &key point-or-marker priority effort category start-time end-time include-hh-mm)
-  "Insert TODO with TEXT at POINT-OR-MARKER.
-
-Optionally set the TODO's PRIORITY, EFFORT, CATEGORY, START-TIME, and END-TIME.  If INCLUDE-HH-MM is non-nil, include hours and minutes in the schedule timestamp."
-  (save-excursion
-    (when point-or-marker
-      (goto-char point-or-marker))
-    (org-insert-todo-heading-respect-content)
-    (insert text)
-    (quiet!
-      (when priority
-        (org-priority priority))
-      (when effort
-        (org-set-property "Effort" effort))
-      (when category
-        (org-set-property "CATEGORY" category))
-      (when (or start-time end-time)
-        (cond
-         ((and end-time (null start-time))
-          (error "Cannot schedule end-time without start-time."))
-         ((and start-time end-time)
-          (org-schedule
-           nil
-           (format "%s-%s"
-                   (format-time-string "%F %a %H:%M" start-time)
-                   (format-time-string "%H:%M" end-time))))
-         ((and start-time include-hh-mm)
-          (org-schedule nil (format-time-string "%F %a %H:%M" start-time)))
-         ((and start-time)
-          (org-schedule nil (format-time-string "%F %a" start-time))))))))
 
 (setq
  cashpw/-schedule-block-day '(:start "07:00" :end "19:00")

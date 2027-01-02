@@ -121,10 +121,6 @@
 (unpin! gptel)
 (unpin! gptel-quick)
 
-(package! asana
-  ;; :recipe (:host github :repo "lmartel/emacs-asana"))
-  :recipe (:host github :repo "cashpw/asana.el"))
-
 (package! nov)
 
 (package! casual)

@@ -165,10 +165,8 @@ There are four types of actions which can occur when I mark a =TODO= item as don
 
 #+begin_src emacs-lisp :tangle config-personal.el :results none
 (defun run-on-todo-state-change--DONE ()
-  "Clock out and complete linked Asana task for DONE."
-  (org-clock-out-if-current)
-  (when-let* ((asana-id (org-entry-get nil "ASANA_ID")))
-    (asana-task-complete (string-trim-left asana-id ".+-"))))
+  "Clock out when marking a heading DONE."
+  (org-clock-out-if-current))
 #+end_src
 
 **** By property
