@@ -1742,7 +1742,15 @@ URLs not matching any pattern fall through to `browse-url-browser-function' (EWW
   (cashpw/feh-gallery (cashpw/org-get-link-image-paths-in-buffer)))
 
 (use-package! nov
-  :mode ("\\.epub\\'" . nov-mode))
+  :mode ("\\.epub\\'" . nov-mode)
+  :config
+  (map! :map nov-mode-map
+        :n "C-f" #'nov-scroll-up
+        :n "C-b" #'nov-scroll-down
+        :n "<next>" #'nov-scroll-up
+        :n "<prior>" #'nov-scroll-down
+        :n "J" #'nov-next-document
+        :n "K" #'nov-previous-document))
 
 (setq
  calendar-latitude 37.2

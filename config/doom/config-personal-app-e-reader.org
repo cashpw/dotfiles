@@ -24,6 +24,14 @@ https://depp.brause.cc/nov.el/
 
 #+begin_src emacs-lisp :tangle config-personal.el :results none
 (use-package! nov
-  :mode ("\\.epub\\'" . nov-mode))
+  :mode ("\\.epub\\'" . nov-mode)
+  :config
+  (map! :map nov-mode-map
+        :n "C-f" #'nov-scroll-up
+        :n "C-b" #'nov-scroll-down
+        :n "<next>" #'nov-scroll-up
+        :n "<prior>" #'nov-scroll-down
+        :n "J" #'nov-next-document
+        :n "K" #'nov-previous-document))
 #+end_src
 
